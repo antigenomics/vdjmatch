@@ -140,6 +140,9 @@ explicitly. The complete mirror panels remain separate positive/control tasks.
 gap-block and stem4 evidence. ``observations.tsv`` retains all three scores;
 ``rank-cases.tsv`` identifies individual ranking errors, and
 ``operating-counts.tsv`` gives TP/FP/FN/TN at observed score thresholds.
+When a method supplies no finite scores for a task, ``accuracy.tsv`` marks
+it ``no_finite_scores`` with blank ROC-AUC and average precision. The
+case rows are retained with blank ranking scores and rank losses.
 Each case's rank loss is the fraction of opposite-class rows that rank in the
 wrong order, counting a tie as one half. Its task mean equals 1 minus ROC-AUC;
 larger values identify worse rankings. Source labels stay unchanged.
@@ -156,14 +159,17 @@ Score all locally available vaccination repertoires with their metadata:
      --reference reference.zip --threads 4 --memory-gb 24 --output vaccination-run
 
 This retains every eligible TRB junction/V/J clonotype and technical replicate,
-using the author-declared A*02 restriction. ``coverage.tsv`` preserves complete
-read denominators and exclusion counts. Valid-amino-acid junctions with
-noncanonical anchor residues remain present and flagged; functionality is not
-supplied by these inputs. ``observations.tsv`` joins fresh CLI
-scores back to each replicate; ``support.tsv`` counts radius/exact-junction
-support. Neither support flag is a binding call. ``evidence-coverage.tsv`` ranks
-by LLW evidence with all score ties entering together, rather than selecting
-the most abundant clonotypes. Raw identities and detailed outputs stay private.
+using the author-declared A*02 restriction. For each replicate, ``coverage.tsv``
+reports raw TRB reads, eligible TRB reads, and exclusion counts. Eligible
+records have a junction of valid amino acids and a supplied V call. The
+runner retains and flags valid junctions with noncanonical anchor residues.
+``observations.tsv`` joins fresh CLI scores back to each replicate.
+``support.tsv`` counts radius and exact-junction evidence among eligible
+clonotypes. ``evidence-coverage.tsv`` ranks those clonotypes by LLW evidence,
+with each set of score ties entering together. The cumulative read fraction
+divides the reads in the included clonotypes by all eligible TRB reads
+from that replicate. Fractions are blank for replicates with zero eligible
+reads. Raw identities and detailed outputs stay private.
 
 The :doc:`notebooks` gallery covers ROC/PR and true/false positives,
 vaccination-repertoire neighbourhood evidence, and precursor-frequency estimates. Its setup

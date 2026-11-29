@@ -61,3 +61,19 @@ def test_profile_can_record_resource_trace_without_application_caps(tmp_path):
     assert report['completed'] and rows and max(int(row['live_threads']) for row in rows)>=1
     assert max(int(row['tree_rss_bytes']) for row in rows)>0
     assert all(float(row['cpu_seconds'])>=0 for row in rows)
+
+
+def test_profile_waits_for_descendant_after_launcher_exits(tmp_path):
+    pytest.importorskip('psutil')
+    spec = importlib.util.spec_from_file_location(
+        'example_profile', Path(__file__).parents[2] / 'examples/profile_cli.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    sentinel = tmp_path / 'descendant-finished'
+    payload = f'import time; from pathlib import Path; time.sleep(.6); Path({str(sentinel)!r}).touch()'
+    launcher = f'import subprocess, sys, time; subprocess.Popen([sys.executable, "-c", {payload!r}]); time.sleep(.2)'
+
+    report = module.profile([sys.executable, '-c', launcher], tmp_path / 'tree.log', timeout=5)
+
+    assert report['completed']
+    assert sentinel.is_file()

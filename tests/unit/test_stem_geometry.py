@@ -1,8 +1,7 @@
 """Joint V-J hairpin stem term: semantics, units and clipped BLOSUM62 geometry reproduction.
 
-The stem is the one geometry addition the goal scoreboard selects (``GOAL.md``). These
-tests pin the properties the selection rests on, so a later change that breaks them
-fails here rather than silently producing a different scorer under the same name.
+These fixtures pin the behavior of the retained stem geometry, including its
+boundary rules, score units, and parity across native single and paired routes.
 """
 
 import numpy as np

@@ -39,6 +39,7 @@ def clonotype_graph_degrees(multiplicities, edges):
             or edges.ndim != 2 or edges.shape[1] != 2 or edges.dtype.kind not in 'iu'
             or (edges < 0).any() or (edges >= len(m)).any() or (edges[:, 0] >= edges[:, 1]).any()):
         raise ValueError('positive clonotype multiplicities and ordered junction edge pairs required')
+    m = m.astype(np.intp, copy=False)
     mass = m.copy()
     np.add.at(mass, edges[:, 0], m[edges[:, 1]])
     np.add.at(mass, edges[:, 1], m[edges[:, 0]])
@@ -60,6 +61,7 @@ def degree_diversity(degrees):
         raise ValueError('nonnegative integer graph degrees below N required')
     if not len(d):
         return dict(degree_diversity_status='empty_graph', degree_chao_status='empty_graph')
+    d = d.astype(np.intp, copy=False)
     counts = d+1
     z = counts/len(d)
     entropy = float(-np.log(z).mean())
@@ -89,6 +91,7 @@ def graph_acquisition(degrees, sizes):
             or (d >= len(d)).any() or int(d.sum()) % 2
             or (sizes < 1).any() or (sizes > len(d)).any()):
         raise ValueError('integer graph degrees and sample sizes within 1..N required')
+    d = d.astype(np.intp, copy=False)
     N = len(d)
     values, counts = np.unique(d, return_counts=True)
     edges = int(d.sum())//2

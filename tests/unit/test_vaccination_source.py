@@ -31,7 +31,7 @@ def test_complete_repertoires_and_private_metadata(tmp_path):
     assert set(observations['donor'])=={'Donor 1','Donor 2'}
     assert coverage.select('raw_rows','eligible_rows','non_trb_rows','invalid_junction_rows','missing_v_rows').rows()==[(7,4,1,1,1)]*2
     assert coverage['noncanonical_anchor_rows'].to_list()==[1,1]
-    assert coverage['eligible_read_counts'].to_list()==[123,123]
+    assert coverage.select('raw_trb_read_counts', 'eligible_read_counts').rows()==[(128, 123)]*2
     metadata.with_columns(pl.lit('private-a').alias('donor'),
         pl.when(pl.col('file_name')=='first.airr.tsv.gz').then(10).otherwise(2).alias('day')).write_csv(
             tmp_path/'metadata.txt',separator='\t')

@@ -96,3 +96,11 @@ def test_vj_distinct_clonotypes_keep_exact_junction_graph_links(tmp_path):
     curve = pl.read_csv(str(output)+'.graph-acquisition.tsv', separator='\t').row(-1, named=True)
     assert curve['sample_clonotypes'] == curve['graph_clonotypes'] == 4
     assert curve['expected_graph_edges'] == curve['expected_connected_clonotypes'] == 3
+
+
+def test_clonotype_degrees_widen_narrow_integer_counts():
+    import numpy as np
+    from vdjmatch.aggregate.graph_acquisition import clonotype_graph_degrees
+
+    degrees = clonotype_graph_degrees(np.array([200, 200], dtype=np.uint8), [[0, 1]])
+    np.testing.assert_array_equal(degrees, np.full(400, 399))

@@ -1,7 +1,7 @@
 """Score all locally available vaccination repertoires through one fresh CLI batch.
 
-Preserve technical replicates, complete TRB read denominators and the declared
-A*02 restriction. Rank by LLW reference-neighbour evidence rather than abundance.
+Preserve technical replicates, report raw and eligible TRB read counts, and use
+the declared A*02 restriction. Rank eligible clonotypes by LLW reference-neighbour evidence.
 Raw clonotypes, filenames and donor mappings stay in the private output directory.
 """
 from __future__ import annotations
@@ -55,6 +55,7 @@ def prepare(directory):
             invalid_junction_rows=raw.filter(trb & ~valid).height,
             noncanonical_anchor_rows=raw.filter(trb & valid & called & ~canonical).height,
             missing_v_rows=raw.filter(trb & valid & ~called).height,
+            raw_trb_read_counts=int(raw.filter(trb)['duplicate_count'].sum()),
             eligible_clonotypes=clones.height,eligible_read_counts=int(eligible['duplicate_count'].sum())))
         parts.append(clones.with_columns(pl.lit(value).alias(key) for key,value in label.items()))
     observations=pl.concat(parts)
@@ -96,6 +97,7 @@ def main(argv=None):
     manifest=dict(sources={str(p):sha256(p) for p in source_paths},donor_mapping=donors,
         local_repertoires=metadata.height,local_donors=len(donors),unique_query_keys=queries.height,
         observation_unit='amino-acid junction/V/J clonotype per technical replicate; reads are not cells',
+        read_denominator='support.tsv read_counts and evidence-coverage.tsv cumulative_read_fraction use eligible TRB reads per replicate; coverage.tsv also reports raw TRB reads',
         restriction='author-declared HLA-A*02 for all donors; compatible reference union',
         sequence_eligibility='producer-declared full junction, standard amino acids, TRB and supplied V; noncanonical anchor residues retained and flagged; functionality unknown',
         calibration='relative target evidence and radius support only; no binder classification')
@@ -131,8 +133,10 @@ def main(argv=None):
         ranked=part.with_columns(pl.col('kernel_score').fill_nan(None)).group_by('kernel_score').agg(
             pl.len().alias('clonotypes'),pl.col('duplicate_count').sum().alias('reads')).sort(
                 'kernel_score',descending=True,nulls_last=True)
+        eligible_reads = part['duplicate_count'].sum()
+        read_fraction = pl.col('reads').cum_sum() / eligible_reads if eligible_reads else pl.lit(None, dtype=pl.Float64)
         ranked=ranked.with_columns(pl.col('clonotypes').cum_sum().alias('cumulative_clonotypes'),
-            (pl.col('reads').cum_sum()/part['duplicate_count'].sum()).alias('cumulative_read_fraction'),
+            read_fraction.alias('cumulative_read_fraction'),
             (pl.col('clonotypes').cum_sum()/part.height).alias('cumulative_clonotype_fraction'),
             *(pl.lit(value).alias(key) for key,value in zip(('donor','day','replicate'),labels)))
         curves.append(ranked)
@@ -145,7 +149,8 @@ def main(argv=None):
         for j,(labels,part) in enumerate(curves.filter(pl.col('donor')==donor).group_by('day','replicate',maintain_order=True)):
             axes[0].step(part['cumulative_clonotype_fraction'],part['cumulative_read_fraction'],
                 where='post',color=palette[i%len(palette)],ls=['-','--',':','-.'][j%4],lw=1,label=donor if j==0 else None)
-    axes[0].set(xlabel='Clonotype fraction, ranked by LLW evidence',ylabel='Cumulative TRB read-count fraction',xlim=(0,1),ylim=(0,1))
+    axes[0].set(xlabel='Eligible clonotype fraction, ranked by LLW evidence',
+        ylabel='Cumulative fraction of eligible TRB reads',xlim=(0,1),ylim=(0,1))
     axes[0].legend(frameon=False,fontsize=7)
     for i,donor in enumerate(sorted(donors.values())):
         part=summaries.filter(pl.col('donor')==donor)

@@ -11,6 +11,8 @@ import time
 import sys
 import ctypes
 import errno
+import os
+import signal
 from contextlib import nullcontext
 
 import psutil
@@ -48,26 +50,42 @@ def profile(command, log, *, timeout=300, max_rss_bytes=None, trace_path=None):
     previous_time = start
     completed = False
     failure_kind = None
-    processes = []
+    processes = set()
+    isolated = os.name == 'posix'
     with Path(log).open('w') as stream, (Path(trace_path).open('w') if trace_path else nullcontext()) as trace:
         if trace:
             trace.write('seconds\ttree_rss_bytes\taccounted_bytes\tcpu_seconds\tlive_threads\n')
-        child = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT)
+        child = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT,
+                                 start_new_session=isolated)
         try:
-            parent = psutil.Process(child.pid)
-            processes = [parent]
-            while child.poll() is None:
+            while True:
                 now = time.perf_counter()
                 if now - start > timeout:
                     raise subprocess.TimeoutExpired(command, timeout)
-                try:
-                    processes = [parent, *parent.children(recursive=True)]
-                except psutil.NoSuchProcess:
-                    break
+                if child.poll() is None:
+                    try:
+                        parent = psutil.Process(child.pid)
+                        processes.update((parent, *parent.children(recursive=True)))
+                    except psutil.NoSuchProcess:
+                        pass
+                else:
+                    if child.returncode:
+                        raise subprocess.CalledProcessError(child.returncode, command)
+                    if isolated:
+                        # A child can be reparented before the first tree sample.
+                        for process in psutil.process_iter():
+                            try:
+                                if os.getpgid(process.pid) == child.pid:
+                                    processes.add(process)
+                            except ProcessLookupError:
+                                continue
                 rss = accounted = threads = 0
-                for process in processes:
+                for process in tuple(processes):
                     try:
                         with process.oneshot():
+                            if not process.is_running() or process.status() == psutil.STATUS_ZOMBIE:
+                                processes.remove(process)
+                                continue
                             resident = process.memory_info().rss
                             rss += resident
                             accounted += _accounted_memory(process.pid, resident)
@@ -75,7 +93,10 @@ def profile(command, log, *, timeout=300, max_rss_bytes=None, trace_path=None):
                             usage = process.cpu_times()
                             cpu_by_pid[process.pid] = usage.user + usage.system
                     except psutil.NoSuchProcess:
+                        processes.remove(process)
                         continue
+                if child.returncode == 0 and not processes:
+                    break
                 cpu = sum(cpu_by_pid.values())
                 observed = time.perf_counter()
                 if trace:
@@ -92,15 +113,20 @@ def profile(command, log, *, timeout=300, max_rss_bytes=None, trace_path=None):
                     peak_cores = max(peak_cores or 0., (cpu - previous_cpu)/(observed - previous_time))
                     previous_cpu, previous_time = cpu, observed
                 time.sleep(.05)
-            if child.wait():
-                raise subprocess.CalledProcessError(child.returncode, command)
             completed = True
         except BaseException as error:
             failure_kind = type(error).__name__
             raise
         finally:
-            if child.poll() is None:
-                for process in reversed(processes):
+            if not completed:
+                if isolated:
+                    try:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                elif child.poll() is None:
+                    child.kill()
+                for process in processes:
                     try:
                         process.kill()
                     except psutil.NoSuchProcess:

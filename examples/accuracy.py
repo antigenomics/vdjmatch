@@ -99,7 +99,8 @@ def main(argv=None):
     for name in commands:
         suffix='scores' if name=='original' else 'enrichment'
         column='likelihood_score' if name=='original' else 'kernel_score'
-        evidence=pl.read_csv(args.output/f'{name}.{suffix}.tsv',separator='\t')
+        evidence=pl.read_csv(args.output/f'{name}.{suffix}.tsv',separator='\t',
+            schema_overrides={column: pl.Float64})
         if evidence.height!=raw.height or raw.select(keys).join(evidence.select(keys),on=keys,
                 how='anti',nulls_equal=True).height:
             raise ValueError(f'{name} did not return every source query/pMHC key')
@@ -112,12 +113,22 @@ def main(argv=None):
         y = part["positive"].to_numpy()
         positives, controls = int(y.sum()), int((y == 0).sum())
         for name in commands:
-            score=part[name+'_score'].to_numpy();finite=np.isfinite(score)
-            score=np.where(finite,score,np.nextafter(score[finite].min(),-np.inf) if finite.any() else -1.)
+            score = part[name+'_score'].to_numpy()
+            finite = np.isfinite(score)
+            stats = dict(task=task, method=name, observations=len(y), positives=positives,
+                         controls=controls, missing_scores=int((~finite).sum()))
+            case_rows = part.select('query_id','task','positive','source_epitope','junction_aa','v_call','j_call')
+            if not finite.any():
+                summaries.append(dict(**stats, status='no_finite_scores', ROC_AUC=None, average_precision=None))
+                cases.append(case_rows.with_columns(pl.lit(name).alias('method'),
+                    ranking_score=pl.lit(None, dtype=pl.Float64),
+                    opposite_class_rank_loss=pl.lit(None, dtype=pl.Float64)))
+                continue
+            score=np.where(finite,score,np.nextafter(score[finite].min(),-np.inf))
             fpr,tpr,thresholds=roc_curve(y,score,drop_intermediate=False)
             precision,recall,_=precision_recall_curve(y,score)
-            summaries.append(dict(task=task,method=name,observations=len(y),positives=positives,controls=controls,
-                missing_scores=int((~finite).sum()),ROC_AUC=roc_auc_score(y,score),average_precision=average_precision_score(y,score)))
+            summaries.append(dict(**stats, status='ranked', ROC_AUC=roc_auc_score(y,score),
+                average_precision=average_precision_score(y,score)))
             loss=np.empty(len(y))
             for label in (0,1):
                 mask=y==label;other=np.sort(score[~mask])
@@ -125,15 +136,16 @@ def main(argv=None):
                 right=np.searchsorted(other,score[mask],side='right')
                 loss[mask]=((len(other)-right if label else left)+(right-left)*.5)/len(other)
             assert np.isclose(loss.mean(),1-roc_auc_score(y,score))
-            cases.append(part.select('query_id','task','positive','source_epitope','junction_aa','v_call','j_call')
-                .with_columns(pl.lit(name).alias('method'),pl.Series('ranking_score',score),
+            cases.append(case_rows.with_columns(pl.lit(name).alias('method'),pl.Series('ranking_score',score),
                     pl.Series('opposite_class_rank_loss',loss)))
             curves[task,name]=(fpr,tpr,recall,precision)
             for threshold,tp,fp in zip(thresholds,np.rint(tpr*positives),np.rint(fpr*controls)):
                 counts.append(dict(task=task,method=name,threshold=float(threshold),TP=int(tp),FP=int(fp),FN=positives-int(tp),TN=controls-int(fp)))
-    summary = pl.DataFrame(summaries)
+    summary = pl.DataFrame(summaries, schema_overrides={'ROC_AUC': pl.Float64, 'average_precision': pl.Float64})
     summary.write_csv(args.output / "accuracy.tsv", separator="\t")
-    pl.DataFrame(counts).write_csv(args.output / "operating-counts.tsv", separator="\t")
+    pl.DataFrame(counts, schema={'task': pl.String, 'method': pl.String, 'threshold': pl.Float64,
+        'TP': pl.Int64, 'FP': pl.Int64, 'FN': pl.Int64, 'TN': pl.Int64}).write_csv(
+            args.output / "operating-counts.tsv", separator="\t")
     pl.concat(cases).write_csv(args.output/'rank-cases.tsv',separator='\t')
     sources=[args.benchmark/f'vdjmatch/airr/dataset_{i}_TRB.tsv.gz' for i in (1,2)]+[args.reference,args.germline_background]+([args.sorted_input] if args.sorted_input else [])
     (args.output/'manifest.json').write_text(json.dumps(dict(sources={str(p):sha256(p) for p in sources},recipes=recipes,
@@ -143,12 +155,16 @@ def main(argv=None):
         calibration='ranking comparison only; no mixed-score or selected-call P-value'),indent=2)+'\n')
     plt.rcParams.update({"font.size":8, "axes.spines.top":False, "axes.spines.right":False,
         "pdf.fonttype":42, "svg.fonttype":"none"})
-    tasks=['NLVPMVATV sorted positive / negative',next(task for task,name in curves if task.startswith('LLW / LLL'))]
+    tasks=['NLVPMVATV sorted positive / negative',next(task for task in summary['task'] if task.startswith('LLW / LLL'))]
     fig,axes=plt.subplots(2,2,figsize=(7.09,5.6),layout='constrained')
     for number,task in enumerate(tasks):
+        task_summary = summary.filter(pl.col('task') == task)
+        row = task_summary.row(0, named=True)
         for name,label,colour in [('original','Original','#0072B2'),('gapblock','Gap-block','#D55E00'),('stem4','Stem4','#009E73')]:
+            if (task,name) not in curves:
+                continue
             fpr,tpr,recall,precision=curves[task,name]
-            row=summary.filter((pl.col('task')==task)&(pl.col('method')==name)).row(0,named=True)
+            row=task_summary.filter(pl.col('method')==name).row(0,named=True)
             axes[number,0].plot(fpr,tpr,color=colour,lw=1.3,label=f'{label}; AUC {row["ROC_AUC"]:.3f}')
             axes[number,1].step(recall,precision,where='post',color=colour,lw=1.3,label=f'{label}; AP {row["average_precision"]:.3f}')
         axes[number,0].plot([0,1],[0,1],color='0.6',ls=':',lw=.8)
@@ -157,10 +173,14 @@ def main(argv=None):
         for column,ax in enumerate(axes[number]):
             ax.set(xlim=(0,1),ylim=(0,1.02),xlabel='False-positive rate' if column==0 else 'Recall',
                 ylabel='True-positive rate' if column==0 else 'Precision',title=f'{label}\n{row["positives"]} positive / {row["controls"]} comparison rows')
-            ax.legend(frameon=False,fontsize=7)
+            if task_summary['status'].eq('ranked').any():
+                ax.legend(frameon=False,fontsize=7)
+            else:
+                ax.text(.5,.5,'No finite scores',ha='center',transform=ax.transAxes)
             ax.text(-.15,1.07,'abcd'[number*2+column],transform=ax.transAxes,fontweight='bold',fontsize=10)
     for extension in ("png", "svg", "pdf"):
         fig.savefig(args.output / f"sorted-populations.{extension}", dpi=300, bbox_inches="tight")
+    plt.close(fig)
     print(summary.write_csv(separator="\t"))
     return 0
 

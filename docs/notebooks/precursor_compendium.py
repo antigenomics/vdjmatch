@@ -124,62 +124,71 @@ def _(est, mo):
 
 
 @app.cell
-def _(arm, est, estimator, np, pl):
+def _(arm, est, estimator, pl):
     sp, md, ch = arm.value
     arm_df = est.filter(
         (pl.col("species") == sp) & (pl.col("source") == md) & (pl.col("chain") == ch)
-    ).filter(pl.col(estimator.value).is_not_null() & (pl.col(estimator.value) > 0))
+        & pl.col(estimator.value).is_finite() & (pl.col(estimator.value) > 0)
+    )
+    comparisons = arm_df.filter(pl.col("measured_per_1e6").is_finite() & (pl.col("measured_per_1e6") > 0))
 
-    pred = arm_df[estimator.value].to_numpy() * 1e6
-    meas = arm_df["measured_per_1e6"].to_numpy()
+    pred = comparisons[estimator.value].to_numpy() * 1e6
+    meas = comparisons["measured_per_1e6"].to_numpy()
     ratio = pred / meas
-    return arm_df, ch, md, meas, pred, ratio, sp
+    return arm_df, ch, comparisons, md, meas, pred, ratio, sp
 
 
 @app.cell
-def _(arm_df, estimator, meas, mo, np, pred, ratio):
+def _(meas, mo, np, pred, ratio):
     from scipy.stats import spearmanr
 
-    rho = spearmanr(pred, meas)
-    # A stable offset leaves rankings intact and is what a depth factor absorbs, so the *spread*
-    # matters more than the median -- a median that agrees is not an epitope that agrees.
-    mo.md(
-        f"""
-        **n = {len(pred)} epitopes** &nbsp;·&nbsp; Spearman ρ = **{rho.statistic:.3f}**
-        (p = {rho.pvalue:.3g})
+    if not ratio.size:
+        _message = "No positive measured and predicted frequencies for this selection."
+    else:
+        _rho = spearmanr(pred, meas) if len(pred) > 1 and np.ptp(pred) and np.ptp(meas) else None
+        _correlation = (
+            f"Spearman ρ = **{_rho.statistic:.3f}** (p = {_rho.pvalue:.3g})"
+            if _rho is not None else "Spearman correlation unavailable"
+        )
+        _message = f"""
+            **n = {len(pred)} epitopes** &nbsp;·&nbsp; {_correlation}
 
-        median predicted/measured = **{np.median(ratio):.3g}×** &nbsp;·&nbsp;
-        spread (max/min) = **{ratio.max() / ratio.min():.0f}×**
+            median predicted/measured = **{np.median(ratio):.3g}×** &nbsp;·&nbsp;
+            spread (max/min) = **{ratio.max() / ratio.min():.0f}×**
 
-        The median ratio describes the typical multiplicative offset. The range of ratios shows
-        how much agreement varies between the displayed epitopes.
-        """
-    )
-    return rho, spearmanr
+            The median ratio describes the typical multiplicative offset. The range of ratios shows
+            how much agreement varies between the displayed epitopes.
+            """
+    mo.md(_message)
+    return
 
 
 @app.cell
-def _(arm_df, ch, estimator, md, meas, pred, sp):
+def _(ch, comparisons, estimator, md, meas, pred, sp):
     import matplotlib.pyplot as plt
 
-    fig, ax = plt.subplots(figsize=(5.2, 5.0))
-    lo = min(pred.min(), meas.min()) * 0.4
-    hi = max(pred.max(), meas.max()) * 2.5
-    ax.plot([lo, hi], [lo, hi], ls="--", lw=1, color="#666666", label="y = x")
-    ax.scatter(pred, meas, s=34, color="#1b9e77" if ch == "TRA" else "#d95f02",
-               edgecolor="white", linewidth=0.5, zorder=3)
-    for x, y, e in zip(pred, meas, arm_df["epitope_seq"]):
-        ax.annotate(e, (x, y), fontsize=6, alpha=0.75,
-                    xytext=(3, 3), textcoords="offset points")
-    ax.set(xscale="log", yscale="log", xlim=(lo, hi), ylim=(lo, hi),
-           xlabel=f"predicted {estimator.value}  (per 10⁶ naive)",
-           ylabel="measured naive frequency  (per 10⁶ naive)",
-           title=f"{sp} · {md} · {ch}")
-    ax.legend(frameon=False, loc="upper left", fontsize=8)
-    ax.grid(alpha=0.25, which="major")
-    fig.tight_layout()
-    fig
-    return ax, e, fig, hi, lo, plt, x, y
+    _fig, _ax = plt.subplots(figsize=(5.2, 5.0))
+    if pred.size:
+        _lo = min(pred.min(), meas.min()) * 0.4
+        _hi = max(pred.max(), meas.max()) * 2.5
+        _ax.plot([_lo, _hi], [_lo, _hi], ls="--", lw=1, color="#666666", label="y = x")
+        _ax.scatter(pred, meas, s=34, color="#1b9e77" if ch == "TRA" else "#d95f02",
+                    edgecolor="white", linewidth=0.5, zorder=3)
+        for _x, _y, _epitope in zip(pred, meas, comparisons["epitope_seq"]):
+            _ax.annotate(_epitope, (_x, _y), fontsize=6, alpha=0.75,
+                         xytext=(3, 3), textcoords="offset points")
+        _ax.set(xscale="log", yscale="log", xlim=(_lo, _hi), ylim=(_lo, _hi),
+                xlabel=f"predicted {estimator.value}  (per 10⁶ naive)",
+                ylabel="measured naive frequency  (per 10⁶ naive)",
+                title=f"{sp} · {md} · {ch}")
+        _ax.legend(frameon=False, loc="upper left", fontsize=8)
+        _ax.grid(alpha=0.25, which="major")
+    else:
+        _ax.text(0.5, 0.5, "No positive measured and predicted frequencies", ha="center")
+        _ax.set_axis_off()
+    _fig.tight_layout()
+    _fig
+    return (plt,)
 
 
 @app.cell(hide_code=True)
@@ -204,7 +213,8 @@ def _(arm_df, pl):
         arm_df.select(
             "epitope_seq",
             pl.col("n_junctions").alias("catalogued"),
-            (pl.col("observed_mass") / pl.col("union")).round(4).alias("seen_mass_frac"),
+            pl.when(pl.col("union") > 0).then(pl.col("observed_mass") / pl.col("union"))
+              .round(4).alias("seen_mass_frac"),
             (pl.col("union") * 1e6).round(3).alias("union_per_1e6"),
             (pl.col("observed_mass") * 1e6).round(3).alias("observed_per_1e6"),
         )
@@ -252,7 +262,7 @@ def _(chain_pick, epitope_census, pl):
     _js, _ = _check(_frame.filter(pl.col("epitope") == epitope_census.value)["cdr3"]
                     .unique().to_list())
     _js = sorted(set(_js))
-    _model = _load_model(chain_pick.value, source="arda", organism="human")
+    _model = _load_model(chain_pick.value, source="arda", organism="human") if _js else None
     u = _union_mass(_model, _js, r=1, count_members=True, threads=1)
     obs = _observed_mass(_model, _js, threads=1)
     return _check, _db, _frame, _js, _load_model, _model, _observed_mass, _union_mass, obs, u
@@ -261,16 +271,22 @@ def _(chain_pick, epitope_census, pl):
 @app.cell(hide_code=True)
 def _(chain_pick, epitope_census, mo, obs, u):
     _uncat = None if u["n_union"] is None else u["n_union"] - u["n_seqs"]
+    _prefix = "No eligible junctions for this selection." if not u["n_seqs"] else ""
+    _mass_fraction = (
+        f"The catalogued junctions carry **{obs / u['union']:.1%}** of the neighbourhood's mass."
+        if u["union"] > 0 else "Mass fraction unavailable because the ball has zero generation mass."
+    )
     mo.md(
         f"""
+        {_prefix}
+
         **`{epitope_census.value}` · {chain_pick.value}** — {u["n_seqs"]:,} catalogued junctions,
         {"" if _uncat is None else f"{u['n_union']:,} in the one-substitution ball, so "}
         **{"too many to enumerate" if _uncat is None else f"{_uncat:,} uncatalogued"}** candidate
         neighbours.
 
         - ball mass `union` = **{u["union"]:.3g}** &nbsp;·&nbsp; catalogued mass
-          `observed_mass` = **{obs:.3g}** → the catalogued junctions carry
-          **{obs / u["union"]:.1%}** of the neighbourhood's mass.
+          `observed_mass` = **{obs:.3g}**. {_mass_fraction}
         - naive per-sequence sum would have been {u["naive_sum"]:.3g}, so overlap between the balls
           double-counts **{u["overlap"]:.1%}** of it. Cognate TCRs are near-duplicates by
           construction, so their balls overlap and the *union* is the correct object — the sum is
@@ -316,19 +332,23 @@ def _(chain_pick, epitope, np, pl):
     frame = db.load(asset="slim", species="HomoSapiens", gene=chain_pick.value)
     js = (frame.filter(pl.col("epitope") == epitope.value)["cdr3"].unique().to_list())
     js, dropped = check_junctions(js)
-    model = load_model(chain_pick.value, source="arda", organism="human")
+    model = load_model(chain_pick.value, source="arda", organism="human") if js else None
     p = np.asarray(pgen(model, sorted(set(js)), threads=1), dtype=float)
-    p_nz = p[p > 0]
+    p_nz = p[np.isfinite(p) & (p > 0)]
     return check_junctions, db, dropped, frame, js, load_model, model, p, p_nz, pgen
 
 
 @app.cell
-def _(chain_pick, epitope, js, np, p, p_nz, plt):
+def _(chain_pick, epitope, js, np, p_nz, plt):
     fig2, ax2 = plt.subplots(figsize=(5.6, 3.4))
-    ax2.hist(np.log10(p_nz), bins=40, color="#7570b3", edgecolor="white", linewidth=0.4)
-    ax2.set(xlabel="log₁₀ Pgen", ylabel="junctions",
-            title=f"{epitope.value} · {chain_pick.value} · n = {len(js):,} junctions, "
-                  f"{np.ptp(np.log10(p_nz)):.1f} decades")
+    _title = f"{epitope.value} · {chain_pick.value} · n = {len(js):,} junctions"
+    if p_nz.size:
+        _log_p = np.log10(p_nz)
+        ax2.hist(_log_p, bins=40, color="#7570b3", edgecolor="white", linewidth=0.4)
+        _title += f", {np.ptp(_log_p):.1f} decades"
+    else:
+        ax2.text(0.5, 0.5, "No positive Pgen values", ha="center", transform=ax2.transAxes)
+    ax2.set(xlabel="log₁₀ Pgen", ylabel="junctions", title=_title)
     ax2.grid(alpha=0.25)
     fig2.tight_layout()
     fig2
@@ -336,22 +356,26 @@ def _(chain_pick, epitope, js, np, p, p_nz, plt):
 
 
 @app.cell(hide_code=True)
-def _(js, mo, np, p, p_nz):
+def _(mo, np, p, p_nz):
     order = np.sort(p_nz)[::-1]
-    mo.md(
-        f"""
-        **{len(p_nz):,} junctions score a non-zero `Pgen`**, spanning
-        **{np.ptp(np.log10(p_nz)):.1f} decades**; {int((p <= 0).sum())} score exactly zero.
+    if not p.size:
+        _message = "No eligible junctions for this selection."
+    elif not p_nz.size:
+        _message = f"No junctions have positive Pgen. {int((p == 0).sum())} score exactly zero."
+    else:
+        _message = f"""
+            **{len(p_nz):,} junctions score a non-zero `Pgen`**, spanning
+            **{np.ptp(np.log10(p_nz)):.1f} decades** and {int((p == 0).sum())} score exactly zero.
 
-        The highest-scoring tenth of the nonzero junctions contributes
-        **{order[: max(1, len(order) // 10)].sum() / order.sum():.1%}** of the generation mass.
-        In a size-biased model with `n` independent draws proportional to cognate junction
-        frequencies `π`, the expected sum of the drawn frequencies is `n·(Σπ²)/F`, where
-        `F = Σπ` is the total cognate frequency. The sum depends on sampling depth and the
-        concentration of frequencies. A zero under the selected recombination model contributes
-        zero generation mass.
-        """
-    )
+            The highest-scoring tenth of the nonzero junctions contributes
+            **{order[: max(1, len(order) // 10)].sum() / order.sum():.1%}** of the generation mass.
+            In a size-biased model with `n` independent draws proportional to cognate junction
+            frequencies `π`, the expected sum of the drawn frequencies is `n·(Σπ²)/F`, where
+            `F = Σπ` is the total cognate frequency. The sum depends on sampling depth and the
+            concentration of frequencies. A zero under the selected recombination model contributes
+            zero generation mass.
+            """
+    mo.md(_message)
     return (order,)
 
 
