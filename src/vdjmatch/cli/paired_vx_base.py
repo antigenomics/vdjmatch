@@ -294,12 +294,13 @@ def _competitive_scores(native, hits, members, starts, membership_groups, backgr
 
 
 def _competitive_winners(native, hits, members, starts, membership_groups, backgrounds, *,
-                         locus="paired", source_adjustment=None, literal_labels=None, literal_keys=None):
+                         locus="paired", source_adjustment=None, literal_labels=None, literal_keys=None,
+                         shortlist=None):
     import numpy as np
 
     values, upper, first = _competitive_scores(
         native, hits, members, starts, membership_groups, backgrounds,
-        locus=locus, source_adjustment=source_adjustment,
+        locus=locus, source_adjustment=source_adjustment, shortlist=shortlist,
     )
     maximum, winners, tied = _winning_scores(values)
     literal = None
@@ -355,7 +356,8 @@ def _vx_maxima(queries, fixed, groups, backgrounds, context, labels, null_source
                                                    columns=max(fixed.height, len(members)), locus=locus):
             maximum[rows], winners[rows], tied[rows], resolved = _competitive_winners(
                 native, hits, members, starts, membership_groups, backgrounds,
-                locus=locus, source_adjustment=adjustment, literal_labels=literal_labels, literal_keys=literal_keys)
+                locus=locus, source_adjustment=adjustment, literal_labels=literal_labels,
+                literal_keys=literal_keys, shortlist=_native_shortlist(native))
             if literal is not None:
                 literal[rows] = resolved
     return _call_table(queries["query_id"], maximum, winners, tied, labels, null_source, literal)
