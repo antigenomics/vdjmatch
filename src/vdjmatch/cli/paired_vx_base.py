@@ -33,6 +33,8 @@ def register(subparsers):
     parser.add_argument("--withhold-peptides", type=Path, help="TSV of query_id, epitope to withhold across restrictions")
     parser.add_argument("--maxima-only", action="store_true",
                         help="Export complete-query winner scores and ties without the per-target matrix")
+    parser.add_argument("--with-runner-up", action="store_true",
+                        help="Export the exact second-largest label score with --maxima-only")
     parser.add_argument("--tie-policy", choices=("abstain", "literal"), default="abstain",
                         help="Paired maxima only: resolve a sufficiently strong tie with a literal nearest hit")
     parser.add_argument("--threads", type=cpu_budget, default="0")
@@ -252,8 +254,8 @@ def _base_scores(queries, fixed, groups, backgrounds, context, *, threads, exclu
 
 
 def _competitive_scores(native, hits, members, starts, membership_groups, backgrounds, *,
-                        locus, source_adjustment, shortlist=None):
-    """Evaluate every target whose first hit can still match the incumbent."""
+                        locus, source_adjustment, shortlist=None, ranks=1):
+    """Evaluate every target whose upper bound can still reach the requested rank."""
     import numpy as np
     from ..evalue.competitive import MAX_MIDPOINT_GAP_PER_CHAIN, reduced_hits
 
@@ -278,15 +280,17 @@ def _competitive_scores(native, hits, members, starts, membership_groups, backgr
     # Include the most the positive second-hit term can contribute.
     # A target can still tie if its upper bound equals the incumbent.
     upper = -first + max(rule["second_hit_gap_weight"], 0) * (MAX_MIDPOINT_GAP_PER_CHAIN * chain_count)
-    candidate = upper.argmax(axis=1)
-    best = np.full(len(hits), -np.inf)
+    if ranks == 2 and upper.shape[1] >= 2:
+        seeds = np.argpartition(upper, -2, axis=1)[:, -2:]
+    else:
+        seeds = upper.argmax(axis=1)[:, None]
     values = np.full(first.shape, -np.inf)
-    for column in np.unique(candidate):
-        rows = np.flatnonzero((candidate == column) & np.isfinite(first[:, column]))
-        best[rows] = score(rows, column)
-        values[rows, column] = best[rows]
-    possible = np.isfinite(first) & (upper >= best[:, None])
-    possible[np.arange(len(hits)), candidate] = False
+    for column in np.unique(seeds):
+        rows = np.flatnonzero((seeds == column).any(axis=1) & np.isfinite(first[:, column]))
+        values[rows, column] = score(rows, column)
+    bound = np.take_along_axis(values, seeds, axis=1).min(axis=1)
+    possible = np.isfinite(first) & (upper >= bound[:, None])
+    possible[np.arange(len(hits))[:, None], seeds] = False
     for column in np.flatnonzero(possible.any(axis=0)):
         rows = np.flatnonzero(possible[:, column])
         values[rows, column] = score(rows, column)
@@ -295,14 +299,17 @@ def _competitive_scores(native, hits, members, starts, membership_groups, backgr
 
 def _competitive_winners(native, hits, members, starts, membership_groups, backgrounds, *,
                          locus="paired", source_adjustment=None, literal_labels=None, literal_keys=None,
-                         shortlist=None):
+                         shortlist=None, runner_up=None):
     import numpy as np
 
     values, upper, first = _competitive_scores(
         native, hits, members, starts, membership_groups, backgrounds,
         locus=locus, source_adjustment=source_adjustment, shortlist=shortlist,
+        ranks=2 if runner_up is not None else 1,
     )
     maximum, winners, tied = _winning_scores(values)
+    if runner_up is not None and values.shape[1] > 1:
+        runner_up[:] = np.partition(values, -2, axis=1)[:, -2]
     literal = None
     if literal_keys is not None:
         literal = np.full(len(hits), -1, dtype=np.intp)
@@ -330,7 +337,7 @@ def _most_specific(order, labels):
 
 
 def _vx_maxima(queries, fixed, groups, backgrounds, context, labels, null_source, *, threads, exclude_exact,
-               locus="paired", sources=None, literal_keys=None):
+               locus="paired", sources=None, literal_keys=None, with_runner_up=False):
     """Retain complete-query maxima without keeping a query-by-target table."""
     import numpy as np
 
@@ -339,6 +346,7 @@ def _vx_maxima(queries, fixed, groups, backgrounds, context, labels, null_source
     maximum = np.full(queries.height, -np.inf)
     winners = np.zeros(queries.height, dtype=np.intp)
     tied = np.zeros(queries.height, dtype=bool)
+    runner_up = np.full(queries.height, -np.inf) if with_runner_up else None
     literal = None
     literal_labels = None
     if literal_keys is not None:
@@ -354,13 +362,22 @@ def _vx_maxima(queries, fixed, groups, backgrounds, context, labels, null_source
         for rows, native, hits in _distance_blocks(queries, fixed, context, threads=threads,
                                                    exclude_exact=exclude_exact,
                                                    columns=max(fixed.height, len(members)), locus=locus):
+            second = np.full(len(rows), -np.inf) if with_runner_up else None
             maximum[rows], winners[rows], tied[rows], resolved = _competitive_winners(
                 native, hits, members, starts, membership_groups, backgrounds,
                 locus=locus, source_adjustment=adjustment, literal_labels=literal_labels,
-                literal_keys=literal_keys, shortlist=_native_shortlist(native))
+                literal_keys=literal_keys, shortlist=_native_shortlist(native), runner_up=second)
+            if runner_up is not None:
+                runner_up[rows] = second
             if literal is not None:
                 literal[rows] = resolved
-    return _call_table(queries["query_id"], maximum, winners, tied, labels, null_source, literal)
+    table = _call_table(queries["query_id"], maximum, winners, tied, labels, null_source, literal)
+    if runner_up is not None:
+        import polars as pl
+
+        table = table.with_columns(pl.Series("runner_up", np.where(np.isfinite(runner_up), runner_up, np.nan))
+                                   .fill_nan(None))
+    return table
 
 
 def _winning_scores(base):
@@ -453,7 +470,10 @@ def main(args):
     chains = CHAINS[locus]
     reference_population = getattr(args, "reference_population", "curated-benchmark")
     maxima_only = getattr(args, "maxima_only", False)
+    with_runner_up = getattr(args, "with_runner_up", False)
     tie_policy = getattr(args, "tie_policy", "abstain")
+    if with_runner_up and not maxima_only:
+        raise ValueError("--with-runner-up requires --maxima-only")
     if tie_policy == "literal" and (locus != "paired" or not maxima_only):
         raise ValueError("literal tie resolution requires paired --maxima-only scoring")
     if args.withhold_peptides is not None and (maxima_only or locus != "paired"):
@@ -487,7 +507,7 @@ def main(args):
     if maxima_only:
         maxima = _vx_maxima(queries, fixed, groups, backgrounds, context, labels, null_source,
                             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, sources=sources,
-                            literal_keys=literal_keys)
+                            literal_keys=literal_keys, with_runner_up=with_runner_up)
     elif args.withhold_peptides is None:
         base = _base_scores(queries, fixed, groups, backgrounds, context,
                             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, sources=sources)

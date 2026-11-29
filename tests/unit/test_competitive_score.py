@@ -217,6 +217,35 @@ def test_frozen_paired_base_masks_hits_in_both_lists_and_preserves_unsupported_r
         assert maxima.equals(paired_vx_base._maxima_table(queries["query_id"], actual, ["A", "B"], None))
 
 
+@pytest.mark.parametrize("locus", ["TRA", "TRB", "paired"])
+def test_pruned_runner_up_matches_full_target_plane(monkeypatch, locus):
+    from vdjmatch.cli import paired_vx_base
+
+    rng = np.random.default_rng(42)
+    native = rng.integers(0, 25, (43, 80)).astype(float)
+    hits = native.copy()
+    hits[0] = np.inf
+    hits[1, 1:] = np.inf
+    hits[2] = 0
+    queries = pl.DataFrame({"query_id": np.arange(len(hits))})
+    groups = [np.arange(i, i + 5) for i in range(0, 80, 5)]
+    backgrounds = [np.setdiff1d(np.arange(80), group) for group in groups]
+    labels = list(map(str, range(len(groups))))
+    sources = [rng.integers(0, 4, len(group)) for group in groups] if locus == "TRB" else None
+    monkeypatch.setattr(paired_vx_base, "_distance_blocks", lambda *args, **kwargs: [
+        (np.arange(len(hits)), native, hits),
+    ])
+    full = paired_vx_base._base_scores(queries, queries, groups, backgrounds, {},
+                                       locus=locus, threads=1, exclude_exact=False, sources=sources)
+    maxima = paired_vx_base._vx_maxima(queries, queries, groups, backgrounds, {}, labels, "generated",
+                                       locus=locus, threads=1, exclude_exact=False, sources=sources,
+                                       with_runner_up=True)
+    assert maxima.drop("runner_up").equals(
+        paired_vx_base._maxima_table(queries["query_id"], full, labels, "generated"))
+    second = np.sort(full, axis=1)[:, -2]
+    assert maxima["runner_up"].to_list() == [value if np.isfinite(value) else None for value in second]
+
+
 def test_frozen_paired_maxima_exports_only_unique_winners_as_callable_scores():
     from vdjmatch.cli.paired_vx_base import _maxima_table
 

@@ -962,6 +962,11 @@ chain can have ranked evidence even if its pair has no score. These
 tables leave the paired rank and call unchanged. Under benchmark exact
 exclusion, each marginal search masks exact hits on its own chain.
 
+For score-and-margin calibration, ``vx-base --maxima-only --with-runner-up``
+adds the exact second-largest target score to ``maxima.tsv``. It equals
+the maximum for a top-score tie and is empty when fewer than two targets
+have finite scores.
+
 For calibrated calls, supply ``--vx-null-dir`` from a matched
 ``vx-base --null-source`` run. Set ``--species`` and ``--locus`` to the
 population being calibrated. Bank creation and calibrated annotation
