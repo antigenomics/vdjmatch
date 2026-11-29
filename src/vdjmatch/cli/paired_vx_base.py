@@ -41,7 +41,7 @@ def register(subparsers):
 
 
 def _reference_catalogue(raw, model, *, species="mouse", locus="paired", background_memberships=False,
-                         allow_empty=False, literal_ties=False):
+                         allow_empty=False, literal_ties=False, target_filter=None):
     import numpy as np
     import polars as pl
     from .historical import assayed_targets
@@ -67,8 +67,19 @@ def _reference_catalogue(raw, model, *, species="mouse", locus="paired", backgro
     declared = (rows.select(PMHC).unique().drop_nulls()
                 .filter(pl.all_horizontal(pl.col(*PMHC).str.strip_chars() != ""))
                 .sort(PMHC).with_row_index("query_id").with_columns(pl.lit(species).alias("species")))
+    if target_filter is not None:
+        declared = declared.filter(target_filter)
     if declared.is_empty() and not allow_empty:
         raise ValueError(f"{species} reference has no eligible {locus} pMHC targets")
+    restrictions = ["mhc_a", "mhc_b", "mhc_class"]
+    background_rows = rows.select("reference_key", *PMHC).partition_by(
+        "mhc_class", as_dict=True, maintain_order=True,
+    )
+    pools = {}
+    for a, b, cls in declared.select(restrictions).unique().iter_rows():
+        pools[a, b, cls] = background_rows[cls,].filter(
+            mhc_compatible("mhc_a", a) & mhc_compatible("mhc_b", b)
+        ).select("reference_key", "epitope")
     groups, backgrounds = [], []
     literal_keys = [] if literal_ties else None
     sources = [] if locus == "TRB" else None
@@ -80,12 +91,8 @@ def _reference_catalogue(raw, model, *, species="mouse", locus="paired", backgro
                 pl.col("reference_id").drop_nulls().n_unique().alias("sources")).sort("reference_key")
             members = counts["reference_key"].to_numpy()
             sources.append(np.log2(np.maximum(1, counts["sources"].to_numpy())))
-        compatible = rows.filter(
-            (pl.col("epitope") != target["epitope"])
-            & (pl.col("mhc_class") == target["mhc_class"])
-            & mhc_compatible("mhc_a", target["mhc_a"])
-            & mhc_compatible("mhc_b", target["mhc_b"])
-        )
+        pool = pools[tuple(target[field] for field in restrictions)]
+        compatible = pool.filter(pl.col("epitope") != target["epitope"])
         groups.append(members)
         if literal_keys is not None:
             literal_keys.append(selected.filter(
@@ -94,7 +101,7 @@ def _reference_catalogue(raw, model, *, species="mouse", locus="paired", backgro
         if background_memberships:
             backgrounds.append((compatible["reference_key"].to_numpy(), compatible["epitope"].to_numpy()))
         else:
-            backgrounds.append(compatible["reference_key"].unique().to_numpy())
+            backgrounds.append(compatible["reference_key"].unique().sort().to_numpy())
     return fixed, declared.select(PMHC), groups, backgrounds, sources, literal_keys
 
 
@@ -189,6 +196,32 @@ def _competitor(distances, rank):
     return np.partition(distances, index, axis=1)[:, index]
 
 
+def _native_shortlist(native):
+    import numpy as np
+
+    width = min(64, native.shape[1])
+    if not width:
+        return None
+    indices = np.argpartition(native, width - 1, axis=1)[:, :width].copy()
+    return indices, np.take_along_axis(native, indices, axis=1)
+
+
+def _shortlisted_competitor(native, rows, background, rank, shortlist):
+    """Use the native top keys when they contain the requested background rank."""
+    import numpy as np
+
+    if shortlist is None or len(background) < rank:
+        return _competitor(native[np.ix_(rows, background)], rank)
+    indices, distances = (values[rows] for values in shortlist)
+    positions = np.searchsorted(background, indices)
+    present = (positions < len(background)) & (background[np.minimum(positions, len(background) - 1)] == indices)
+    enough = np.count_nonzero(present, axis=1) >= rank
+    result = _competitor(np.where(present, distances, np.inf), rank)
+    if not enough.all():
+        result[~enough] = _competitor(native[np.ix_(rows[~enough], background)], rank)
+    return result
+
+
 def _base_scores(queries, fixed, groups, backgrounds, context, *, threads, exclude_exact,
                  locus="paired", sources=None):
     import numpy as np
@@ -200,8 +233,10 @@ def _base_scores(queries, fixed, groups, backgrounds, context, *, threads, exclu
     rule = RULES[locus]
     for rows, native, hits in _distance_blocks(queries, fixed, context, threads=threads,
                                                exclude_exact=exclude_exact, columns=fixed.height, locus=locus):
+        shortlist = _native_shortlist(native)
+        block_rows = np.arange(len(rows))
         for column, (members, background) in enumerate(zip(groups, backgrounds, strict=True)):
-            competitor = _competitor(native[:, background], rule["background_rank"])
+            competitor = _shortlisted_competitor(native, block_rows, background, rule["background_rank"], shortlist)
             index = min(1, len(members) - 1)
             target_hits = hits[:, members]
             if sources is not None:
@@ -216,8 +251,8 @@ def _base_scores(queries, fixed, groups, backgrounds, context, *, threads, exclu
     return result
 
 
-def _competitive_winners(native, hits, members, starts, membership_groups, backgrounds, *,
-                         locus="paired", source_adjustment=None, literal_labels=None, literal_keys=None):
+def _competitive_scores(native, hits, members, starts, membership_groups, backgrounds, *,
+                        locus, source_adjustment, shortlist=None):
     """Evaluate every target whose first hit can still match the incumbent."""
     import numpy as np
     from ..evalue.competitive import MAX_MIDPOINT_GAP_PER_CHAIN, reduced_hits
@@ -237,7 +272,7 @@ def _competitive_winners(native, hits, members, starts, membership_groups, backg
 
     def score(rows, column):
         background = backgrounds[column]
-        competitor = _competitor(native[np.ix_(rows, background)], rule["background_rank"])
+        competitor = _shortlisted_competitor(native, rows, background, rule["background_rank"], shortlist)
         return reduced_hits(first[rows, column], second[rows, column], competitor, rule, chain_count)
 
     # Include the most the positive second-hit term can contribute.
@@ -245,14 +280,27 @@ def _competitive_winners(native, hits, members, starts, membership_groups, backg
     upper = -first + max(rule["second_hit_gap_weight"], 0) * (MAX_MIDPOINT_GAP_PER_CHAIN * chain_count)
     candidate = upper.argmax(axis=1)
     best = np.full(len(hits), -np.inf)
+    values = np.full(first.shape, -np.inf)
     for column in np.unique(candidate):
         rows = np.flatnonzero((candidate == column) & np.isfinite(first[:, column]))
         best[rows] = score(rows, column)
+        values[rows, column] = best[rows]
     possible = np.isfinite(first) & (upper >= best[:, None])
-    values = np.full(first.shape, -np.inf)
+    possible[np.arange(len(hits)), candidate] = False
     for column in np.flatnonzero(possible.any(axis=0)):
         rows = np.flatnonzero(possible[:, column])
         values[rows, column] = score(rows, column)
+    return values, upper, first
+
+
+def _competitive_winners(native, hits, members, starts, membership_groups, backgrounds, *,
+                         locus="paired", source_adjustment=None, literal_labels=None, literal_keys=None):
+    import numpy as np
+
+    values, upper, first = _competitive_scores(
+        native, hits, members, starts, membership_groups, backgrounds,
+        locus=locus, source_adjustment=source_adjustment,
+    )
     maximum, winners, tied = _winning_scores(values)
     literal = None
     if literal_keys is not None:
