@@ -159,6 +159,8 @@ def test_bulk_source_drops_noncoding_junctions(tmp_path):
     source=_source(path,locus='TRB')
     assert source['junction_aa'].to_list()==['CASSF']
     assert source['count'].to_list()==[3]
+    compiled_source = _source(path, locus='TRB', valid_aa=False)
+    assert compiled_source['count'].to_list() == [3, 100, 50]
 
 
 def test_joint_pgen_forwards_inclusive_neighbourhood(monkeypatch):

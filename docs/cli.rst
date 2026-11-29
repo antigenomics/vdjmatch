@@ -3049,7 +3049,9 @@ scale. Generated V/J counts must come from the selected recombination model.
 Resolved source, factor and factor origin are recorded in the manifest.
 
 ``--legacy`` preserves the compiled probability convention with Q=1 and the
-historical human OLGA source (mouse: isalgo/ARDA alias). Historical trained
+historical human OLGA source (mouse: isalgo/ARDA alias). With exact
+matching, its sample V/J usage counts include source rows with noncoding
+junctions, as in the original notebook. Historical trained
 parameter sets require their original pinned version. The legacy compiled
 reducer remains available separately in the library.
 

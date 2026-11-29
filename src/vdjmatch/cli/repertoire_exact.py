@@ -61,10 +61,10 @@ def _selection_options(args, *, external_pgen=False):
     return source, selection_factor(args.locus, organism=args.species, source=source), 'calibrated'
 
 
-def _source(path, *, locus, functional_genes=None, repair_v=False, species="human"):
+def _source(path, *, locus, functional_genes=None, repair_v=False, species="human", valid_aa=True):
     import polars as pl
     from .. import io
-    frame=io.read_rearrangement(path,valid_aa=True).filter(pl.col("locus")==locus)
+    frame=io.read_rearrangement(path,valid_aa=valid_aa).filter(pl.col("locus")==locus)
     frame=frame.select(pl.col('cdr3').alias('junction_aa'),
         pl.col('v','j').str.split('*').list.first(),'count')
     if repair_v:
@@ -363,9 +363,11 @@ def main(a):
         reference=reference.join(probes.select(keys),on=keys,how='semi')
     filter_audit.update(reference_keys_after_mass_filter=reference.height,control_keys_after_mass_filter=probes.height)
     if not reference.height or not probes.height:raise ValueError('no positive-mass reference/control keys remain')
+    # The compiled exact workflow estimates V/J usage from all source rows.
+    valid_aa = not (a.legacy and a.matcher == 'exact')
     vj=[];source_audit=[];v_repairs=[]
     for sample,path in zip(meta['sample_id'],paths):
-        frame=_source(path,locus=a.locus,repair_v=not a.legacy,species=a.species)
+        frame=_source(path,locus=a.locus,repair_v=not a.legacy,species=a.species,valid_aa=valid_aa)
         records_before=frame.height;reads_before=int(frame['count'].sum())
         repaired=int(frame['v_repaired'].sum()) if 'v_repaired' in frame.columns else 0
         if repaired:
@@ -396,7 +398,10 @@ def main(a):
         probes=probes.with_columns(pl.when(pl.col('zero_model_mass')).then(lowest).otherwise(pl.col('pgen_bin')).alias('pgen_bin'))
     reference=reference.join(probes.select(*keys,'pgen_bin'),on=keys,validate='m:1')
     now=time.monotonic();stages['strata_and_reference_bins']=now-mark;mark=now
-    control=probes.select(*keys,'pgen_bin').join(control_weights,on=keys,validate='1:1').filter(pl.col('event_weight')>0)
+    # The R sampler draws by position in the original probe order.
+    order = 'left' if a.sampler == 'r' else None
+    control=probes.select(*keys,'pgen_bin').join(
+        control_weights,on=keys,validate='1:1',maintain_order=order).filter(pl.col('event_weight')>0)
     mocks=sample_stratified_panels(reference,control,replicates=a.mock_replicates,seed=a.seed,sampler=a.sampler)
     panels=pl.concat([reference.select('group_id',*keys).with_columns(pl.lit(-1,dtype=pl.Int64).alias('replicate')),mocks.select('group_id',*keys,pl.col('replicate').cast(pl.Int64))])
     panel_sizes=panels.group_by('group_id','replicate').len(name='epitope_clonotypes')
@@ -404,7 +409,8 @@ def main(a):
     counts=[];cohort=[];totals=[]
     for i,(sample,path) in enumerate(zip(meta['sample_id'],paths),1):
         sample_start=time.monotonic()
-        observations=_source(path,locus=a.locus,functional_genes=functional_genes,repair_v=not a.legacy,species=a.species)
+        observations=_source(path,locus=a.locus,functional_genes=functional_genes,
+                             repair_v=not a.legacy,species=a.species,valid_aa=valid_aa)
         loaded=time.monotonic()
         totals.append(dict(sample_id=sample,sample_clonotypes=observations.height,sample_reads=int(observations['count'].sum())))
         if a.matcher=='stem4':cohort.append(observations.with_columns(pl.lit(sample).alias('sample_id')))
