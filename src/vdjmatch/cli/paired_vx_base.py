@@ -207,10 +207,10 @@ def _native_shortlist(native):
 
 
 def _shortlisted_competitor(native, rows, background, rank, shortlist):
-    """Use the native top keys when they contain the requested background rank."""
+    """Find the requested rank from a sorted catalogue's native top keys when possible."""
     import numpy as np
 
-    if shortlist is None or len(background) < rank:
+    if shortlist is None or not isinstance(background, np.ndarray) or len(background) < rank:
         return _competitor(native[np.ix_(rows, background)], rank)
     indices, distances = (values[rows] for values in shortlist)
     positions = np.searchsorted(background, indices)
