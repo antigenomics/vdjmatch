@@ -122,8 +122,15 @@ def _anchored_tokens(junction, motif_length):
     )
 
 
+def _v_gene_anchored_tokens(key, motif_length):
+    junction, v_call = key
+    gene = (v_call or "").split("*", 1)[0]
+    return tuple((gene, *token) for token in _anchored_tokens(junction, motif_length))
+
+
 def anchored_motif_scores(reference_keys, junctions, targets, *,
-                          reference_pool=None, sibling_references=None, motif_length=3):
+                          reference_pool=None, sibling_references=None, motif_length=3,
+                          v_gene_tagged=False):
     """Return fixed-catalogue TRB motif enrichment in the requested target order.
 
     Each reference item is a (target, full junction) observation. Callers
@@ -136,6 +143,8 @@ def anchored_motif_scores(reference_keys, junctions, targets, *,
     Global and sibling frequencies start with one occurrence and one
     nonoccurrence. Both motif lengths borrow two prior observations
     when estimating the target frequency.
+    With ``v_gene_tagged=True``, supply (junction, V call) in place of
+    each junction. Tokens include the V call at gene resolution.
     """
     if not isinstance(motif_length, (int, np.integer)) or motif_length not in (3, 4):
         raise ValueError("motif_length must be 3 or 4")
@@ -146,9 +155,10 @@ def anchored_motif_scores(reference_keys, junctions, targets, *,
     sizes = Counter()
     pooled = Counter()
     prior_mass = 2
+    tokenize = _v_gene_anchored_tokens if v_gene_tagged else _anchored_tokens
     for target, junction in reference_keys:
         counts = target_counts[target]
-        tokens = _anchored_tokens(junction, motif_length)
+        tokens = tokenize(junction, motif_length)
         counts.update(tokens)
         pooled.update(tokens)
         sizes[target] += 1
@@ -157,16 +167,16 @@ def anchored_motif_scores(reference_keys, junctions, targets, *,
         pooled.clear()
         denominator = prior_mass
         for junction in reference_pool:
-            pooled.update(_anchored_tokens(junction, motif_length))
+            pooled.update(tokenize(junction, motif_length))
             denominator += 1
-    queries = [_anchored_tokens(junction, motif_length) for junction in junctions]
+    queries = [tokenize(junction, motif_length) for junction in junctions]
     scores = np.full((len(queries), len(targets)), -np.inf)
     for column, target in enumerate(targets):
         if not sizes[target]:
             continue
         counts = target_counts[target]
         siblings = tuple(sibling_references.get(target, ())) if sibling_references is not None else ()
-        sibling_counts = Counter(token for junction in siblings for token in _anchored_tokens(junction, motif_length))
+        sibling_counts = Counter(token for junction in siblings for token in tokenize(junction, motif_length))
         borrowing = len(siblings) / (len(siblings) + prior_mass)
         for row, tokens in enumerate(queries):
             if not tokens:

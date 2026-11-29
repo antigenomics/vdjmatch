@@ -85,6 +85,31 @@ def test_anchored_tetramer_uses_longer_windows():
     assert np.isneginf(result[1]).all()
 
 
+def test_anchored_v_gene_blend_cli_replays_fixed_catalogue(tmp_path):
+    from vdjmatch.cli.__main__ import main
+
+    reference = tmp_path / "reference.tsv"
+    reference.write_text(
+        "target\tjunction_aa\tv_call\tj_call\n"
+        "A\tCASAAAAFF\tV1*01\tJ1\nA\tCASAAAAFF\tV1*01\tJ1\n"
+        "A\tCASAAAAFF\tV1*01\t\nB\tCASAAAAFF\tV2*01\tJ1\n"
+    )
+    queries = tmp_path / "queries.tsv"
+    queries.write_text("query_id\tjunction_aa\tv_call\n01\tCASAAAAFF\tV1*02\n02\tCASAAAFF\t\n")
+    output = tmp_path / "scores.tsv"
+    assert main(["anchored-motif-score", "--reference", str(reference), "--queries", str(queries),
+                 "--motif-length", "4", "--v-gene-blend", "--output", str(output)]) == 0
+    calls = pl.read_csv(output, separator="\t", schema_overrides={"query_id": pl.String})
+    sizes = np.array([4, 3])
+    ordinary = np.log((np.array([2, 1]) + 2 * (4 / 5)) / (sizes * (4 / 5)))
+    tagged = np.log((np.array([2, 0]) + 2 * (3 / 5)) / (sizes * (3 / 5)))
+    expected = (5 * ordinary + 12 * tagged) / 17
+    np.testing.assert_array_equal(calls["score"][:2].to_numpy().view("u8"), expected.view("u8"))
+    assert calls.filter(pl.col("winner")).select("query_id", "target").rows() == [("01", "A")]
+    assert np.isneginf(calls["score"][2:].to_numpy()).all()
+    assert not calls["tied_maximum"].any()
+
+
 def test_research_score_cli_keeps_output_identity(tmp_path):
     from vdjmatch.cli.__main__ import main
 

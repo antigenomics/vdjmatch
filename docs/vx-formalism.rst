@@ -827,6 +827,16 @@ their anchors. The output retains all query–target scores and flags
 unique winners and tied maxima.
 Add ``--motif-length 4`` to replay the four-residue setting.
 
+The archived three-label assay also used a V-gene-tagged four-residue
+setting. Tag each token with the V gene and drop the allele suffix.
+Apply the same frequency estimator independently to ordinary tokens
+and tagged tokens, then use :math:`(5M_{e}+12M^{V}_{e})/17`.
+Supply the query ``v_call`` column and add
+``--motif-length 4 --v-gene-blend`` to replay this setting. An empty V
+call forms its own tag. Use the original fixed catalogue and report the
+supplied assay labels, ties and unsupported rows. Its retrospective
+recall and purity use the catalogue that contains the assay junctions.
+
 Paired-chain re-ranking by motif conflict
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

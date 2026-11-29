@@ -15,6 +15,9 @@ def register(subparsers):
     motif.add_argument("--queries", type=Path, required=True, help="TSV with query_id and junction_aa")
     motif.add_argument("--motif-length", type=int, choices=(3, 4), default=3,
                        help="Anchored motif length (default: 3)")
+    motif.add_argument("--v-gene-blend", action="store_true",
+                       help="Retrospective fixed-catalogue diagnostic with 12/17 V-gene-tagged evidence; "
+                            "requires --motif-length 4 and query v_call")
     motif.add_argument("--output", type=Path, required=True)
     motif.set_defaults(func=motif_main)
 
@@ -87,11 +90,12 @@ def mouse_paired_main(args):
     return 0
 
 
-def _read(path, columns):
+def _read(path, columns, *, optional=()):
     import polars as pl
 
     frame = pl.read_csv(path, separator="\t", infer_schema_length=0).select(*columns)
-    if not frame.height or frame.select(pl.any_horizontal(pl.all().is_null() | (pl.all() == "")).any()).item():
+    required = pl.col([column for column in columns if column not in optional])
+    if not frame.height or frame.select(pl.any_horizontal(required.is_null() | (required == "")).any()).item():
         raise ValueError(f"expected nonempty, nonmissing {', '.join(columns)}")
     return frame
 
@@ -110,8 +114,12 @@ def motif_main(a):
     import polars as pl
     from ..evalue.competitive import anchored_motif_scores
 
-    reference = _read(a.reference, ("target", "junction_aa", "v_call", "j_call")).unique()
-    query = _read(a.queries, ("query_id", "junction_aa"))
+    if a.v_gene_blend and a.motif_length != 4:
+        raise ValueError("--v-gene-blend requires --motif-length 4")
+    reference = _read(a.reference, ("target", "junction_aa", "v_call", "j_call"),
+                      optional=("v_call", "j_call") if a.v_gene_blend else ()).unique()
+    query = (_read(a.queries, ("query_id", "junction_aa", "v_call"), optional=("v_call",))
+             if a.v_gene_blend else _read(a.queries, ("query_id", "junction_aa")))
     for frame in (reference, query):
         valid = frame["junction_aa"].str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$")
         if not valid.all():
@@ -121,6 +129,12 @@ def motif_main(a):
     targets = reference["target"].unique().sort().to_list()
     values = anchored_motif_scores(reference.select("target", "junction_aa").iter_rows(),
                                    query["junction_aa"], targets, motif_length=a.motif_length)
+    if a.v_gene_blend:
+        members = ((target, (junction, v_call)) for target, junction, v_call in
+                   reference.select("target", "junction_aa", "v_call").iter_rows())
+        tagged = anchored_motif_scores(members, query.select("junction_aa", "v_call").iter_rows(),
+                                       targets, motif_length=4, v_gene_tagged=True)
+        values = (5 * values + 12 * tagged) / 17
     maxima = (values == values.max(axis=1, keepdims=True)) & np.isfinite(values)
     result = pl.DataFrame({
         "query_id": np.repeat(query["query_id"].to_numpy(), len(targets)),
