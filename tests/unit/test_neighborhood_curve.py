@@ -10,6 +10,8 @@ def test_curve_uses_fixed_exposure_ties_and_weighted_zero_mass():
     pools = [[0, 2, inf], [0, 0, 0]]
     result = neighborhood_curve(distances, pools, control_weights=[2, 1, 1])
     assert result["supported"].tolist() == [True, False]
+    np.testing.assert_array_equal(result["nearest_distance"], [0, np.nan])
+    np.testing.assert_array_equal(result["second_distance"], [2, np.nan])
     assert result["kth_distance"][0] == 2
     assert result["target_neighbors"][0] == 3
     assert result["cutoff"][0] == 3
@@ -32,6 +34,7 @@ def test_curve_uses_fixed_exposure_ties_and_weighted_zero_mass():
 def test_exact_only_tie_band_and_empty_control():
     result = neighborhood_curve([[0, 0, 2, np.inf]], [[]])
     assert result["target_neighbors"][0] == 2
+    assert result["nearest_distance"][0] == result["second_distance"][0] == 0
     assert result["target_area"][0] == result["target_zero_mass"][0] == .5
     assert result["target_unreached_mass"][0] == .25
     assert not result["enrichment_available"][0]
@@ -58,3 +61,24 @@ def test_score_units_scale_but_enrichment_bits_do_not():
         np.testing.assert_array_equal(scaled[name], 4 * base[name])
     for name in ("hard_log2_enrichment", "log2_enrichment"):
         np.testing.assert_array_equal(scaled[name], base[name])
+
+
+def test_complete_query_tail_retains_tied_and_unsupported_neighborhood_searches():
+    from vdjmatch.cli.paired_vx_base import _maxima_table
+    from vdjmatch.evalue.directional import null_tail_probabilities
+
+    inf = np.inf
+    control = [[inf, inf]] * 5
+    target_a = neighborhood_curve([[0, inf], [0, inf], [3, inf], [0, inf], [inf, inf]], control)
+    target_b = neighborhood_curve([[8, inf], [8, inf], [8, inf], [0, inf], [inf, inf]], control)
+    assert np.isnan(target_a["second_distance"]).all()
+    for arm in ("hard_score", "early_score"):
+        scores = np.column_stack((target_a[arm], target_b[arm]))
+        observed = _maxima_table(["query"], scores[:1], ["A", "B"], None)
+        nulls = _maxima_table(["equal", "lower", "tied", "absent"], scores[1:], ["A", "B"], "fixture")
+        assert observed["target"].to_list() == ["A"]
+        assert nulls["tied"].to_list() == [False, False, True, False]
+        assert nulls["score"].null_count() == 2
+        combined, _ = null_tail_probabilities(observed, nulls)
+        assert combined["E_null"].to_list() == [1 / 4]
+        assert combined["p_null"].to_list() == [2 / 5]

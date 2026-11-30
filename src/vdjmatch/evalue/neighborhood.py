@@ -35,6 +35,8 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
     k = max(1, ceil(log(target width))), capped by that query's hit count.
     The uniform neighborhood mean includes all ties at the kth distance.
     Similarity is minus the average of that mean and nearest distance.
+    The first and second key distances retain ties and are NaN when the
+    corresponding eligible key is absent.
 
     The normalized CDF area through the kth distance plus one declared
     distance unit equals the mean of max(0, 1 - distance / cutoff).
@@ -77,7 +79,8 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
     supported = eligible_counts > 0
     result = dict(supported=supported, enrichment_available=supported & (m > 0),
                   target_neighbors=np.zeros(len(target), dtype=int))
-    for field in ("kth_distance", "cutoff", "similarity", "log2_enrichment", "hard_log2_enrichment"):
+    for field in ("nearest_distance", "second_distance", "kth_distance", "cutoff", "similarity",
+                  "log2_enrichment", "hard_log2_enrichment"):
         result[field] = np.full(len(target), np.nan)
     for field in ("hard_score", "early_score"):
         result[field] = np.full(len(target), -np.inf)
@@ -89,7 +92,15 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
 
     own = target[supported]
     order = np.minimum(eligible_counts[supported], max(1, int(np.ceil(np.log(n))))) - 1
-    kth = np.partition(own, np.unique(order), axis=1)[np.arange(len(order)), order]
+    ranks = np.unique(np.r_[order, 0, min(1, n - 1)])
+    partitioned = np.partition(own, ranks, axis=1)
+    kth = partitioned[np.arange(len(order)), order]
+    result["nearest_distance"][supported] = partitioned[:, 0]
+    if n > 1:
+        second = partitioned[:, 1].copy()
+        second[~np.isfinite(second)] = np.nan
+        result["second_distance"][supported] = second
+    del partitioned
     with np.errstate(over="ignore"):
         cutoff = kth + distance_unit
     if not np.isfinite(cutoff).all() or np.any(cutoff <= kth):
@@ -100,7 +111,7 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
     result["kth_distance"][supported] = kth
     result["cutoff"][supported] = cutoff
     result["target_neighbors"][supported] = count
-    result["similarity"][supported] = -own.min(axis=1) / 2 - mean / 2
+    result["similarity"][supported] = -result["nearest_distance"][supported] / 2 - mean / 2
 
     other = control[supported]
     target_curve = _curve(own, cutoff, None)
