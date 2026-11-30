@@ -1203,6 +1203,25 @@ See :doc:`vx-structure` for structural degree, rarefaction and reciprocal k-NN.
 Fixed-target and mock-panel replays
 -----------------------------------
 
+Use ``vx-base --neighborhood hard`` or ``vx-base --neighborhood early`` for the
+experimental unweighted catalogue score. Both modes use native CDR1/CDR2/CDR3
+distances, with the junction trimmed by three N-terminal and two C-terminal
+residues for alignment. A paired replay compares genuine linked keys. Each
+target uses compatible other-peptide reference keys after removing any key
+carrying the target peptide. The score adds the half-nearest, half-neighborhood
+similarity and either hard-ball or early-area log enrichment with one
+distance unit per bit. The search considers every declared pMHC target and
+abstains on winning-score ties. The generic benchmark exact-hit mask removes
+hits across all pMHC labels while preserving the catalogue pools.
+
+Replay each bank using the same neighborhood arm, reference, species, locus
+and exact-hit policy. Use ``--maxima-only --null-source NAME`` to export the
+null winners without the complete score matrix, then use ``vx-evalue`` with
+the matched output directories. The calibration binding includes the
+neighborhood arm and score-source digests. A supported query's empirical
+E-value uses the inclusive tail of the complete winning scores. Null ties
+and unsupported queries stay in the denominator.
+
 Use ``vx-fixed-target RECTANGLE.npz --locus TRA|TRB|paired --output-prefix OUT``
 to rank one declared target from native comparator distances. The NPZ stores
 ``native`` on the ``query_id`` by ``reference_key`` axes, and the aligned

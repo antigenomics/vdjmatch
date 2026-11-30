@@ -33,6 +33,8 @@ def register(subparsers):
     parser.add_argument("--withhold-peptides", type=Path, help="TSV of query_id, epitope to withhold across restrictions")
     parser.add_argument("--maxima-only", action="store_true",
                         help="Export complete-query winner scores and ties without the per-target matrix")
+    parser.add_argument("--neighborhood", choices=("hard", "early"),
+                        help="Experimental unweighted catalogue enrichment with native CDR1/2/3 distances")
     parser.add_argument("--with-runner-up", action="store_true",
                         help="Export the exact second-largest label score with --maxima-only")
     parser.add_argument("--tie-policy", choices=("abstain", "literal"), default="abstain",
@@ -155,7 +157,7 @@ def _regional_corrections(context, locus):
     return alleles, correction
 
 
-def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns, locus):
+def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns, locus, native_only=False):
     import numpy as np
     from ..evalue.equal_tail import _eligible
     from ..match.geometry import distance_matrix, paired_distance_matrix
@@ -163,10 +165,14 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     chains = CHAINS[locus]
     distance = paired_distance_matrix if locus == "paired" else distance_matrix
     eligible = queries.with_row_index("_i").filter(_eligible(chains, "native", 5))
-    tables = [_regional_corrections(context, "TRA" if chain == "a" else "TRB") for chain in chains]
+    tables = [] if native_only else [
+        _regional_corrections(context, "TRA" if chain == "a" else "TRB") for chain in chains
+    ]
     refs = [fixed["cdr3" + chain].to_list() for chain in chains]
     ref_alleles = [fixed["native" + chain].to_list() for chain in chains]
-    ri = [np.searchsorted(axis, values) for (axis, _), values in zip(tables, ref_alleles, strict=True)]
+    ri = [] if native_only else [
+        np.searchsorted(axis, values) for (axis, _), values in zip(tables, ref_alleles, strict=True)
+    ]
     for part in eligible.iter_slices(max(1, 4_000_000 // columns)):
         if not part.height:
             continue
@@ -180,6 +186,10 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
             if locus == "paired":
                 exact &= np.equal.outer(sequences[1], refs[1])
             native[exact] = np.inf
+        if native_only:
+            native[native < 0] = np.inf
+            yield part["_i"].to_numpy(), native, native
+            continue
         correction = np.zeros(native.shape)
         for (axis, table), values, j in zip(tables, alleles, ri, strict=True):
             correction += table[np.ix_(np.searchsorted(axis, values), j)]
@@ -251,6 +261,34 @@ def _base_scores(queries, fixed, groups, backgrounds, context, *, threads, exclu
             result[rows[supported], column] = reduced_hits(
                 first[supported], second[supported], competitor[supported], rule, len(CHAINS[locus]))
     return result
+
+
+def _neighborhood_search(queries, fixed, targets, groups, backgrounds, context, labels, null_source, *,
+                         arm, threads, exclude_exact, locus, maxima_only):
+    import numpy as np
+    from ..evalue import neighborhood_curve
+
+    by_peptide = {}
+    peptides = targets["epitope"]
+    for peptide, members in zip(peptides, groups, strict=True):
+        by_peptide.setdefault(peptide, []).append(members)
+    excluded = {peptide: np.unique(np.concatenate(members)) for peptide, members in by_peptide.items()}
+    controls = [np.setdiff1d(pool, excluded[peptide], assume_unique=True)
+                for peptide, pool in zip(peptides, backgrounds, strict=True)]
+    base = None if maxima_only else np.full((queries.height, len(groups)), -np.inf)
+    maximum = np.full(queries.height, -np.inf)
+    winners = np.zeros(queries.height, dtype=np.intp)
+    tied = np.zeros(queries.height, dtype=bool)
+    for rows, native, _ in _distance_blocks(queries, fixed, context, threads=threads,
+                                            exclude_exact=exclude_exact, columns=max(fixed.height, len(groups)),
+                                            locus=locus, native_only=True):
+        scores = np.empty((len(rows), len(groups)))
+        for column, (members, control) in enumerate(zip(groups, controls, strict=True)):
+            scores[:, column] = neighborhood_curve(native[:, members], native[:, control])[f"{arm}_score"]
+        maximum[rows], winners[rows], tied[rows] = _winning_scores(scores)
+        if base is not None:
+            base[rows] = scores
+    return base, _call_table(queries["query_id"], maximum, winners, tied, labels, null_source)
 
 
 def _competitive_scores(native, hits, members, starts, membership_groups, backgrounds, *,
@@ -472,6 +510,9 @@ def main(args):
     maxima_only = getattr(args, "maxima_only", False)
     with_runner_up = getattr(args, "with_runner_up", False)
     tie_policy = getattr(args, "tie_policy", "abstain")
+    neighborhood = getattr(args, "neighborhood", None)
+    if neighborhood and (with_runner_up or tie_policy != "abstain" or args.withhold_peptides is not None):
+        raise ValueError("--neighborhood requires ordinary abstaining winner selection without runner-up export")
     if with_runner_up and not maxima_only:
         raise ValueError("--with-runner-up requires --maxima-only")
     if tie_policy == "literal" and (locus != "paired" or not maxima_only):
@@ -487,7 +528,7 @@ def main(args):
         if null_source is None:
             null_source = "withheld"
     digests = {name: sha256(path) for name, path in inputs.items()}
-    context = precompute_v_loop_distances(species=species)
+    context = precompute_v_loop_distances(species=species, v_regions="cdr12" if neighborhood else "cdr12plus")
     raw = db.load(args.vdjdb, species={"human": "HomoSapiens", "mouse": "MusMusculus"}[species])
     if reference_population == "all-valid":
         raw = _all_valid(raw)
@@ -504,7 +545,12 @@ def main(args):
     base = None
     target_axis = _target_axis(targets)
     labels = target_axis["target"].to_list()
-    if maxima_only:
+    if neighborhood:
+        base, maxima = _neighborhood_search(
+            queries, fixed, targets, groups, backgrounds, context, labels, null_source, arm=neighborhood,
+            threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, maxima_only=maxima_only,
+        )
+    elif maxima_only:
         maxima = _vx_maxima(queries, fixed, groups, backgrounds, context, labels, null_source,
                             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, sources=sources,
                             literal_keys=literal_keys, with_runner_up=with_runner_up)
@@ -516,7 +562,7 @@ def main(args):
                                    set(raw["epitope"].drop_nulls()) - {""})
         base = _withheld_scores(queries, fixed, targets, groups, backgrounds, context,
                                 folds=folds, threads=args.threads, exclude_exact=args.exclude_exact)
-    if base is not None:
+    if base is not None and not neighborhood:
         maxima = _maxima_table(queries["query_id"], base, labels, null_source)
     if digests != {name: sha256(path) for name, path in inputs.items()}:
         raise ValueError("paired-vx-base inputs changed during replay")
@@ -537,9 +583,21 @@ def main(args):
     else:
         fold_status = {"withholding_folds": len(folds)}
     maxima.write_csv(out / "maxima.tsv", separator="\t")
+    binding = _score_binding(fixed.height, args.exclude_exact, species=species, locus=locus,
+                             reference_population=reference_population, tie_policy=tie_policy)
+    if neighborhood:
+        from seqtree import _core
+        from ..evalue import neighborhood as reducer
+        from ..match import geometry
+
+        binding.update(
+            region_weights={"cdr1": 1, "cdr2": 1, "cdr25": 0, "cdr3": 3},
+            competitive_rule={"neighborhood": neighborhood, "distance_unit": 1, "junction_trim": [3, 2]},
+            score_sources_sha256={module.__name__: sha256(Path(module.__file__))
+                                  for module in (reducer, geometry, _core)},
+        )
     (out / "manifest.json").write_text(json.dumps({
-        "inputs_sha256": digests, **_score_binding(fixed.height, args.exclude_exact, species=species, locus=locus,
-                                                  reference_population=reference_population, tie_policy=tie_policy),
+        "inputs_sha256": digests, **binding,
         "queries": queries.height, "targets": targets.height,
         "supported_queries": maxima["maximum"].count(),
         "unique_winners": maxima.filter(~pl.col("tied"))["score"].count(),

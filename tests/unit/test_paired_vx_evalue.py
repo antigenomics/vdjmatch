@@ -100,3 +100,41 @@ def test_literal_tie_calibration_binds_the_complete_call_policy(tmp_path):
     _, strict_binding, *_ = _source(strict)
     with pytest.raises(ValueError, match="tie and exact-hit policy"):
         _calibrate(frame, binding, frame, strict_binding, source, .01, .95)
+
+
+def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path, capsys):
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    import numpy as np
+
+    from vdjmatch.cli.__main__ import main as cli
+
+    examples = Path(__file__).resolve().parents[2] / "examples" / "inputs"
+    reference = tmp_path / "reference.zip"
+    with ZipFile(reference, "w") as archive:
+        archive.write(examples / "reference.tsv", "vdjdb.txt")
+    command = ["vx-base", str(examples / "cohort" / "sample_a.tsv"), "--vdjdb", str(reference),
+               "--species", "human", "--locus", "TRB", "--threads", "1"]
+    assert cli([*command, "--neighborhood", "hard", "--output-dir", str(tmp_path / "query")]) == 0
+    for arm in ("hard", "early"):
+        assert cli([*command, "--neighborhood", arm, "--output-dir", str(tmp_path / arm),
+                    "--maxima-only", "--null-source", "synthetic"]) == 0
+        assert not (tmp_path / arm / "base.npz").exists()
+    full, binding, *_ = _source(tmp_path / "query")
+    compact, compact_binding, *_ = _source(tmp_path / "hard")
+    assert binding == compact_binding
+    assert full["score"].equals(compact["score"])
+    assert full["score"].to_list() == pytest.approx([np.log2(3)] * 2)
+    assert (full["target"].str.contains("DEMO_A")).all()
+    assert binding["competitive_rule"]["neighborhood"] == "hard"
+    assert "vdjmatch.evalue.neighborhood" in binding["score_sources_sha256"]
+    calibrated = ["vx-evalue", str(tmp_path / "query"), "--target-fpr", ".5", "--confidence", ".75",
+                  "--output-prefix", str(tmp_path / "calibrated"), "--null-dir"]
+    assert cli([*calibrated, str(tmp_path / "hard")]) == 0
+    calls = pl.read_csv(tmp_path / "calibrated.calls.tsv", separator="\t")
+    assert calls["E_null"].to_list() == [1., 1.]
+    with pytest.raises(SystemExit) as error:
+        cli([*calibrated, str(tmp_path / "early")])
+    assert error.value.code == 2
+    assert "query and null vX inputs must match" in capsys.readouterr().err

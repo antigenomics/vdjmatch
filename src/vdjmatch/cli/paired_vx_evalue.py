@@ -33,6 +33,8 @@ def _source(directory):
         keys = ("species", "exact_hits_excluded", "reference_keys", "region_weights", "competitive_rule",
                 "software", "v_loop_model_sha256", "source_sha256")
         binding = {key: manifest[key] for key in keys}
+        if "neighborhood" in binding["competitive_rule"]:
+            binding["score_sources_sha256"] = manifest["score_sources_sha256"]
         binding["locus"] = manifest.get("locus", "paired")
         binding["reference_population"] = manifest.get("reference_population", "curated-benchmark")
         binding["tie_policy"] = manifest.get("tie_policy", "abstain")

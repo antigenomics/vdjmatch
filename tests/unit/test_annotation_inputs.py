@@ -173,6 +173,17 @@ def test_ordinary_paired_mouse_annotation_defaults_to_vx(tmp_path):
     _, binding, *_ = _source(ranking_dir)
     _, null_binding, *_ = _source(null_dir)
     assert binding == null_binding
+    for exclude_exact, expected in ((False, 0.), (True, None)):
+        neighborhood_dir = tmp_path / f"neighborhood-{exclude_exact}"
+        assert replay_paired(SimpleNamespace(
+            queries=null_query, vdjdb=release, null_source=None, output_dir=neighborhood_dir,
+            exclude_exact=exclude_exact, withhold_peptides=None, threads=1,
+            neighborhood="early", maxima_only=True,
+        )) == 0
+        neighborhood, neighborhood_binding, *_ = _source(neighborhood_dir)
+        assert neighborhood["score"].to_list() == [expected]
+        assert neighborhood_binding["exact_hits_excluded"] is exclude_exact
+        assert neighborhood_binding["competitive_rule"]["neighborhood"] == "early"
     ranks = pl.read_csv(ranking_dir / "ranking.tsv", separator="\t")
     assert ranks.height == 1 and ranks["score"].item() == 0
     rank_manifest = json.loads((ranking_dir / "ranking.manifest.json").read_text())
