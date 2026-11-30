@@ -391,7 +391,7 @@ def _search_target_indices(path, targets):
 
 def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, *,
                          arm, threads, exclude_exact, locus, columns, source_masks=None, distance_options=None,
-                         target_indices=None):
+                         target_indices=None, pool_weights=None):
     import numpy as np
     from ..evalue.neighborhood import neighborhood_score
 
@@ -409,6 +409,7 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
     excluded = {peptide: np.unique(np.concatenate(members)) for peptide, members in by_peptide.items()}
     controls = [np.setdiff1d(pool, excluded[peptide], assume_unique=True)
                 for peptide, pool in zip(peptides, backgrounds, strict=True)]
+    weights = None if pool_weights is None else pool_weights(fixed, targets, groups, controls, target_indices, locus)
     if source_masks is not None:
         masks = [(np.isin(members, own), np.isin(control, other))
                  for members, control, (own, other) in zip(groups, controls, source_masks, strict=True)]
@@ -437,7 +438,8 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
             if source_masks is not None:
                 own[exact[:, members] & masks[column][0]] = np.inf
                 other[exact[:, control] & masks[column][1]] = np.inf
-            scores[:, column] = neighborhood_score(own, other, arm=arm)
+            settings = {} if weights is None else weights[column]
+            scores[:, column] = neighborhood_score(own, other, arm=arm, **settings)
         yield rows, scores
 
 

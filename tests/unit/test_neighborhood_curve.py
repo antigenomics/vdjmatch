@@ -5,6 +5,17 @@ from vdjmatch.evalue import neighborhood_curve
 from vdjmatch.evalue.neighborhood import inverse_rank_neighborhood, neighborhood_score
 
 
+def test_inverse_rank_source_balance_preserves_radii_and_counts_tied_mass():
+    target = np.array([[0., 0., 2.], [np.inf, np.inf, np.inf]])
+    control = np.array([[0., 4.], [0., 4.]])
+    score = neighborhood_score(target, control, arm="inverse-rank",
+                               target_weights=[.5, .5, 2.], control_weights=[1.5, .5])
+    np.testing.assert_allclose(score[0], np.log2(1.5 / 4) - np.log2(2 / 3))
+    assert score[1] == -np.inf
+    unit = neighborhood_score(target, control, arm="inverse-rank", target_weights=[1.] * 3)
+    np.testing.assert_array_equal(unit, neighborhood_score(target, control, arm="inverse-rank"))
+
+
 def test_curve_uses_fixed_exposure_ties_and_weighted_zero_mass():
     inf = np.inf
     distances = [[0, 2, 2, inf], [inf, inf, inf, inf]]
