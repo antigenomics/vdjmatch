@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct", "inverse-rank-shell")
+NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper")
 
 
 def _mass(contributions, weights):
@@ -65,7 +65,12 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
 
 
 def neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weights=None):
-    """Return one combined score without calculating other arms or diagnostics."""
+    """Return one combined score without calculating other arms or diagnostics.
+
+    The inverse-rank taper preserves hard-ball similarity and tapers target
+    and control enrichment mass linearly to zero two distance units outside
+    each occupied radius.
+    """
     if arm not in NEIGHBORHOOD_ARMS:
         raise ValueError(f"neighborhood score arm must be one of {', '.join(NEIGHBORHOOD_ARMS)}")
     distinct = arm == "inverse-rank-distinct"
@@ -87,7 +92,7 @@ def inverse_rank_neighborhood(target, control, *, distance_unit=1.0, control_wei
                          distinct_radii=distinct_radii)
 
 
-def _integer_radius_counts(control, boundaries, limit):
+def _integer_radius_counts(control, boundaries, limit, *, taper=False):
     """Count unweighted controls once when every used radius is a small integer."""
     import numpy as np
 
@@ -99,19 +104,44 @@ def _integer_radius_counts(control, boundaries, limit):
     maximum = radii.max()
     if maximum > 4096 or np.any(radii != np.floor(radii)):
         return None
-    width = int(maximum) + 2
+    width = int(maximum) + (3 if taper else 2)
     if width > keys:
         return None
-    # For integral r, ceil(d) <= r iff d <= r. The final bin lies
-    # beyond every queried radius and includes positive infinity.
+    # The final bin includes positive infinity and lies outside the last
+    # nonzero contribution. Hard counts accept noninteger control distances.
     capped = np.minimum(control, width - 1, order="C")
-    packed = np.ceil(capped, out=capped).astype(np.intp)
+    if taper:
+        packed = capped.astype(np.intp)
+        if np.any(capped != packed):
+            return None
+    else:
+        packed = np.ceil(capped, out=capped).astype(np.intp)
     packed += width * np.arange(rows)[:, None]
     counts = np.bincount(packed.ravel(), minlength=rows * width).reshape(rows, width)
-    return np.take_along_axis(counts.cumsum(axis=1), radii.astype(np.intp), axis=1)
+    cumulative = counts.cumsum(axis=1)
+    indices = radii.astype(np.intp)
+    inclusive = np.take_along_axis(cumulative, indices, axis=1)
+    if taper:
+        return inclusive + .5 * np.take_along_axis(counts, indices + 1, axis=1)
+    return inclusive
 
 
-def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, distinct_radii, *, shell=False):
+def _tapered_count(distances, radius, unit, weights=None):
+    import numpy as np
+
+    contribution = np.subtract(distances, radius)
+    np.maximum(contribution, 0, out=contribution)
+    # Divide in two steps to keep 2 * unit from overflowing. Infinite
+    # distances remain masked, and a finite excess too large to scale is zeroed.
+    with np.errstate(over="ignore"):
+        contribution /= unit
+    contribution *= -.5
+    contribution += 1
+    np.maximum(contribution, 0, out=contribution)
+    return contribution.sum(axis=1) if weights is None else contribution @ weights
+
+
+def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, distinct_radii, *, shell=False, taper=False):
     import numpy as np
 
     width, other_width = target.shape[1], control.shape[1]
@@ -138,8 +168,13 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, 
         previous_hits = previous_competitors = 0
         shell_evidence = np.zeros(len(target))
     visible = np.isfinite(target)
-    control_counts = _integer_radius_counts(control, boundaries, limit) if weights is None and len(ranks) else None
-    if control_counts is None:
+    control_counts = None
+    if weights is None and len(ranks):
+        if taper and unit == 1:
+            control_counts = _integer_radius_counts(control, boundaries, limit, taper=True)
+        elif not taper:
+            control_counts = _integer_radius_counts(control, boundaries, limit)
+    if control_counts is None and not taper:
         control_visible = np.isfinite(control)
     for i in ranks:
         valid = limit > i
@@ -150,7 +185,12 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, 
         hits = own.sum(axis=1)
         mean = np.where(own, target, 0).sum(axis=1) / np.maximum(1, hits)
         if other_width:
-            if control_counts is None:
+            if taper:
+                finite_radius = np.where(valid[:, None], radius, 0)
+                hits = _tapered_count(target, finite_radius, unit)
+                competitors = (_tapered_count(control, finite_radius, unit, weights)
+                               if control_counts is None else control_counts[:, i])
+            elif control_counts is None:
                 within = control_visible & (control <= radius)
                 competitors = within.sum(axis=1) if weights is None else within @ weights
             else:
@@ -210,9 +250,10 @@ def _neighborhood(target, control, distance_unit, control_weights, arm, *, disti
             weights = relative / relative.mean()
 
     eligible_counts = np.isfinite(target).sum(axis=1)
-    if arm in ("inverse-rank", "inverse-rank-evidence", "inverse-rank-shell"):
+    if arm in ("inverse-rank", "inverse-rank-evidence", "inverse-rank-shell", "inverse-rank-taper"):
         return _inverse_rank(target, control, eligible_counts, distance_unit, weights,
-                             arm == "inverse-rank-evidence", distinct_radii, shell=arm == "inverse-rank-shell")
+                             arm == "inverse-rank-evidence", distinct_radii,
+                             shell=arm == "inverse-rank-shell", taper=arm == "inverse-rank-taper")
     supported = eligible_counts > 0
     diagnostics = arm is None
     fields = ("hard", "early") if diagnostics else (arm,)

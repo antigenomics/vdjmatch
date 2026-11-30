@@ -108,6 +108,54 @@ def test_inverse_rank_shell_counts_disjoint_mass_and_repeats_tied_ranks():
     )
 
 
+@pytest.mark.parametrize("unit, weights, size", [(1., None, 1400), (.75, None, 1400), (.75, [0, 1, 3, 5], 4),
+                                                (.75, [0, 0, 0, 0], 4), (1., None, 0)])
+def test_inverse_rank_taper_matches_scalar_reference(unit, weights, size):
+    from math import ceil, isfinite, log, log2
+
+    inf = np.inf
+    target = np.full((4, 40), inf)
+    target[0, :6] = [0, 0, 0, 1, 2, 4]
+    target[1, :7] = [0, 0, 0, 1, 2, 4, 4]
+    target[2, :3] = [.5, .5, 1.25]
+    control = np.resize([0, 1, 2, inf, 4, 6000], (4, size)).astype(float)
+    if size:
+        control[1, 1] = 1.25
+        control[2, 1] = .75
+    pool_weights = [weight * size / sum(weights) for weight in weights] if weights and any(weights) else [1] * size
+
+    def scalar(own, other):
+        scores, ranks = [], []
+        for rank, radius in enumerate(sorted(d for d in own if isfinite(d))[:ceil(log(len(own)))], 1):
+            inside = [d for d in own if d <= radius]
+            similarity = -sum(inside) / len(inside)
+
+            def contribution(d):
+                if not isfinite(d):
+                    return 0
+                return max(0, 1 - max(0, d - radius) / (2 * unit))
+
+            enrichment = 0
+            if len(other):
+                own_mass = sum(map(contribution, own))
+                other_mass = sum(w * contribution(d) for w, d in zip(pool_weights, other, strict=True))
+                enrichment = log2((own_mass + .5) / (len(own) + 1)) - log2((other_mass + .5) / (len(other) + 1))
+            scores.append((similarity + unit * enrichment) / rank)
+            ranks.append(1 / rank)
+        return sum(scores) / sum(ranks) if ranks else -inf
+
+    expected = [scalar(own, other) for own, other in zip(target, control, strict=True)]
+    actual = neighborhood_score(target, control, arm="inverse-rank-taper", distance_unit=unit, control_weights=weights)
+    np.testing.assert_allclose(actual, expected, rtol=1e-13, atol=1e-13)
+    if unit == 1 and size >= 1024:
+        # Integral radii and controls exercise the count-bin path on the same scalar fixture.
+        control[:, :] = np.ceil(control)
+        target[2] = np.ceil(target[2])
+        expected = [scalar(own, other) for own, other in zip(target, control, strict=True)]
+        actual = neighborhood_score(target, control, arm="inverse-rank-taper")
+        np.testing.assert_allclose(actual, expected, rtol=1e-13, atol=1e-13)
+
+
 def test_inverse_rank_integer_binning_preserves_fractional_controls_and_masks(monkeypatch):
     from vdjmatch.evalue import neighborhood
 
