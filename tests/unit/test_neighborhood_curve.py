@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from vdjmatch.evalue import neighborhood_curve
-from vdjmatch.evalue.neighborhood import neighborhood_score
+from vdjmatch.evalue.neighborhood import inverse_rank_neighborhood, neighborhood_score
 
 
 def test_curve_uses_fixed_exposure_ties_and_weighted_zero_mass():
@@ -74,6 +74,23 @@ def test_score_only_preserves_curve_arithmetic(weights):
             neighborhood_score(target, control, arm=arm, distance_unit=.5, control_weights=weights),
             diagnostics[f"{arm}_score"],
         )
+
+
+def test_inverse_rank_exposes_weighted_scores_and_repeated_radius_effect():
+    target = np.full((3, 9), np.inf)
+    target[0, :4] = [0, 1, 1, 4]
+    target[1, 0] = 2
+    control = [[1, 1, 3], [1, 2, 3], [1, 2, 3]]
+    evidence = inverse_rank_neighborhood(target, control)
+    first = np.log2(1.5 / 10) - np.log2(.5 / 4)
+    outer = np.log2(3.5 / 10) - np.log2(2.5 / 4)
+    mass = 1 + 1 / 2 + 1 / 3
+    assert evidence["used_ranks"].tolist() == [3, 1, 0]
+    assert evidence["similarity"][0] == pytest.approx(-(2 / 3) * (1 / 2 + 1 / 3) / mass)
+    assert evidence["log2_enrichment"][0] == pytest.approx((first + (1 / 2 + 1 / 3) * outer) / mass)
+    assert evidence["score"][0] == pytest.approx(evidence["similarity"][0] + evidence["log2_enrichment"][0])
+    assert evidence["score"][2] == -np.inf and np.isnan(evidence["log2_enrichment"][2])
+    np.testing.assert_array_equal(neighborhood_score(target, control, arm="inverse-rank"), evidence["score"])
 
 
 def test_complete_query_tail_retains_tied_and_unsupported_neighborhood_searches():

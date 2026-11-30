@@ -1214,6 +1214,26 @@ distance unit per bit. The search considers every declared pMHC target and
 abstains on winning-score ties. The generic benchmark exact-hit mask removes
 hits across all pMHC labels while preserving the catalogue pools.
 
+``vx-base --neighborhood inverse-rank`` reads evidence across successive
+tie-inclusive target balls. For rank :math:`i`, let :math:`r_i` be
+the eligible target distance at that rank and let :math:`h_i,b_i` count
+eligible target and control keys within :math:`r_i`. With fixed pool sizes
+:math:`N,M`, mean target distance :math:`\mu_i` inside the ball and
+distance unit :math:`\lambda` per bit, the rank score is
+
+.. math::
+
+   s_i=-\mu_i+\lambda\log_2\frac{(h_i+1/2)/(N+1)}{(b_i+1/2)/(M+1)}.
+
+Use a neutral enrichment term for an empty control pool. Let :math:`q` be
+the smaller of the eligible target count and :math:`\max(1,\lceil\log N\rceil)`.
+The combined score is :math:`\sum_{i=1}^q s_i/i\, /\, \sum_{i=1}^q 1/i`.
+Each repeated radius contributes at every occupied rank. A target with
+zero eligible ranks abstains. The library function
+``inverse_rank_neighborhood`` also reports the similarity and enrichment
+averages separately. This replay uses the neighborhood score directly.
+The archived contact and motif fusion uses it as one component.
+
 The default ``--neighborhood-distance native`` uses three-loop geometry.
 Choose ``hamming`` or ``levenshtein`` for full-junction unit distances
 plus one per resolved V-allele mismatch. Hamming leaves unequal junction

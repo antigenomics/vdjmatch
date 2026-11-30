@@ -36,7 +36,7 @@ def register(subparsers):
     parser.add_argument("--withhold-peptides", type=Path, help="TSV of query_id, epitope to withhold across restrictions")
     parser.add_argument("--maxima-only", action="store_true",
                         help="Export complete-query winner scores and ties without the per-target matrix")
-    parser.add_argument("--neighborhood", choices=("hard", "early"),
+    parser.add_argument("--neighborhood", choices=("hard", "early", "inverse-rank"),
                         help="Experimental unweighted catalogue enrichment with native CDR1/2/3 distances")
     parser.add_argument("--neighborhood-distance", choices=("native", "hamming", "levenshtein", "edit-bridge", "affine-cdr3"),
                         help="Distance for the experimental neighborhood replay (default: native)")
