@@ -40,7 +40,11 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
     distance unit equals the mean of max(0, 1 - distance / cutoff).
     Control weights, when supplied, are scaled to average one across the
     original control pool. All-zero weights fall back to equal weights.
-    The log2 area ratio adds a half-key pseudocount on each side. Zero mass,
+    The log2 area ratio adds a half-key pseudocount on each side. The
+    hard-ball contrast uses the same pseudocount and fixed exposures at
+    the inclusive kth distance. Each combined score adds one distance unit
+    per bit of enrichment to similarity. Unsupported combined scores are
+    negative infinity, suitable for comparing all target candidates. Zero mass,
     unmasked mass strictly beyond the cutoff, and masked mass are reported
     as fractions of original exposure. Zero distance need not mean identity.
 
@@ -73,8 +77,10 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
     supported = eligible_counts > 0
     result = dict(supported=supported, enrichment_available=supported & (m > 0),
                   target_neighbors=np.zeros(len(target), dtype=int))
-    for field in ("kth_distance", "cutoff", "similarity", "log2_enrichment"):
+    for field in ("kth_distance", "cutoff", "similarity", "log2_enrichment", "hard_log2_enrichment"):
         result[field] = np.full(len(target), np.nan)
+    for field in ("hard_score", "early_score"):
+        result[field] = np.full(len(target), -np.inf)
     for side in ("target", "control"):
         for field in ("area", "zero_mass", "unreached_mass", "masked_mass"):
             result[f"{side}_{field}"] = np.full(len(target), np.nan)
@@ -96,15 +102,26 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
     result["target_neighbors"][supported] = count
     result["similarity"][supported] = -own.min(axis=1) / 2 - mean / 2
 
+    other = control[supported]
     target_curve = _curve(own, cutoff, None)
-    control_curve = _curve(control[supported], cutoff, weights)
+    control_curve = _curve(other, cutoff, weights)
     for side, curve in (("target", target_curve), ("control", control_curve)):
         for field, values in zip(("area", "zero_mass", "unreached_mass", "masked_mass"), curve, strict=True):
             result[f"{side}_{field}"][supported] = values
+    hard = early = 0
     if m:
-        target_rate = (target_curve[0] * n + .5) / (n + 1)
-        control_rate = (control_curve[0] * m + .5) / (m + 1)
-        result["log2_enrichment"][supported] = np.log2(target_rate) - np.log2(control_rate)
-    else:
-        result["log2_enrichment"][supported] = 0
+        def contrast(target_mass, control_mass):
+            target_rate = (target_mass + .5) / (n + 1)
+            control_rate = (control_mass + .5) / (m + 1)
+            return np.log2(target_rate) - np.log2(control_rate)
+
+        within = other <= kth[:, None]
+        control_mass = within.sum(axis=1) if weights is None else within @ weights
+        hard = contrast(count, control_mass)
+        early = contrast(target_curve[0] * n, control_curve[0] * m)
+    similarity = result["similarity"][supported]
+    result["hard_log2_enrichment"][supported] = hard
+    result["log2_enrichment"][supported] = early
+    result["hard_score"][supported] = similarity + distance_unit * hard
+    result["early_score"][supported] = similarity + distance_unit * early
     return result

@@ -22,6 +22,11 @@ def test_curve_uses_fixed_exposure_ties_and_weighted_zero_mass():
     assert result["target_masked_mass"][0] == 1 / 4
     assert result["log2_enrichment"][0] == pytest.approx(np.log2((5 / 3 + .5) / 5) - np.log2((7 / 4 + .5) / 4))
     assert np.isnan(result["log2_enrichment"][1])
+    hard = np.log2((3 + .5) / 5) - np.log2((9 / 4 + .5) / 4)
+    assert result["hard_log2_enrichment"][0] == pytest.approx(hard)
+    assert result["hard_score"][0] == pytest.approx(-2 / 3 + hard)
+    assert result["early_score"][0] == pytest.approx(-2 / 3 + result["log2_enrichment"][0])
+    assert result["hard_score"][1] == result["early_score"][1] == -inf
 
 
 def test_exact_only_tie_band_and_empty_control():
@@ -31,6 +36,7 @@ def test_exact_only_tie_band_and_empty_control():
     assert result["target_unreached_mass"][0] == .25
     assert not result["enrichment_available"][0]
     assert result["log2_enrichment"][0] == 0
+    assert result["hard_score"][0] == result["early_score"][0] == 0
 
 
 def test_input_validation_and_zero_weights_fallback():
@@ -41,3 +47,14 @@ def test_input_validation_and_zero_weights_fallback():
         neighborhood_curve([[-1]], [[0]])
     with pytest.raises(ValueError, match="weight"):
         neighborhood_curve([[0]], [[0]], control_weights=[np.inf])
+
+
+def test_score_units_scale_but_enrichment_bits_do_not():
+    target = np.array([[0., 1., 2., np.inf]])
+    control = np.array([[2., 4., 10.]])
+    base = neighborhood_curve(target, control)
+    scaled = neighborhood_curve(4 * target, 4 * control, distance_unit=4)
+    for name in ("hard_score", "early_score"):
+        np.testing.assert_array_equal(scaled[name], 4 * base[name])
+    for name in ("hard_log2_enrichment", "log2_enrichment"):
+        np.testing.assert_array_equal(scaled[name], base[name])
