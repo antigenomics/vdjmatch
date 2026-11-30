@@ -240,3 +240,120 @@ def test_paired_neighborhood_marginals_use_the_full_target_axis(tmp_path, keep_l
     masked = score("paired", "masked", "--paired-marginals", "--exclude-exact")
     marginal_label = next(target for target in masked if json.loads(target)[0] == "MARGINAL")
     assert masked[marginal_label] == -np.inf
+
+
+@pytest.mark.parametrize("locus", ["TRB", "paired"])
+def test_neighborhood_cost_table_changes_scores_and_binds_calibration(tmp_path, capsys, locus):
+    from itertools import combinations
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    import numpy as np
+    from seqtree import SubstitutionMatrix
+
+    from vdjmatch.cli.__main__ import main as cli
+    from vdjmatch.db.cache import sha256
+
+    examples = Path(__file__).resolve().parents[2] / "examples" / "inputs"
+    reference = tmp_path / "reference.zip"
+    with ZipFile(reference, "w") as archive:
+        archive.write(examples / "reference.tsv", "vdjdb.txt")
+    query = examples / "cohort/sample_a.tsv"
+    if locus == "paired":
+        query = tmp_path / "paired.tsv"
+        pl.read_csv(examples / "reference.tsv", separator="\t").filter(complex_id="DEMO_A0").select(
+            pair_id=pl.col("complex_id"), locus=pl.col("gene"), junction_aa=pl.col("cdr3"),
+            v_call=pl.col("v"), j_call=pl.col("j"),
+        ).write_csv(query, separator="\t")
+    command = ["vx-base", str(query), "--vdjdb", str(reference),
+               "--species", "human", "--locus", locus, "--threads", "1", "--exclude-exact",
+               "--neighborhood", "inverse-rank"]
+    if locus == "paired":
+        command.append("--paired-marginals")
+    pairs = list(combinations("ACDEFGHIKLMNPQRSTVWY", 2))
+    blosum = SubstitutionMatrix.blosum62()
+    scaled = tmp_path / "scaled.tsv"
+    uniform = tmp_path / "uniform.tsv"
+    header = "aa.1\taa.2\tcost\n"
+    scaled.write_text(header + "".join(
+        f"{a}\t{b}\t{84 * min(4, 4 - blosum.similarity(a, b))}\n" for a, b in pairs
+    ))
+    uniform.write_text(header + "".join(f"{a}\t{b}\t336\n" for a, b in pairs))
+    native, matrix, null = (tmp_path / name for name in ("native", "matrix", "null"))
+    assert cli([*command, "--output-dir", str(native)]) == 0
+    assert cli([*command, "--neighborhood-cost-table", str(scaled), "--output-dir", str(matrix)]) == 0
+    assert cli([*command, "--neighborhood-cost-table", str(uniform), "--output-dir", str(null),
+                "--maxima-only", "--null-source", "synthetic"]) == 0
+    np.testing.assert_array_equal(np.load(native / "base.npz")["base"], np.load(matrix / "base.npz")["base"])
+    before, binding, *_ = _source(matrix)
+    after, null_binding, *_ = _source(null)
+    assert not before["score"].equals(after["score"])
+    assert binding["competitive_rule"]["cost_table"]["sha256"] == sha256(scaled)
+    assert null_binding["competitive_rule"]["cost_table"]["sha256"] == sha256(uniform)
+    with pytest.raises(SystemExit) as error:
+        cli(["vx-evalue", str(matrix), "--null-dir", str(null), "--target-fpr", ".5",
+             "--confidence", ".75", "--output-prefix", str(tmp_path / "calibrated")])
+    assert error.value.code == 2
+    assert "query and null vX inputs must match" in capsys.readouterr().err
+    excessive = tmp_path / "excessive.tsv"
+    excessive.write_text(header + "".join(f"{a}\t{b}\t70000000\n" for a, b in pairs))
+    with pytest.raises(SystemExit) as error:
+        cli([*command, "--neighborhood-cost-table", str(excessive),
+             "--output-dir", str(tmp_path / "excessive")])
+    assert error.value.code == 2
+    assert "native integer" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("locus, mask_source", [("TRB", False), ("TRB", True), ("paired", False)])
+def test_scoped_neighborhood_keeps_unsearched_same_peptide_memberships(tmp_path, locus, mask_source):
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    import numpy as np
+
+    from vdjmatch.aggregate.candidates import PMHC
+    from vdjmatch.cli.__main__ import main as cli
+
+    records = pl.read_csv(Path(__file__).resolve().parents[2] / "examples/inputs/reference.tsv", separator="\t")
+    shared = records.filter(complex_id="DEMO_B0").with_columns(
+        epitope=pl.lit("DEMO_A"), mhc_a=pl.lit("HLA-A*03:01"),
+        complex_id=pl.lit("shared"), reference_id=pl.lit("alternate-restriction"),
+    )
+    ref = tmp_path / "reference.zip"
+    with ZipFile(ref, "w") as archive:
+        archive.writestr("vdjdb.txt", pl.concat([records, shared]).write_csv(separator="\t"))
+    queries = records.filter(pl.col("complex_id").is_in(["DEMO_A0", "DEMO_B0"]))
+    if locus != "paired":
+        queries = queries.filter(gene=locus)
+    query_path = tmp_path / "query.tsv"
+    queries.select(pair_id=pl.col("complex_id"), locus=pl.col("gene"), junction_aa=pl.col("cdr3"),
+                   v_call=pl.col("v"), j_call=pl.col("j")).write_csv(query_path, separator="\t")
+    selected = records.filter(complex_id="DEMO_A0").select(PMHC).unique()
+    p = tmp_path / "search.tsv"
+    selected.write_csv(p, separator="\t")
+    cmd = ["vx-base", str(query_path), "--vdjdb", str(ref), "--species", "human", "--locus", locus,
+           "--neighborhood", "inverse-rank", "--threads", "1"]
+    if locus == "paired":
+        cmd.append("--paired-marginals")
+    if mask_source:
+        cmd += ["--exclude-source-exact", "synthetic-DEMO_A0"]
+    full, scoped = (tmp_path / name for name in ("full", "scoped"))
+    assert cli([*cmd, "--output-dir", str(full)]) == 0
+    assert cli([*cmd, "--search-targets", str(p), "--output-dir", str(scoped)]) == 0
+    axis = pl.read_csv(full / "targets.tsv", separator="\t").with_row_index("column")
+    index, label = next((index, label) for index, label in axis.select("column", "target").iter_rows()
+                        if tuple(json.loads(label)) == selected.row(0))
+    with np.load(full / "base.npz") as a, np.load(scoped / "base.npz") as b:
+        np.testing.assert_array_equal(a["base"][:, [index]], b["base"])
+    all_members = pl.read_csv(full / "memberships.tsv", separator="\t").filter(target=label)
+    assert pl.read_csv(scoped / "memberships.tsv", separator="\t").equals(all_members)
+    maxima = pl.read_csv(scoped / "maxima.tsv", separator="\t")
+    assert maxima["target"].to_list() == [label, label] and not maxima["tied"].any()
+    _, scoped_binding, *_ = _source(scoped)
+    _, full_binding, *_ = _source(full)
+    assert scoped_binding["target_axis_sha256"] != full_binding["target_axis_sha256"]
+
+    pl.concat([selected, selected]).write_csv(p, separator="\t")
+    with pytest.raises(SystemExit) as error:
+        cli([*cmd, "--search-targets", str(p), "--output-dir", str(tmp_path / "duplicate")])
+    assert error.value.code == 2

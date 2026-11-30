@@ -397,6 +397,13 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='cli
         cdr12_model = {v: dict(meta, cdr25='') for v, meta in model.items()}
     selected_model = cdr12_model if v_regions == 'cdr12' else model
     costs=_substitution_costs(alphabet,matrix)
+    if _is_cost_table(matrix):
+        width = max(len(row["cdr1"]) + len(row["cdr2"]) + len(row["cdr25"])
+                    for row in selected_model.values())
+        if v_regions == 'double-cdr12':
+            width += max(len(row["cdr1"]) + len(row["cdr2"]) for row in model.values())
+        if width * int(costs.max()) > np.iinfo(np.int32).max:
+            raise ValueError("cost table exceeds the native integer range for V-loop distances")
     tables={}
     for locus in ('TRA','TRB'):
         alleles=np.asarray(sorted(v for v in model if model[v]['locus']==locus))

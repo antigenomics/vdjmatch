@@ -70,7 +70,7 @@ def load_cost_table(path: str | os.PathLike) -> "list[list[int]]":
     """
     cost: dict[tuple[str, str], int] = {}
     with open(path) as fh:
-        header = next(fh).split()
+        header = next(fh, "").split()
         if len(header) < 3:
             raise ValueError("cost table needs an 'aa.1 aa.2 cost' header")
         for line in fh:
@@ -78,8 +78,13 @@ def load_cost_table(path: str | os.PathLike) -> "list[list[int]]":
                 continue
             a, b, value = line.split()
             number = float(value)
-            if number < 0 or number != int(number):
+            if number < 0 or not number.is_integer():
                 raise ValueError(f"substitution costs must be non-negative integers, got {value}")
+            # The native count matrix multiplies by three before applying a factor of two.
+            if number > (2**31 - 1) // 6:
+                raise ValueError("substitution cost exceeds the native integer range")
+            if (a, b) in cost and cost[a, b] != number:
+                raise ValueError(f"conflicting substitution costs for {a} and {b}")
             cost[(a, b)] = cost[(b, a)] = int(number)
     if not cost:
         raise ValueError("cost table is empty")

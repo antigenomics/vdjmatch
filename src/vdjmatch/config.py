@@ -14,6 +14,7 @@ from pathlib import Path
 
 
 GRADED_FAMILIES = ('unit', 'v-unit', 'weighted', 'v-weighted')
+NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper")
 
 
 @dataclasses.dataclass

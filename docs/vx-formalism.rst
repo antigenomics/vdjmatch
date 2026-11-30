@@ -1267,6 +1267,29 @@ inserted run contribute both the linear gap cost and their BLOSUM62
 diagonal score, after applying the region weight. Replay manifests record
 the resolved distance settings.
 
+Use ``--search-targets PATH`` to restrict the reported targets and
+winning-label search in a neighborhood replay. The TSV declares exact
+tuples in ``epitope``, ``mhc_a``, ``mhc_b`` and ``mhc_class`` columns.
+Each selected target retains its compatible background from the full
+reference, including the exclusion of same-peptide keys across every
+restriction. Linked and marginal searches use the same selected axis.
+The output uses catalogue order and the manifest binds the target axis
+to calibration. Its maxima describe only the selected targets.
+
+Use ``--neighborhood-cost-table PATH`` with a native neighborhood
+replay to substitute an explicit integer cost table. The TSV uses
+``aa.1``, ``aa.2`` and ``cost`` columns and supplies a nonnegative
+cost for every unordered pair of distinct canonical amino acids.
+One table supplies the trimmed CDR3 alignment and aligned CDR1/CDR2
+costs in each chain. Distances are rescaled before neighborhood
+scoring to a maximum substitution cost of four and a weighted
+gap cost of 12 per residue. The encoded costs and maximum distance
+must fit the alignment engine's signed 32-bit arithmetic.
+Junction identity still determines
+exact-hit eligibility, including when a distinct residue pair
+has cost zero. Manifests bind the table content and scale to the
+decision so that calibration requires the same substitution table.
+
 In a single-chain neighborhood replay, use ``--exclude-source-exact REFERENCE_ID``
 for a source-specific assay mask. For measured NLV, the reference ID is
 ``https://github.com/antigenomics/vdjdb-db/issues/252``. A full-junction match

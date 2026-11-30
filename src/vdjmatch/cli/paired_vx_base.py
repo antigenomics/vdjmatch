@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from . import cpu_budget
+from ..config import NEIGHBORHOOD_ARMS
 
 
 REGION_WEIGHTS = {"cdr1": 1 + 1 / 256, "cdr2": 3 / 4 + 1 / 256, "cdr25": 3 / 2 + 1 / 256}
@@ -20,8 +21,6 @@ LITERAL_MIN_SCORE = -(2 * 3 * 4)
 
 
 def register(subparsers):
-    from vdjmatch.evalue.neighborhood import NEIGHBORHOOD_ARMS
-
     parser = subparsers.add_parser("vx-base", aliases=["paired-vx-base"], help=__doc__)
     parser.add_argument("queries", type=Path, help="AIRR query table")
     parser.add_argument("--species", choices=("mouse", "human"), default="mouse")
@@ -42,6 +41,10 @@ def register(subparsers):
                         help="Experimental unweighted catalogue enrichment with native CDR1/2/3 distances")
     parser.add_argument("--neighborhood-distance", choices=("native", "hamming", "levenshtein", "edit-bridge", "affine-cdr3"),
                         help="Distance for the experimental neighborhood replay (default: native)")
+    parser.add_argument("--neighborhood-cost-table", type=Path,
+                        help="Explicit integer substitution-cost TSV for native neighborhood geometry")
+    parser.add_argument("--search-targets", type=Path,
+                        help="Neighborhood replay: restrict winning labels to exact pMHC tuples in a TSV")
     parser.add_argument("--paired-marginals", action="store_true",
                         help="Add one-third same-target marginal support to the paired neighborhood score")
     parser.add_argument("--with-runner-up", action="store_true",
@@ -218,7 +221,7 @@ def _experimental_distances(sequences, refs, alleles, ref_alleles, native_option
 
 
 def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns, locus, native_only=False,
-                     scoring_geometry="native", affine_options=None):
+                     scoring_geometry="native", affine_options=None, cost_table_scale=None):
     import numpy as np
     from ..evalue.equal_tail import _eligible
     from ..match.geometry import distance_matrix, paired_distance_matrix
@@ -227,12 +230,22 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     distance = paired_distance_matrix if locus == "paired" else distance_matrix
     native_options = dict(species=context.get("species", "mouse"), threads=threads, v_loop_distances=context,
                           allow_short=True)
+    if cost_table_scale is not None:
+        native_options["matrix"] = context["matrix"]
     eligible = queries.with_row_index("_i").filter(_eligible(chains, "native", 5))
     tables = [] if native_only else [
         _regional_corrections(context, "TRA" if chain == "a" else "TRB") for chain in chains
     ]
     refs = [fixed["cdr3" + chain].to_list() for chain in chains]
     ref_alleles = [fixed["native" + chain].to_list() for chain in chains]
+    if cost_table_scale is not None and not eligible.is_empty():
+        bound = 0
+        for chain, sequences in zip(chains, refs, strict=True):
+            longest = max(max(map(len, sequences)), eligible["cdr3" + chain].str.len_chars().max())
+            locus_table = context["tables"]["TRA" if chain == "a" else "TRB"][1]
+            bound += 3 * context["distance_units"][0] * longest + int(locus_table.max())
+        if bound > np.iinfo(np.int32).max:
+            raise ValueError("cost table and junction lengths exceed the native integer distance range")
     ri = [] if native_only else [
         np.searchsorted(axis, values) for (axis, _), values in zip(tables, ref_alleles, strict=True)
     ]
@@ -254,6 +267,8 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
             native[exact] = np.inf
         if native_only:
             native[native < 0] = np.inf
+            if cost_table_scale is not None:
+                native /= cost_table_scale
             yield part["_i"].to_numpy(), native, native
             continue
         correction = np.zeros(native.shape)
@@ -354,8 +369,29 @@ def _source_exact_masks(raw, model, fixed, targets, groups, backgrounds, *, spec
     ]
 
 
+def _search_target_indices(path, targets):
+    import polars as pl
+    from ..aggregate.candidates import PMHC
+    from ..io.airr import _read_table
+
+    frame = _read_table(path)
+    if set(PMHC) - set(frame.columns):
+        raise ValueError("--search-targets requires epitope, mhc_a, mhc_b and mhc_class columns")
+    frame = frame.select(pl.col(*PMHC).cast(pl.String))
+    requested = set(frame.iter_rows())
+    if not requested or len(requested) != frame.height or any(
+        not value or value != value.strip() for row in requested for value in row
+    ):
+        raise ValueError("--search-targets requires nonempty, unique exact pMHC tuples")
+    selected = [index for index, row in enumerate(targets.iter_rows()) if row in requested]
+    if len(selected) != len(requested):
+        raise ValueError("--search-targets contains pMHC tuples absent from the catalogue")
+    return selected
+
+
 def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, *,
-                         arm, threads, exclude_exact, locus, columns, source_masks=None, distance_options=None):
+                         arm, threads, exclude_exact, locus, columns, source_masks=None, distance_options=None,
+                         target_indices=None):
     import numpy as np
     from ..evalue.neighborhood import neighborhood_score
 
@@ -363,12 +399,25 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
     peptides = targets["epitope"]
     for peptide, members in zip(peptides, groups, strict=True):
         by_peptide.setdefault(peptide, []).append(members)
+    if target_indices is not None:
+        # Build the same-peptide exclusions from the full catalogue first.
+        peptides = [peptides[i] for i in target_indices]
+        groups = [groups[i] for i in target_indices]
+        backgrounds = [backgrounds[i] for i in target_indices]
+        if source_masks is not None:
+            source_masks = [source_masks[i] for i in target_indices]
     excluded = {peptide: np.unique(np.concatenate(members)) for peptide, members in by_peptide.items()}
     controls = [np.setdiff1d(pool, excluded[peptide], assume_unique=True)
                 for peptide, pool in zip(peptides, backgrounds, strict=True)]
     if source_masks is not None:
         masks = [(np.isin(members, own), np.isin(control, other))
                  for members, control, (own, other) in zip(groups, controls, source_masks, strict=True)]
+    if target_indices is not None:
+        relevant = np.unique(np.concatenate([*groups, *controls]))
+        fixed = fixed[relevant]
+        groups = [np.searchsorted(relevant, members) for members in groups]
+        controls = [np.searchsorted(relevant, control) for control in controls]
+    if source_masks is not None:
         junction = "cdr3" + CHAINS[locus]
         ref_junctions = fixed[junction].to_numpy()
         query_junctions = queries[junction].to_numpy()
@@ -418,7 +467,8 @@ def _paired_neighborhood_catalogues(raw, model, species):
             for lane, (rows, fixed) in lanes.items()}
 
 
-def _paired_neighborhood_components(queries, catalogues, context, *, arm, threads, exclude_exact, distance_options=None):
+def _paired_neighborhood_components(queries, catalogues, context, *, arm, threads, exclude_exact,
+                                    distance_options=None, target_indices=None):
     import numpy as np
     from ..evalue.equal_tail import _eligible
 
@@ -430,7 +480,7 @@ def _paired_neighborhood_components(queries, catalogues, context, *, arm, thread
         return _neighborhood_blocks(
             eligible, fixed, targets, groups, backgrounds, context,
             arm=arm, threads=threads, exclude_exact=exclude_exact, locus=lane, columns=columns,
-            distance_options=distance_options,
+            distance_options=distance_options, target_indices=target_indices,
         )
 
     original = eligible["_pair_row"].to_numpy()
@@ -451,10 +501,11 @@ def _combine_paired_neighborhood(linked, marginal):
     return score
 
 
-def _paired_neighborhood_blocks(queries, catalogues, context, *, arm, threads, exclude_exact, distance_options=None):
+def _paired_neighborhood_blocks(queries, catalogues, context, *, arm, threads, exclude_exact,
+                                distance_options=None, target_indices=None):
     for rows, linked, marginal in _paired_neighborhood_components(
         queries, catalogues, context, arm=arm, threads=threads, exclude_exact=exclude_exact,
-        distance_options=distance_options,
+        distance_options=distance_options, target_indices=target_indices,
     ):
         yield rows, _combine_paired_neighborhood(linked, marginal)
 
@@ -680,8 +731,14 @@ def main(args):
     tie_policy = getattr(args, "tie_policy", "abstain")
     neighborhood = getattr(args, "neighborhood", None)
     distance_rule = getattr(args, "neighborhood_distance", None)
+    cost_table = getattr(args, "neighborhood_cost_table", None)
+    search_targets = getattr(args, "search_targets", None)
     if distance_rule and not neighborhood:
         raise ValueError("--neighborhood-distance requires a neighborhood replay")
+    if cost_table is not None and (not neighborhood or distance_rule not in (None, "native")):
+        raise ValueError("--neighborhood-cost-table requires native neighborhood geometry")
+    if search_targets is not None and not neighborhood:
+        raise ValueError("--search-targets requires a neighborhood replay")
     paired_marginals = getattr(args, "paired_marginals", False)
     if paired_marginals and (not neighborhood or locus != "paired"):
         raise ValueError("--paired-marginals requires a paired neighborhood replay")
@@ -701,13 +758,24 @@ def main(args):
     if null_source == "":
         raise ValueError("--null-source must name a nonempty null population")
     inputs = {"reference": args.vdjdb, "queries": args.queries}
+    if search_targets is not None:
+        if not search_targets.is_file():
+            raise ValueError("--search-targets requires a local TSV file")
+        inputs["search_targets"] = search_targets
+    if cost_table is not None:
+        if not cost_table.is_file():
+            raise ValueError("--neighborhood-cost-table requires a local TSV file")
+        inputs["neighborhood_cost_table"] = cost_table
     if args.withhold_peptides is not None:
         inputs["withhold_peptides"] = args.withhold_peptides
         if null_source is None:
             null_source = "withheld"
     digests = {name: sha256(path) for name, path in inputs.items()}
-    context = precompute_v_loop_distances(species=species, v_regions="cdr12" if neighborhood else "cdr12plus")
+    context = precompute_v_loop_distances(species=species, v_regions="cdr12" if neighborhood else "cdr12plus",
+                                          **({"matrix": cost_table} if cost_table is not None else {}))
     distance_options = {"scoring_geometry": distance_rule or "native"}
+    if cost_table is not None:
+        distance_options["cost_table_scale"] = context["distance_units"][0] / 4
     if distance_rule == "affine-cdr3":
         from ..match.alignment import native_affine_cdr3_options
 
@@ -730,12 +798,13 @@ def main(args):
     queries = _prepare(queries, chains, context["model"])
     folds = None
     base = None
-    target_axis = _target_axis(targets)
+    target_indices = None if search_targets is None else _search_target_indices(search_targets, targets)
+    target_axis = _target_axis(targets if target_indices is None else targets[target_indices])
     labels = target_axis["target"].to_list()
     if paired_marginals:
         blocks = _paired_neighborhood_blocks(queries, catalogues, context, arm=neighborhood,
                                              threads=args.threads, exclude_exact=args.exclude_exact,
-                                             distance_options=distance_options)
+                                             distance_options=distance_options, target_indices=target_indices)
         base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
     elif neighborhood:
         source_masks = None if source_exact is None else _source_exact_masks(
@@ -746,7 +815,7 @@ def main(args):
             queries, fixed, targets, groups, backgrounds, context, arm=neighborhood,
             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus,
             columns=max(fixed.height, len(groups)), source_masks=source_masks,
-            distance_options=distance_options,
+            distance_options=distance_options, target_indices=target_indices,
         )
         base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
     elif maxima_only:
@@ -772,9 +841,10 @@ def main(args):
     queries.select("query_id", *junctions).write_csv(out / "queries.tsv", separator="\t")
     target_axis.write_csv(out / "targets.tsv", separator="\t")
     if folds is None:
+        exported_groups = groups if target_indices is None else [groups[i] for i in target_indices]
         member_rows = pl.DataFrame({
-            "reference_key": np.concatenate(groups),
-            "target": np.repeat(labels, [len(group) for group in groups]),
+            "reference_key": np.concatenate(exported_groups),
+            "target": np.repeat(labels, [len(group) for group in exported_groups]),
         }).join(fixed.select("reference_key", *junctions), on="reference_key",
                 validate="m:1", maintain_order="left")
         member_rows.write_csv(out / "memberships.tsv", separator="\t")
@@ -797,6 +867,17 @@ def main(args):
         )
         if source_exact is not None:
             binding["competitive_rule"]["exact_only_source"] = source_exact
+        if search_targets is not None:
+            binding["competitive_rule"]["target_scope"] = "explicit-pmhc"
+        if cost_table is not None:
+            from ..match import scoring
+
+            binding["competitive_rule"]["cost_table"] = {
+                "sha256": digests["neighborhood_cost_table"],
+                "native_maximum": context["distance_units"][0],
+                "normalized_maximum": 4,
+            }
+            binding["score_sources_sha256"][scoring.__name__] = sha256(Path(scoring.__file__))
         if distance_rule and distance_rule != "native":
             from ..match import alignment
 
@@ -813,7 +894,7 @@ def main(args):
             }
     (out / "manifest.json").write_text(json.dumps({
         "inputs_sha256": digests, **binding,
-        "queries": queries.height, "targets": targets.height,
+        "queries": queries.height, "targets": target_axis.height,
         "supported_queries": maxima["maximum"].count(),
         "unique_winners": maxima.filter(~pl.col("tied"))["score"].count(),
         "callable_queries": maxima["score"].count(),

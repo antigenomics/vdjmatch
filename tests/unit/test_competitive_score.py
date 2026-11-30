@@ -283,6 +283,24 @@ def test_paired_winner_bound_retains_exact_ties_and_checks_the_runner_up():
     assert (maximum[0], tied[0]) == (0., True)
 
 
+def test_two_peptides_sharing_one_nonexact_paired_key_abstain():
+    from vdjmatch.cli.paired_vx_base import _call_table, _competitive_winners
+
+    # The observed mouse catalogue tie has two peptides pointing to one linked key.
+    # A finite nonzero distance survives the benchmark exact-junction mask.
+    distances = np.array([[30.]])
+    labels = [("ADGLAYFRSSFKGG", "H2-EB1", "H2-EB1", "MHCII"),
+              ("ANGVAFFLTPFKA", "H2-EB1", "H2-EB1", "MHCII")]
+    maximum, winners, tied, literal = _competitive_winners(
+        distances, distances, [0, 0], [0, 1], [0, 1], ([], []),
+        literal_labels=labels, literal_keys=([0], [0]))
+    assert (maximum.tolist(), tied.tolist(), literal.tolist()) == ([-30.], [True], [-1])
+    table = _call_table(["mouse"], maximum, winners, tied, [label[0] for label in labels], None,
+                        literal=literal)
+    assert table["target"].to_list() == [None]
+    assert table["score"].to_list() == [None]
+
+
 def test_single_chain_bound_includes_trb_bonus_and_tra_uses_fixed_rank():
     from vdjmatch.cli.paired_vx_base import _competitive_winners, _competitor
 

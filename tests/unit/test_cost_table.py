@@ -66,6 +66,9 @@ def test_padding_rows_are_shared_between_different_tables(tmp_path):
 
 
 @pytest.mark.parametrize("body,message", [
+    ("", "header"),
+    ("aa.1\taa.2\tcost\nA\tC\t999999999\n", "native integer"),
+    ("aa.1\taa.2\tcost\nA\tC\t1\nC\tA\t2\n", "conflicting"),
     ("aa.1\taa.2\tcost\nA\tC\t-1\n", "non-negative integers"),
     ("aa.1\taa.2\tcost\nA\tC\t1.5\n", "non-negative integers"),
     ("aa.1\taa.2\tcost\nA\tA\t3\n", "zero on the diagonal"),

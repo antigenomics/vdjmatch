@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper")
+from ..config import NEIGHBORHOOD_ARMS
 
 
 def _mass(contributions, weights):
