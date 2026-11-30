@@ -79,6 +79,30 @@ def inverse_rank_neighborhood(target, control, *, distance_unit=1.0, control_wei
     return _neighborhood(target, control, distance_unit, control_weights, "inverse-rank-evidence")
 
 
+def _integer_radius_counts(control, boundaries, limit):
+    """Count unweighted controls once when every used radius is a small integer."""
+    import numpy as np
+
+    rows, keys = control.shape
+    if keys < 1024 or limit.max(initial=0) < 4:
+        return None
+    used = np.arange(boundaries.shape[1]) < limit[:, None]
+    radii = np.where(used, boundaries, 0)
+    maximum = radii.max()
+    if maximum > 4096 or np.any(radii != np.floor(radii)):
+        return None
+    width = int(maximum) + 2
+    if width > keys:
+        return None
+    # For integral r, ceil(d) <= r iff d <= r. The final bin lies
+    # beyond every queried radius and includes positive infinity.
+    capped = np.minimum(control, width - 1, order="C")
+    packed = np.ceil(capped, out=capped).astype(np.intp)
+    packed += width * np.arange(rows)[:, None]
+    counts = np.bincount(packed.ravel(), minlength=rows * width).reshape(rows, width)
+    return np.take_along_axis(counts.cumsum(axis=1), radii.astype(np.intp), axis=1)
+
+
 def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics):
     import numpy as np
 
@@ -93,7 +117,9 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics):
         similarity = np.zeros(len(target))
         enrichment = np.zeros(len(target))
     visible = np.isfinite(target)
-    control_visible = np.isfinite(control)
+    control_counts = _integer_radius_counts(control, boundaries, limit) if weights is None and len(ranks) else None
+    if control_counts is None:
+        control_visible = np.isfinite(control)
     for i in ranks:
         valid = limit > i
         if not valid.any():
@@ -103,8 +129,11 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics):
         hits = own.sum(axis=1)
         mean = np.where(own, target, 0).sum(axis=1) / np.maximum(1, hits)
         if other_width:
-            within = control_visible & (control <= radius)
-            competitors = within.sum(axis=1) if weights is None else within @ weights
+            if control_counts is None:
+                within = control_visible & (control <= radius)
+                competitors = within.sum(axis=1) if weights is None else within @ weights
+            else:
+                competitors = control_counts[:, i]
             evidence = np.log2((hits + .5) / (width + 1)) - np.log2((competitors + .5) / (other_width + 1))
         else:
             evidence = np.zeros(len(target))

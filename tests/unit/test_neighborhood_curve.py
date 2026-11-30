@@ -93,6 +93,25 @@ def test_inverse_rank_exposes_weighted_scores_and_repeated_radius_effect():
     np.testing.assert_array_equal(neighborhood_score(target, control, arm="inverse-rank"), evidence["score"])
 
 
+def test_inverse_rank_integer_binning_preserves_fractional_controls_and_masks(monkeypatch):
+    from vdjmatch.evalue import neighborhood
+
+    target = np.repeat(np.arange(16, dtype=float), 2)[None, :]
+    target = np.vstack((target, np.full_like(target, np.inf), target))
+    target[2, 3:] = np.inf
+    distance = np.array([0, 1, np.nextafter(1., 0.), np.nextafter(1., np.inf), 2, 4097, np.inf])
+    control = np.tile(distance, (3, 200))
+    binned = neighborhood.inverse_rank_neighborhood(target, control)
+    radii = np.array([[0., 1., 1., 2.], [np.inf] * 4, [0., 0., 1., np.inf]])
+    counts = neighborhood._integer_radius_counts(control, radii, np.array([4, 0, 3]))
+    np.testing.assert_array_equal(counts[0], (control[0, :, None] <= radii[0]).sum(axis=0))
+    np.testing.assert_array_equal(counts[2, :3], (control[2, :, None] <= radii[2, :3]).sum(axis=0))
+    monkeypatch.setattr(neighborhood, "_integer_radius_counts", lambda *_: None)
+    scanned = neighborhood.inverse_rank_neighborhood(target, control)
+    for name in binned:
+        np.testing.assert_array_equal(binned[name], scanned[name])
+
+
 def test_complete_query_tail_retains_tied_and_unsupported_neighborhood_searches():
     from vdjmatch.cli.paired_vx_base import _maxima_table
     from vdjmatch.evalue.directional import null_tail_probabilities
