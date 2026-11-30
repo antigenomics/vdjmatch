@@ -1,11 +1,11 @@
 """Tie-inclusive distance-CDF enrichment for one fixed target and control pool."""
 from __future__ import annotations
 
-import numpy as np
-
 
 def _curve(distances, cutoff, weights):
     """Normalize by the fixed pool width, including masked keys."""
+    import numpy as np
+
     width = distances.shape[1]
     if not width:
         return (np.full(len(distances), np.nan),) * 4
@@ -48,6 +48,8 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
     Unsupported target rows retain NaN evidence. The area contrast is
     catalogue evidence. Complete-decision E-values require a matched null.
     """
+    import numpy as np
+
     target, control = (np.asarray(values, dtype=float) for values in (target, control))
     if target.ndim != 2 or control.ndim != 2 or len(target) != len(control):
         raise ValueError("aligned query-by-key distance matrices required")
