@@ -1214,6 +1214,14 @@ distance unit per bit. The search considers every declared pMHC target and
 abstains on winning-score ties. The generic benchmark exact-hit mask removes
 hits across all pMHC labels while preserving the catalogue pools.
 
+In a single-chain neighborhood replay, use ``--exclude-source-exact REFERENCE_ID``
+for a source-specific assay mask. For measured NLV, the reference ID is
+``https://github.com/antigenomics/vdjdb-db/issues/252``. A full-junction match
+is masked only where the applicable target or control membership has no
+independent support. Other junctions and fixed target and control
+denominators are retained. This source mask and ``--exclude-exact`` are
+mutually exclusive.
+
 Replay each bank using the same neighborhood arm, reference, species, locus
 and exact-hit policy. Use ``--maxima-only --null-source NAME`` to export the
 null winners without the complete score matrix, then use ``vx-evalue`` with

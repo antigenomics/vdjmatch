@@ -27,8 +27,11 @@ def register(subparsers):
     parser.add_argument("--reference-population", choices=("curated-benchmark", "all-valid"),
                         default="curated-benchmark")
     parser.add_argument("--vdjdb", type=Path, required=True, help="Local VDJdb release ZIP")
-    parser.add_argument("--exclude-exact", action="store_true",
-                        help="Benchmark only: exclude matching full junctions from the hit lists")
+    exact_policy = parser.add_mutually_exclusive_group()
+    exact_policy.add_argument("--exclude-exact", action="store_true",
+                              help="Benchmark only: exclude matching full junctions from the hit lists")
+    exact_policy.add_argument("--exclude-source-exact", metavar="REFERENCE_ID",
+                              help="Single-chain neighborhood benchmark: mask exact hits supported only by this source")
     parser.add_argument("--null-source", help="Declare all input queries as one named calibration null")
     parser.add_argument("--withhold-peptides", type=Path, help="TSV of query_id, epitope to withhold across restrictions")
     parser.add_argument("--maxima-only", action="store_true",
@@ -45,7 +48,7 @@ def register(subparsers):
 
 
 def _reference_catalogue(raw, model, *, species="mouse", locus="paired", background_memberships=False,
-                         allow_empty=False, literal_ties=False, target_filter=None):
+                         allow_empty=False, literal_ties=False, target_filter=None, declared_axis=None):
     import numpy as np
     import polars as pl
     from .historical import assayed_targets
@@ -68,9 +71,10 @@ def _reference_catalogue(raw, model, *, species="mouse", locus="paired", backgro
     key = [field + chain for field in ("cdr3", "native") for chain in chains]
     fixed = rows.select(key).unique(maintain_order=True).with_row_index("reference_key")
     rows = rows.join(fixed, on=key, validate="m:1", maintain_order="left")
-    declared = (rows.select(PMHC).unique().drop_nulls()
-                .filter(pl.all_horizontal(pl.col(*PMHC).str.strip_chars() != ""))
-                .sort(PMHC).with_row_index("query_id").with_columns(pl.lit(species).alias("species")))
+    if declared_axis is None:
+        declared_axis = (rows.select(PMHC).unique().drop_nulls()
+                         .filter(pl.all_horizontal(pl.col(*PMHC).str.strip_chars() != "")).sort(PMHC))
+    declared = declared_axis.with_row_index("query_id").with_columns(pl.lit(species).alias("species"))
     if target_filter is not None:
         declared = declared.filter(target_filter)
     if declared.is_empty() and not allow_empty:
@@ -81,7 +85,7 @@ def _reference_catalogue(raw, model, *, species="mouse", locus="paired", backgro
     )
     pools = {}
     for a, b, cls in declared.select(restrictions).unique().iter_rows():
-        pools[a, b, cls] = background_rows[cls,].filter(
+        pools[a, b, cls] = background_rows.get((cls,), rows.head(0)).filter(
             mhc_compatible("mhc_a", a) & mhc_compatible("mhc_b", b)
         ).select("reference_key", "epitope")
     groups, backgrounds = [], []
@@ -263,8 +267,33 @@ def _base_scores(queries, fixed, groups, backgrounds, context, *, threads, exclu
     return result
 
 
+def _source_exact_masks(raw, model, fixed, targets, groups, backgrounds, *, species, locus, source):
+    """Compare membership provenance on the fixed target axis."""
+    import numpy as np
+    import polars as pl
+
+    from_source = pl.col("reference_id").eq(source).fill_null(False)
+    if raw.filter(from_source & (pl.col("gene") == locus)).is_empty():
+        raise ValueError("source-exact mask requires a matching reference source in the selected locus")
+    independent, _, members, controls, _, _ = _reference_catalogue(
+        raw.filter(~from_source), model, species=species, locus=locus, declared_axis=targets,
+    )
+    chain = CHAINS[locus]
+    keys = ["cdr3" + chain, "native" + chain]
+    index = independent.select(keys).join(fixed, on=keys, validate="1:1", maintain_order="left")
+    if index["reference_key"].null_count():
+        raise ValueError("independently supported source keys must belong to the fixed catalogue")
+    indices = index["reference_key"].to_numpy()
+    return [
+        (np.setdiff1d(group, indices[other_group]), np.setdiff1d(background, indices[other_background]))
+        for group, background, other_group, other_background in zip(
+            groups, backgrounds, members, controls, strict=True
+        )
+    ]
+
+
 def _neighborhood_search(queries, fixed, targets, groups, backgrounds, context, labels, null_source, *,
-                         arm, threads, exclude_exact, locus, maxima_only):
+                         arm, threads, exclude_exact, locus, maxima_only, source_masks=None):
     import numpy as np
     from ..evalue import neighborhood_curve
 
@@ -275,6 +304,12 @@ def _neighborhood_search(queries, fixed, targets, groups, backgrounds, context, 
     excluded = {peptide: np.unique(np.concatenate(members)) for peptide, members in by_peptide.items()}
     controls = [np.setdiff1d(pool, excluded[peptide], assume_unique=True)
                 for peptide, pool in zip(peptides, backgrounds, strict=True)]
+    if source_masks is not None:
+        masks = [(np.isin(members, own), np.isin(control, other))
+                 for members, control, (own, other) in zip(groups, controls, source_masks, strict=True)]
+        junction = "cdr3" + CHAINS[locus]
+        ref_junctions = fixed[junction].to_numpy()
+        query_junctions = queries[junction].to_numpy()
     base = None if maxima_only else np.full((queries.height, len(groups)), -np.inf)
     maximum = np.full(queries.height, -np.inf)
     winners = np.zeros(queries.height, dtype=np.intp)
@@ -283,8 +318,14 @@ def _neighborhood_search(queries, fixed, targets, groups, backgrounds, context, 
                                             exclude_exact=exclude_exact, columns=max(fixed.height, len(groups)),
                                             locus=locus, native_only=True):
         scores = np.empty((len(rows), len(groups)))
+        if source_masks is not None:
+            exact = np.equal.outer(query_junctions[rows], ref_junctions)
         for column, (members, control) in enumerate(zip(groups, controls, strict=True)):
-            scores[:, column] = neighborhood_curve(native[:, members], native[:, control])[f"{arm}_score"]
+            own, other = native[:, members], native[:, control]
+            if source_masks is not None:
+                own[exact[:, members] & masks[column][0]] = np.inf
+                other[exact[:, control] & masks[column][1]] = np.inf
+            scores[:, column] = neighborhood_curve(own, other)[f"{arm}_score"]
         maximum[rows], winners[rows], tied[rows] = _winning_scores(scores)
         if base is not None:
             base[rows] = scores
@@ -511,6 +552,10 @@ def main(args):
     with_runner_up = getattr(args, "with_runner_up", False)
     tie_policy = getattr(args, "tie_policy", "abstain")
     neighborhood = getattr(args, "neighborhood", None)
+    source_exact = getattr(args, "exclude_source_exact", None)
+    if source_exact is not None and (not neighborhood or locus == "paired" or args.exclude_exact
+                                     or not source_exact.strip()):
+        raise ValueError("--exclude-source-exact requires a single-chain neighborhood replay and one reference ID")
     if neighborhood and (with_runner_up or tie_policy != "abstain" or args.withhold_peptides is not None):
         raise ValueError("--neighborhood requires ordinary abstaining winner selection without runner-up export")
     if with_runner_up and not maxima_only:
@@ -546,9 +591,14 @@ def main(args):
     target_axis = _target_axis(targets)
     labels = target_axis["target"].to_list()
     if neighborhood:
+        source_masks = None if source_exact is None else _source_exact_masks(
+            raw, context["model"], fixed, targets, groups, backgrounds, species=species, locus=locus,
+            source=source_exact,
+        )
         base, maxima = _neighborhood_search(
             queries, fixed, targets, groups, backgrounds, context, labels, null_source, arm=neighborhood,
             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, maxima_only=maxima_only,
+            source_masks=source_masks,
         )
     elif maxima_only:
         maxima = _vx_maxima(queries, fixed, groups, backgrounds, context, labels, null_source,
@@ -596,6 +646,8 @@ def main(args):
             score_sources_sha256={module.__name__: sha256(Path(module.__file__))
                                   for module in (reducer, geometry, _core)},
         )
+        if source_exact is not None:
+            binding["competitive_rule"]["exact_only_source"] = source_exact
     (out / "manifest.json").write_text(json.dumps({
         "inputs_sha256": digests, **binding,
         "queries": queries.height, "targets": targets.height,

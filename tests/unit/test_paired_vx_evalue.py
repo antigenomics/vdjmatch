@@ -138,3 +138,39 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
         cli([*calibrated, str(tmp_path / "early")])
     assert error.value.code == 2
     assert "query and null vX inputs must match" in capsys.readouterr().err
+
+
+def test_neighborhood_source_exact_masks_target_and_control_on_fixed_axes(tmp_path):
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    import numpy as np
+
+    from vdjmatch.cli.__main__ import main as cli
+
+    examples = Path(__file__).resolve().parents[2] / "examples" / "inputs"
+    reference = tmp_path / "reference.zip"
+    records = pl.read_csv(examples / "reference.tsv", separator="\t").with_columns(
+        pl.when(pl.col("epitope").eq("DEMO_B")).then(pl.lit("synthetic-DEMO_A0"))
+        .otherwise(pl.col("reference_id")).alias("reference_id")
+    )
+    shared = records.filter(gene="TRB", reference_id="synthetic-DEMO_A1").with_columns(
+        complex_id=pl.lit("other-complex"), reference_id=pl.lit("synthetic-DEMO_A0"),
+    )
+    with ZipFile(reference, "w") as archive:
+        archive.writestr("vdjdb.txt", pl.concat([records, shared]).write_csv(separator="\t"))
+    command = ["vx-base", str(examples / "cohort" / "sample_a.tsv"), "--vdjdb", str(reference),
+               "--species", "human", "--locus", "TRB", "--threads", "1", "--neighborhood", "early"]
+    full, masked = tmp_path / "full", tmp_path / "masked"
+    assert cli([*command, "--output-dir", str(full)]) == 0
+    assert cli([*command, "--exclude-source-exact", "synthetic-DEMO_A0", "--output-dir", str(masked)]) == 0
+    for name in ("targets.tsv", "memberships.tsv"):
+        assert (full / name).read_bytes() == (masked / name).read_bytes()
+    with np.load(full / "base.npz") as before, np.load(masked / "base.npz") as after:
+        a, b = before["base"], after["base"]
+        assert b[0, 0] < a[0, 0]  # The source-only exact DEMO_A hit is absent.
+        assert b[0, 1] > a[0, 1]  # The same hit is also masked in the DEMO_B control.
+        np.testing.assert_array_equal(a[1], b[1])  # The shared hit has independent support.
+    _, binding, *_ = _source(masked)
+    assert binding["reference_keys"] == 4
+    assert binding["competitive_rule"]["exact_only_source"] == "synthetic-DEMO_A0"
