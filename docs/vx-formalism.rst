@@ -1242,6 +1242,15 @@ fill all available ranks when a positive target radius exists. In the
 library, pass ``distinct_radii=True`` to the evidence function. This
 experimental rule requires its own complete-search calibration.
 
+``vx-base --neighborhood inverse-rank-shell`` keeps the key-ranked
+radii and cumulative mean-distance term of ``inverse-rank``. Its
+enrichment counts include only keys in the interval from the previous
+distinct radius, exclusive, through the current radius, inclusive.
+The first radius counts its entire inclusive ball. Repeated radii
+reuse the same shell evidence at each occupied rank. The target and
+control exposure denominators and half-key smoothing stay fixed.
+This experimental rule requires its own complete-search calibration.
+
 The default ``--neighborhood-distance native`` uses three-loop geometry.
 Choose ``hamming`` or ``levenshtein`` for full-junction unit distances
 plus one per resolved V-allele mismatch. Hamming leaves unequal junction

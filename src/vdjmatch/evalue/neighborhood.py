@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct")
+NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct", "inverse-rank-shell")
 
 
 def _mass(contributions, weights):
@@ -111,7 +111,7 @@ def _integer_radius_counts(control, boundaries, limit):
     return np.take_along_axis(counts.cumsum(axis=1), radii.astype(np.intp), axis=1)
 
 
-def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, distinct_radii):
+def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, distinct_radii, *, shell=False):
     import numpy as np
 
     width, other_width = target.shape[1], control.shape[1]
@@ -134,6 +134,9 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, 
     if diagnostics:
         similarity = np.zeros(len(target))
         enrichment = np.zeros(len(target))
+    if shell:
+        previous_hits = previous_competitors = 0
+        shell_evidence = np.zeros(len(target))
     visible = np.isfinite(target)
     control_counts = _integer_radius_counts(control, boundaries, limit) if weights is None and len(ranks) else None
     if control_counts is None:
@@ -152,7 +155,20 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, 
                 competitors = within.sum(axis=1) if weights is None else within @ weights
             else:
                 competitors = control_counts[:, i]
-            evidence = np.log2((hits + .5) / (width + 1)) - np.log2((competitors + .5) / (other_width + 1))
+            if shell:
+                # Differencing inclusive ball counts counts the new shell, with
+                # all boundary ties. Reuse its evidence at repeated key ranks.
+                new_radius = valid if i == 0 else valid & (boundaries[:, i] != boundaries[:, i - 1])
+                target_mass = hits - previous_hits
+                control_mass = np.maximum(competitors - previous_competitors, 0)
+                shell_evidence[new_radius] = (
+                    np.log2((target_mass[new_radius] + .5) / (width + 1))
+                    - np.log2((control_mass[new_radius] + .5) / (other_width + 1))
+                )
+                previous_hits, previous_competitors = hits, competitors
+                evidence = shell_evidence
+            else:
+                evidence = np.log2((hits + .5) / (width + 1)) - np.log2((competitors + .5) / (other_width + 1))
         else:
             evidence = np.zeros(len(target))
         rank = i + 1
@@ -194,9 +210,9 @@ def _neighborhood(target, control, distance_unit, control_weights, arm, *, disti
             weights = relative / relative.mean()
 
     eligible_counts = np.isfinite(target).sum(axis=1)
-    if arm in ("inverse-rank", "inverse-rank-evidence"):
+    if arm in ("inverse-rank", "inverse-rank-evidence", "inverse-rank-shell"):
         return _inverse_rank(target, control, eligible_counts, distance_unit, weights,
-                             arm == "inverse-rank-evidence", distinct_radii)
+                             arm == "inverse-rank-evidence", distinct_radii, shell=arm == "inverse-rank-shell")
     supported = eligible_counts > 0
     diagnostics = arm is None
     fields = ("hard", "early") if diagnostics else (arm,)

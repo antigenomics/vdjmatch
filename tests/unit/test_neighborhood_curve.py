@@ -93,6 +93,21 @@ def test_inverse_rank_exposes_weighted_scores_and_repeated_radius_effect():
     np.testing.assert_array_equal(neighborhood_score(target, control, arm="inverse-rank"), evidence["score"])
 
 
+def test_inverse_rank_shell_counts_disjoint_mass_and_repeats_tied_ranks():
+    target = np.full((2, 9), np.inf)
+    target[0, :4] = [1, 2, 2, 4]
+    control = [[0, 1, 2, 2, np.inf], [0, 1, 2, 2, np.inf]]
+    rank_weights = np.array([1, 1 / 2, 1 / 3])
+    similarities = [-1, -5 / 3, -5 / 3]
+    own_counts = np.array([1, 2, 2])
+    control_counts = np.array([2, 2, 2])
+    enrichment = np.log2((own_counts + .5) / 10) - np.log2((control_counts + .5) / 6)
+    expected = rank_weights @ (similarities + enrichment) / rank_weights.sum()
+    np.testing.assert_allclose(
+        neighborhood_score(target, control, arm="inverse-rank-shell"), [expected, -np.inf]
+    )
+
+
 def test_inverse_rank_integer_binning_preserves_fractional_controls_and_masks(monkeypatch):
     from vdjmatch.evalue import neighborhood
 
