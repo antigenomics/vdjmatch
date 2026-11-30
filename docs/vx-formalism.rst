@@ -1222,6 +1222,18 @@ independent support. Other junctions and fixed target and control
 denominators are retained. This source mask and ``--exclude-exact`` are
 mutually exclusive.
 
+For paired neighborhood replay, ``--paired-marginals`` adds marginal support
+from the complete TRA and TRB reference catalogues, including unlinked
+observations. All three lanes share the union of their pMHC targets.
+For a target supported in both marginal lanes, add the two single-chain
+scores. When linked and summed marginal evidence are both available, use
+two thirds of the linked score and one third of the sum. If only one of
+these two pieces of evidence is available, use it directly. A single
+marginal chain alone cannot score a paired target. The hit-list mask applies
+to both full junctions together for linked keys and to the lane's own full
+junction for marginal keys. ``memberships.tsv`` lists linked memberships.
+The manifest records the marginal rule and reference sizes for calibration.
+
 Replay each bank using the same neighborhood arm, reference, species, locus
 and exact-hit policy. Use ``--maxima-only --null-source NAME`` to export the
 null winners without the complete score matrix, then use ``vx-evalue`` with

@@ -174,3 +174,59 @@ def test_neighborhood_source_exact_masks_target_and_control_on_fixed_axes(tmp_pa
     _, binding, *_ = _source(masked)
     assert binding["reference_keys"] == 4
     assert binding["competitive_rule"]["exact_only_source"] == "synthetic-DEMO_A0"
+
+
+@pytest.mark.parametrize("keep_linked", [True, False])
+def test_paired_neighborhood_marginals_use_the_full_target_axis(tmp_path, keep_linked):
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    import numpy as np
+
+    from vdjmatch.cli.__main__ import main as cli
+
+    examples = Path(__file__).resolve().parents[2] / "examples" / "inputs"
+    original = pl.read_csv(examples / "reference.tsv", separator="\t")
+    query = original.filter(complex_id="DEMO_A0")
+    marginal = query.with_columns(epitope=pl.lit("MARGINAL"), complex_id=pl.col("gene"))
+    split = query.with_columns(
+        epitope=pl.lit("SPLIT"), complex_id=pl.concat_str(pl.lit("split"), pl.col("gene")),
+        mhc_a=pl.when(pl.col("gene").eq("TRA")).then(pl.lit("HLA-A*03:01")).otherwise(pl.lit("HLA-A*04:01")),
+    )
+    reference = tmp_path / "reference.zip"
+    with ZipFile(reference, "w") as archive:
+        records = [original, marginal, split] if keep_linked else [marginal, split]
+        archive.writestr("vdjdb.txt", pl.concat(records).write_csv(separator="\t"))
+    queries = query.select(pair_id=pl.col("complex_id"), locus=pl.col("gene"), junction_aa=pl.col("cdr3"),
+                           v_call=pl.col("v"), j_call=pl.col("j"))
+
+    def score(lane, name, *options):
+        path = tmp_path / f"{name}.tsv"
+        cases = queries if lane == "paired" else queries.filter(locus=lane)
+        cases.write_csv(path, separator="\t")
+        output = tmp_path / name
+        assert cli(["vx-base", str(path), "--vdjdb", str(reference), "--species", "human",
+                    "--locus", lane, "--neighborhood", "early", "--threads", "1",
+                    "--output-dir", str(output), *options]) == 0
+        targets = pl.read_csv(output / "targets.tsv", separator="\t")["target"].to_list()
+        with np.load(output / "base.npz") as data:
+            return dict(zip(targets, data["base"][0], strict=True))
+
+    alpha, beta = score("TRA", "alpha"), score("TRB", "beta")
+    linked = score("paired", "linked") if keep_linked else {}
+    observed = score("paired", "mixed", "--paired-marginals")
+    assert set(observed) == set(linked) | set(alpha) | set(beta)
+    for target, actual in observed.items():
+        l_score = linked.get(target, -np.inf)
+        m_score = alpha.get(target, -np.inf) + beta.get(target, -np.inf)
+        expected = (2 / 3) * l_score + m_score / 3 if np.isfinite(l_score) and np.isfinite(m_score) else max(l_score, m_score)
+        assert actual == expected
+        if json.loads(target)[0] == "SPLIT":
+            assert actual == -np.inf
+        elif json.loads(target)[0] == "MARGINAL":
+            assert np.isfinite(actual) and actual == m_score
+    _, binding, *_ = _source(tmp_path / "mixed")
+    assert binding["competitive_rule"]["same_target_marginals"]["weight"] == 1 / 3
+    masked = score("paired", "masked", "--paired-marginals", "--exclude-exact")
+    marginal_label = next(target for target in masked if json.loads(target)[0] == "MARGINAL")
+    assert masked[marginal_label] == -np.inf

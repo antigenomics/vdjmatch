@@ -38,6 +38,8 @@ def register(subparsers):
                         help="Export complete-query winner scores and ties without the per-target matrix")
     parser.add_argument("--neighborhood", choices=("hard", "early"),
                         help="Experimental unweighted catalogue enrichment with native CDR1/2/3 distances")
+    parser.add_argument("--paired-marginals", action="store_true",
+                        help="Add one-third same-target marginal support to the paired neighborhood score")
     parser.add_argument("--with-runner-up", action="store_true",
                         help="Export the exact second-largest label score with --maxima-only")
     parser.add_argument("--tie-policy", choices=("abstain", "literal"), default="abstain",
@@ -47,13 +49,8 @@ def register(subparsers):
     parser.set_defaults(func=main)
 
 
-def _reference_catalogue(raw, model, *, species="mouse", locus="paired", background_memberships=False,
-                         allow_empty=False, literal_ties=False, target_filter=None, declared_axis=None):
-    import numpy as np
+def _reference_keys(raw, model, locus):
     import polars as pl
-    from .historical import assayed_targets
-    from ..aggregate.candidates import PMHC
-    from ..db.schema import mhc_compatible
     from ..evalue.equal_tail import _eligible, _prepare
     from ..evalue.paired import build_paired_ref
 
@@ -70,10 +67,35 @@ def _reference_catalogue(raw, model, *, species="mouse", locus="paired", backgro
     rows = _prepare(rows, chains, model).filter(_eligible(chains, "native", 5))
     key = [field + chain for field in ("cdr3", "native") for chain in chains]
     fixed = rows.select(key).unique(maintain_order=True).with_row_index("reference_key")
-    rows = rows.join(fixed, on=key, validate="m:1", maintain_order="left")
+    return rows.join(fixed, on=key, validate="m:1", maintain_order="left"), fixed
+
+
+def _declared_targets(rows):
+    import polars as pl
+    from ..aggregate.candidates import PMHC
+
+    return (rows.select(PMHC).unique().drop_nulls()
+            .filter(pl.all_horizontal(pl.col(*PMHC).str.strip_chars() != "")).sort(PMHC))
+
+
+def _reference_catalogue(raw, model, *, species="mouse", locus="paired", background_memberships=False,
+                         allow_empty=False, literal_ties=False, target_filter=None, declared_axis=None):
+    rows, fixed = _reference_keys(raw, model, locus)
+    return _catalogue(rows, fixed, species=species, locus=locus, background_memberships=background_memberships,
+                      allow_empty=allow_empty, literal_ties=literal_ties, target_filter=target_filter,
+                      declared_axis=declared_axis)
+
+
+def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
+               allow_empty=False, literal_ties=False, target_filter=None, declared_axis=None):
+    import numpy as np
+    import polars as pl
+    from .historical import assayed_targets
+    from ..aggregate.candidates import PMHC
+    from ..db.schema import mhc_compatible
+
     if declared_axis is None:
-        declared_axis = (rows.select(PMHC).unique().drop_nulls()
-                         .filter(pl.all_horizontal(pl.col(*PMHC).str.strip_chars() != "")).sort(PMHC))
+        declared_axis = _declared_targets(rows)
     declared = declared_axis.with_row_index("query_id").with_columns(pl.lit(species).alias("species"))
     if target_filter is not None:
         declared = declared.filter(target_filter)
@@ -292,8 +314,8 @@ def _source_exact_masks(raw, model, fixed, targets, groups, backgrounds, *, spec
     ]
 
 
-def _neighborhood_search(queries, fixed, targets, groups, backgrounds, context, labels, null_source, *,
-                         arm, threads, exclude_exact, locus, maxima_only, source_masks=None):
+def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, *,
+                         arm, threads, exclude_exact, locus, columns, source_masks=None):
     import numpy as np
     from ..evalue import neighborhood_curve
 
@@ -310,13 +332,13 @@ def _neighborhood_search(queries, fixed, targets, groups, backgrounds, context, 
         junction = "cdr3" + CHAINS[locus]
         ref_junctions = fixed[junction].to_numpy()
         query_junctions = queries[junction].to_numpy()
-    base = None if maxima_only else np.full((queries.height, len(groups)), -np.inf)
-    maximum = np.full(queries.height, -np.inf)
-    winners = np.zeros(queries.height, dtype=np.intp)
-    tied = np.zeros(queries.height, dtype=bool)
+    # Empty paired lanes use the same slices of the prevalidated paired roster.
+    if fixed.is_empty():
+        for part in queries.with_row_index("_i").iter_slices(max(1, 4_000_000 // columns)):
+            yield part["_i"].to_numpy(), np.full((part.height, len(groups)), -np.inf)
+        return
     for rows, native, _ in _distance_blocks(queries, fixed, context, threads=threads,
-                                            exclude_exact=exclude_exact, columns=max(fixed.height, len(groups)),
-                                            locus=locus, native_only=True):
+                                            exclude_exact=exclude_exact, columns=columns, locus=locus, native_only=True):
         scores = np.empty((len(rows), len(groups)))
         if source_masks is not None:
             exact = np.equal.outer(query_junctions[rows], ref_junctions)
@@ -326,10 +348,72 @@ def _neighborhood_search(queries, fixed, targets, groups, backgrounds, context, 
                 own[exact[:, members] & masks[column][0]] = np.inf
                 other[exact[:, control] & masks[column][1]] = np.inf
             scores[:, column] = neighborhood_curve(own, other)[f"{arm}_score"]
+        yield rows, scores
+
+
+def _collect_neighborhood(queries, blocks, labels, null_source, *, maxima_only):
+    import numpy as np
+
+    base = None if maxima_only else np.full((queries.height, len(labels)), -np.inf)
+    maximum = np.full(queries.height, -np.inf)
+    winners = np.zeros(queries.height, dtype=np.intp)
+    tied = np.zeros(queries.height, dtype=bool)
+    for rows, scores in blocks:
         maximum[rows], winners[rows], tied[rows] = _winning_scores(scores)
         if base is not None:
             base[rows] = scores
     return base, _call_table(queries["query_id"], maximum, winners, tied, labels, null_source)
+
+
+def _paired_neighborhood_catalogues(raw, model, species):
+    import polars as pl
+    from ..aggregate.candidates import PMHC
+
+    lanes = {lane: _reference_keys(raw, model, lane) for lane in CHAINS}
+    targets = pl.concat([_declared_targets(rows) for rows, _ in lanes.values()]).unique().sort(PMHC)
+    if targets.is_empty():
+        raise ValueError(f"{species} reference has no eligible pMHC targets")
+    return {lane: _catalogue(rows, fixed, species=species, locus=lane, declared_axis=targets)
+            for lane, (rows, fixed) in lanes.items()}
+
+
+def _paired_neighborhood_components(queries, catalogues, context, *, arm, threads, exclude_exact):
+    import numpy as np
+    from ..evalue.equal_tail import _eligible
+
+    eligible = queries.with_row_index("_pair_row").filter(_eligible("ab", "native", 5))
+    columns = max(max(fixed.height, targets.height) for fixed, targets, *_ in catalogues.values())
+
+    def lane_blocks(lane):
+        fixed, targets, groups, backgrounds, _, _ = catalogues[lane]
+        return _neighborhood_blocks(
+            eligible, fixed, targets, groups, backgrounds, context,
+            arm=arm, threads=threads, exclude_exact=exclude_exact, locus=lane, columns=columns,
+        )
+
+    original = eligible["_pair_row"].to_numpy()
+    for (rows, linked), (alpha_rows, alpha), (beta_rows, beta) in zip(
+        lane_blocks("paired"), lane_blocks("TRA"), lane_blocks("TRB"), strict=True
+    ):
+        if not np.array_equal(rows, alpha_rows) or not np.array_equal(rows, beta_rows):
+            raise RuntimeError("paired and marginal neighborhood query blocks do not align")
+        yield original[rows], linked, alpha + beta
+
+
+def _combine_paired_neighborhood(linked, marginal):
+    import numpy as np
+
+    both = np.isfinite(linked) & np.isfinite(marginal)
+    score = np.maximum(linked, marginal)
+    score[both] = (2 / 3) * linked[both] + marginal[both] / 3
+    return score
+
+
+def _paired_neighborhood_blocks(queries, catalogues, context, *, arm, threads, exclude_exact):
+    for rows, linked, marginal in _paired_neighborhood_components(
+        queries, catalogues, context, arm=arm, threads=threads, exclude_exact=exclude_exact,
+    ):
+        yield rows, _combine_paired_neighborhood(linked, marginal)
 
 
 def _competitive_scores(native, hits, members, starts, membership_groups, backgrounds, *,
@@ -552,6 +636,9 @@ def main(args):
     with_runner_up = getattr(args, "with_runner_up", False)
     tie_policy = getattr(args, "tie_policy", "abstain")
     neighborhood = getattr(args, "neighborhood", None)
+    paired_marginals = getattr(args, "paired_marginals", False)
+    if paired_marginals and (not neighborhood or locus != "paired"):
+        raise ValueError("--paired-marginals requires a paired neighborhood replay")
     source_exact = getattr(args, "exclude_source_exact", None)
     if source_exact is not None and (not neighborhood or locus == "paired" or args.exclude_exact
                                      or not source_exact.strip()):
@@ -577,9 +664,13 @@ def main(args):
     raw = db.load(args.vdjdb, species={"human": "HomoSapiens", "mouse": "MusMusculus"}[species])
     if reference_population == "all-valid":
         raw = _all_valid(raw)
-    fixed, targets, groups, backgrounds, sources, literal_keys = _reference_catalogue(
-        raw, context["model"], species=species, locus=locus,
-        background_memberships=args.withhold_peptides is not None, literal_ties=tie_policy == "literal")
+    if paired_marginals:
+        catalogues = _paired_neighborhood_catalogues(raw, context["model"], species)
+        fixed, targets, groups, backgrounds, sources, literal_keys = catalogues["paired"]
+    else:
+        fixed, targets, groups, backgrounds, sources, literal_keys = _reference_catalogue(
+            raw, context["model"], species=species, locus=locus,
+            background_memberships=args.withhold_peptides is not None, literal_ties=tie_policy == "literal")
     queries, ingestion = _queries(args.queries, locus, species, declared=False)
     if queries.is_empty() or queries.height * len(chains) != ingestion["output_rows"] or not queries.select(pl.all_horizontal(
         pl.col("cdr3" + chain).str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$").fill_null(False) for chain in chains
@@ -590,16 +681,21 @@ def main(args):
     base = None
     target_axis = _target_axis(targets)
     labels = target_axis["target"].to_list()
-    if neighborhood:
+    if paired_marginals:
+        blocks = _paired_neighborhood_blocks(queries, catalogues, context, arm=neighborhood,
+                                             threads=args.threads, exclude_exact=args.exclude_exact)
+        base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
+    elif neighborhood:
         source_masks = None if source_exact is None else _source_exact_masks(
             raw, context["model"], fixed, targets, groups, backgrounds, species=species, locus=locus,
             source=source_exact,
         )
-        base, maxima = _neighborhood_search(
-            queries, fixed, targets, groups, backgrounds, context, labels, null_source, arm=neighborhood,
-            threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, maxima_only=maxima_only,
-            source_masks=source_masks,
+        blocks = _neighborhood_blocks(
+            queries, fixed, targets, groups, backgrounds, context, arm=neighborhood,
+            threads=args.threads, exclude_exact=args.exclude_exact, locus=locus,
+            columns=max(fixed.height, len(groups)), source_masks=source_masks,
         )
+        base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
     elif maxima_only:
         maxima = _vx_maxima(queries, fixed, groups, backgrounds, context, labels, null_source,
                             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, sources=sources,
@@ -648,6 +744,12 @@ def main(args):
         )
         if source_exact is not None:
             binding["competitive_rule"]["exact_only_source"] = source_exact
+        if paired_marginals:
+            binding["competitive_rule"]["same_target_marginals"] = {
+                "weight": 1 / 3,
+                "fallback": "linked or both marginal lanes on the same pMHC",
+                "reference_keys": {lane: catalogues[lane][0].height for lane in ("TRA", "TRB")},
+            }
     (out / "manifest.json").write_text(json.dumps({
         "inputs_sha256": digests, **binding,
         "queries": queries.height, "targets": targets.height,
