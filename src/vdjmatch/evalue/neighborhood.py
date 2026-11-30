@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 
+NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct")
+
+
 def _mass(contributions, weights):
     width = contributions.shape[1]
     return (contributions.sum(axis=1) if weights is None else contributions @ weights) / width
@@ -63,20 +66,25 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
 
 def neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weights=None):
     """Return one combined score without calculating other arms or diagnostics."""
-    if arm not in ("hard", "early", "inverse-rank"):
-        raise ValueError("neighborhood score arm must be hard, early or inverse-rank")
-    return _neighborhood(target, control, distance_unit, control_weights, arm)
+    if arm not in NEIGHBORHOOD_ARMS:
+        raise ValueError(f"neighborhood score arm must be one of {', '.join(NEIGHBORHOOD_ARMS)}")
+    distinct = arm == "inverse-rank-distinct"
+    return _neighborhood(target, control, distance_unit, control_weights,
+                         "inverse-rank" if distinct else arm, distinct_radii=distinct)
 
 
-def inverse_rank_neighborhood(target, control, *, distance_unit=1.0, control_weights=None):
+def inverse_rank_neighborhood(target, control, *, distance_unit=1.0, control_weights=None, distinct_radii=False):
     """Return harmonic averages of ball similarity, enrichment and their combined score.
 
     Each eligible rank through ceil(log(fixed target keys)) contributes its
     tie-inclusive ball with weight 1/rank. Repeated radii contribute at each
     occupied rank. The similarity at a radius is the negative mean distance
     within the ball. The enrichment uses fixed target and control exposures.
+    With distinct_radii, visit at most the same number of distinct target
+    radii and weight each by its order among those radii.
     """
-    return _neighborhood(target, control, distance_unit, control_weights, "inverse-rank-evidence")
+    return _neighborhood(target, control, distance_unit, control_weights, "inverse-rank-evidence",
+                         distinct_radii=distinct_radii)
 
 
 def _integer_radius_counts(control, boundaries, limit):
@@ -103,14 +111,24 @@ def _integer_radius_counts(control, boundaries, limit):
     return np.take_along_axis(counts.cumsum(axis=1), radii.astype(np.intp), axis=1)
 
 
-def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics):
+def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, distinct_radii):
     import numpy as np
 
     width, other_width = target.shape[1], control.shape[1]
     k = max(1, int(np.ceil(np.log(width)))) if width else 0
     limit = np.minimum(eligible_counts, k)
     ranks = np.arange(min(k, width))
-    boundaries = np.partition(target, ranks, axis=1)[:, :len(ranks)] if len(ranks) else target
+    if distinct_radii and len(ranks):
+        ordered = np.sort(target, axis=1)
+        starts = np.isfinite(ordered)
+        starts[:, 1:] &= ordered[:, 1:] != ordered[:, :-1]
+        indices = np.cumsum(starts, axis=1)
+        limit = np.minimum(indices[:, -1], k)
+        rows, columns = np.nonzero(starts & (indices <= k))
+        boundaries = np.full((len(target), len(ranks)), np.inf)
+        boundaries[rows, indices[rows, columns] - 1] = ordered[rows, columns]
+    else:
+        boundaries = np.partition(target, ranks, axis=1)[:, :len(ranks)] if len(ranks) else target
     total = np.zeros(len(target))
     mass = np.zeros(len(target))
     if diagnostics:
@@ -153,7 +171,7 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics):
     )
 
 
-def _neighborhood(target, control, distance_unit, control_weights, arm):
+def _neighborhood(target, control, distance_unit, control_weights, arm, *, distinct_radii=False):
     import numpy as np
 
     target, control = (np.asarray(values, dtype=float) for values in (target, control))
@@ -177,7 +195,8 @@ def _neighborhood(target, control, distance_unit, control_weights, arm):
 
     eligible_counts = np.isfinite(target).sum(axis=1)
     if arm in ("inverse-rank", "inverse-rank-evidence"):
-        return _inverse_rank(target, control, eligible_counts, distance_unit, weights, arm == "inverse-rank-evidence")
+        return _inverse_rank(target, control, eligible_counts, distance_unit, weights,
+                             arm == "inverse-rank-evidence", distinct_radii)
     supported = eligible_counts > 0
     diagnostics = arm is None
     fields = ("hard", "early") if diagnostics else (arm,)

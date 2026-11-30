@@ -20,6 +20,8 @@ LITERAL_MIN_SCORE = -(2 * 3 * 4)
 
 
 def register(subparsers):
+    from vdjmatch.evalue.neighborhood import NEIGHBORHOOD_ARMS
+
     parser = subparsers.add_parser("vx-base", aliases=["paired-vx-base"], help=__doc__)
     parser.add_argument("queries", type=Path, help="AIRR query table")
     parser.add_argument("--species", choices=("mouse", "human"), default="mouse")
@@ -36,7 +38,7 @@ def register(subparsers):
     parser.add_argument("--withhold-peptides", type=Path, help="TSV of query_id, epitope to withhold across restrictions")
     parser.add_argument("--maxima-only", action="store_true",
                         help="Export complete-query winner scores and ties without the per-target matrix")
-    parser.add_argument("--neighborhood", choices=("hard", "early", "inverse-rank"),
+    parser.add_argument("--neighborhood", choices=NEIGHBORHOOD_ARMS,
                         help="Experimental unweighted catalogue enrichment with native CDR1/2/3 distances")
     parser.add_argument("--neighborhood-distance", choices=("native", "hamming", "levenshtein", "edit-bridge", "affine-cdr3"),
                         help="Distance for the experimental neighborhood replay (default: native)")

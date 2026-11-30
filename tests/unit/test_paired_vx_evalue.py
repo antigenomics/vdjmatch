@@ -117,7 +117,7 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
     command = ["vx-base", str(examples / "cohort" / "sample_a.tsv"), "--vdjdb", str(reference),
                "--species", "human", "--locus", "TRB", "--threads", "1"]
     assert cli([*command, "--neighborhood", "hard", "--output-dir", str(tmp_path / "query")]) == 0
-    for arm in ("hard", "early", "inverse-rank"):
+    for arm in ("hard", "early", "inverse-rank", "inverse-rank-distinct"):
         assert cli([*command, "--neighborhood", arm, "--output-dir", str(tmp_path / arm),
                     "--maxima-only", "--null-source", "synthetic"]) == 0
         assert not (tmp_path / arm / "base.npz").exists()

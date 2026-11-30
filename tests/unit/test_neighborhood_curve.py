@@ -131,3 +131,24 @@ def test_complete_query_tail_retains_tied_and_unsupported_neighborhood_searches(
         combined, _ = null_tail_probabilities(observed, nulls)
         assert combined["E_null"].to_list() == [1 / 4]
         assert combined["p_null"].to_list() == [2 / 5]
+
+
+def test_inverse_rank_distinct_radii_count_tied_keys_once_per_inclusive_ball():
+    target = np.full((3, 9), np.inf)
+    target[0, :5] = [0, 0, 0, 2, 4]
+    target[1, :2] = [1, 1]
+    control = [[0, 2, 5], [0, 2, 5], [0, 2, 5]]
+    result = inverse_rank_neighborhood(target, control, distinct_radii=True)
+    radii_weights = np.array([1, 1 / 2, 1 / 3])
+    similarity = radii_weights @ [0, -2 / 4, -6 / 5] / radii_weights.sum()
+    log_ratio = np.log2((np.array([3, 4, 5]) + .5) / 10) - np.log2((np.array([1, 2, 2]) + .5) / 4)
+    enrichment = radii_weights @ log_ratio / radii_weights.sum()
+    assert result["used_ranks"].tolist() == [3, 1, 0]
+    assert result["similarity"][0] == pytest.approx(similarity)
+    assert result["log2_enrichment"][0] == pytest.approx(enrichment)
+    assert result["score"][0] == pytest.approx(similarity + enrichment)
+    assert result["score"][1] == pytest.approx(-1 + np.log2(2.5 / 10) - np.log2(1.5 / 4))
+    assert result["score"][2] == -np.inf
+    np.testing.assert_array_equal(
+        neighborhood_score(target, control, arm="inverse-rank-distinct"), result["score"],
+    )

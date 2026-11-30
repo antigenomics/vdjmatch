@@ -1234,6 +1234,14 @@ zero eligible ranks abstains. The library function
 averages separately. This replay uses the neighborhood score directly.
 The archived contact and motif fusion uses it as one component.
 
+``vx-base --neighborhood inverse-rank-distinct`` indexes the same formula
+by the first distinct finite target radii. It visits at most
+:math:`\max(1,\lceil\log N\rceil)` radii and includes every tied key in
+each ball. Equal radii contribute once, so a repeated zero distance cannot
+fill all available ranks when a positive target radius exists. In the
+library, pass ``distinct_radii=True`` to the evidence function. This
+experimental rule requires its own complete-search calibration.
+
 The default ``--neighborhood-distance native`` uses three-loop geometry.
 Choose ``hamming`` or ``levenshtein`` for full-junction unit distances
 plus one per resolved V-allele mismatch. Hamming leaves unequal junction
