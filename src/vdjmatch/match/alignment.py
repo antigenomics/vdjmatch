@@ -1,7 +1,8 @@
 """Native unit-edit matrices and reference distances for configurable alignment."""
 
 from collections import defaultdict
-from math import inf, isnan
+from math import inf, isfinite, isnan
+from operator import index
 
 from seqtree import SubstitutionMatrix
 
@@ -143,4 +144,44 @@ def junction_distance_matrix(queries, references, *, method="hamming", query_v=N
             distances[np.ix_(rows, columns)] = np.asarray(group)
     if v_penalty:
         np.add(distances, v_penalty, out=distances, where=np.not_equal.outer(query_v, reference_v))
+    return distances
+
+
+def affine_blosum62_distance_matrix(queries, references, *, gap_open=11, gap_extend=1, weight=1, threads=0):
+    """Batch weighted BLOSUM62 penalty distances for one ungapped region.
+
+    Inputs are canonical uppercase amino-acid sequences. Each insertion or
+    deletion run of length L costs twice the supplied affine gap magnitude
+    (open + (L - 1) * extend), plus the sum of the BLOSUM62 diagonal scores
+    of the residues in that run. Residue-pair costs use the BLOSUM62 Gram
+    transform. The native global similarity transform gives this exact cost
+    because the canonical BLOSUM62 self optimum aligns every residue to
+    itself. Apply the real-valued region weight after the native batch.
+    """
+    import numpy as np
+    from seqtree.pairwise import dist_matrix
+    from vdjtools.cores import kernel_threads
+
+    if not isfinite(weight) or weight < 0:
+        raise ValueError("region weight must be finite and nonnegative")
+    gap_open, gap_extend = index(gap_open), index(gap_extend)
+    if min(gap_open, gap_extend) < 0:
+        raise ValueError("gap magnitudes must be nonnegative")
+    if isinstance(queries, str) or isinstance(references, str):
+        raise ValueError("supply collections of canonical amino-acid sequences")
+    queries, references = list(queries), list(references)
+    canonical = frozenset("ACDEFGHIKLMNPQRSTVWY")
+    if any(not isinstance(sequence, str) or not canonical.issuperset(sequence)
+           for axis in (queries, references) for sequence in axis):
+        raise ValueError("regions must contain only canonical uppercase amino acids")
+    threads = kernel_threads(threads)
+    if not weight or not queries or not references:
+        return np.zeros((len(queries), len(references)), dtype=float)
+    distances = np.asarray(
+        dist_matrix(queries, references, SubstitutionMatrix.blosum62(), mode="global",
+                    gap_open=gap_open, gap_extend=gap_extend, threads=threads),
+        dtype=float,
+    )
+    with np.errstate(over="raise"):
+        distances *= weight
     return distances
