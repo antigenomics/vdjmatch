@@ -1,5 +1,6 @@
-"""Reference distances for configurable full-junction and regional alignment."""
+"""Native unit-edit matrices and reference distances for configurable alignment."""
 
+from collections import defaultdict
 from math import inf, isnan
 
 from seqtree import SubstitutionMatrix
@@ -90,3 +91,56 @@ def regional_distance(regions, *, v_pairs=(), v_penalty=0):
         if weight:
             distance += weight * alignment_distance(left, right, **options)
     return distance
+
+
+def junction_distance_matrix(queries, references, *, method="hamming", query_v=None, reference_v=None,
+                             v_penalty=0, threads=0):
+    """Dense query-by-reference unit distances on complete junctions.
+
+    Junctions are case-sensitive ASCII strings. Hamming is infinite across
+    unequal lengths. Levenshtein uses unit substitutions, insertions and
+    deletions. Optional V axes contain calls resolved at the caller's chosen
+    resolution. Each mismatch adds the declared penalty, or excludes the
+    pair if the penalty is infinite.
+
+    Seqtree handles each supported batch natively. For Hamming, one batch
+    is sent for each shared sequence length. Callers should bound their
+    query block size for large catalogues.
+    """
+    import numpy as np
+    from seqtree.distance import hamming_matrix, levenshtein_matrix
+    from vdjtools.cores import kernel_threads
+
+    if method not in ("hamming", "levenshtein"):
+        raise ValueError("junction method must be hamming or levenshtein")
+    if isinstance(queries, str) or isinstance(references, str):
+        raise ValueError("supply collections of ASCII junction strings")
+    queries, references = list(queries), list(references)
+    if any(not isinstance(value, str) or not value.isascii()
+           for values in (queries, references) for value in values):
+        raise ValueError("junctions must be ASCII strings")
+    shape = len(queries), len(references)
+    v_penalty = _cost(v_penalty)
+    if query_v is not None or reference_v is not None or v_penalty:
+        query_v, reference_v = (np.asarray(axis, dtype=object) for axis in (query_v, reference_v))
+        if query_v.shape != (shape[0],) or reference_v.shape != (shape[1],):
+            raise ValueError("both V call axes must match the junction rows and columns")
+    threads = kernel_threads(threads)
+    if not all(shape):
+        return np.empty(shape, dtype=float)
+    if method == "levenshtein":
+        distances = np.asarray(levenshtein_matrix(queries, references, threads=threads), dtype=float)
+    else:
+        row_groups, column_groups = defaultdict(list), defaultdict(list)
+        for i, value in enumerate(queries):
+            row_groups[len(value)].append(i)
+        for j, value in enumerate(references):
+            column_groups[len(value)].append(j)
+        distances = np.full(shape, np.inf)
+        for length in row_groups.keys() & column_groups.keys():
+            rows, columns = row_groups[length], column_groups[length]
+            group = hamming_matrix([queries[i] for i in rows], [references[j] for j in columns], threads=threads)
+            distances[np.ix_(rows, columns)] = np.asarray(group)
+    if v_penalty:
+        np.add(distances, v_penalty, out=distances, where=np.not_equal.outer(query_v, reference_v))
+    return distances
