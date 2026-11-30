@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from vdjmatch.evalue import neighborhood_curve
+from vdjmatch.evalue.neighborhood import neighborhood_score
 
 
 def test_curve_uses_fixed_exposure_ties_and_weighted_zero_mass():
@@ -61,6 +62,18 @@ def test_score_units_scale_but_enrichment_bits_do_not():
         np.testing.assert_array_equal(scaled[name], 4 * base[name])
     for name in ("hard_log2_enrichment", "log2_enrichment"):
         np.testing.assert_array_equal(scaled[name], base[name])
+
+
+@pytest.mark.parametrize("weights", [None, [0, 1, 3, 3]])
+def test_score_only_preserves_curve_arithmetic(weights):
+    target = [[0, 2, 2, np.inf], [1, np.inf, np.inf, np.inf], [np.inf] * 4]
+    control = [[0, 2, 3, np.inf], [2, 2, 0, 1], [0, 1, 1, 1]]
+    diagnostics = neighborhood_curve(target, control, distance_unit=.5, control_weights=weights)
+    for arm in ("hard", "early"):
+        np.testing.assert_array_equal(
+            neighborhood_score(target, control, arm=arm, distance_unit=.5, control_weights=weights),
+            diagnostics[f"{arm}_score"],
+        )
 
 
 def test_complete_query_tail_retains_tied_and_unsupported_neighborhood_searches():

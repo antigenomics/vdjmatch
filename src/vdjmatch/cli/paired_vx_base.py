@@ -317,7 +317,7 @@ def _source_exact_masks(raw, model, fixed, targets, groups, backgrounds, *, spec
 def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, *,
                          arm, threads, exclude_exact, locus, columns, source_masks=None):
     import numpy as np
-    from ..evalue import neighborhood_curve
+    from ..evalue.neighborhood import neighborhood_score
 
     by_peptide = {}
     peptides = targets["epitope"]
@@ -347,7 +347,7 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
             if source_masks is not None:
                 own[exact[:, members] & masks[column][0]] = np.inf
                 other[exact[:, control] & masks[column][1]] = np.inf
-            scores[:, column] = neighborhood_curve(own, other)[f"{arm}_score"]
+            scores[:, column] = neighborhood_score(own, other, arm=arm)
         yield rows, scores
 
 
