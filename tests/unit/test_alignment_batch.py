@@ -37,3 +37,36 @@ def test_native_junction_axes_and_boundary_validation():
         junction_distance_matrix(["CASSF"], ["CASSF"], query_v=["V1"], v_penalty=inf)
     with pytest.raises(ValueError, match="threads"):
         junction_distance_matrix([], [], threads=-1)
+
+
+def test_replay_distance_presets_preserve_full_junction_edits_and_native_trim():
+    from vdjmatch.cli.paired_vx_base import _experimental_distances
+    from vdjmatch.match.alignment import affine_blosum62_distance_matrix, native_affine_cdr3_options
+    from vdjmatch.match.geometry import distance_matrix, precompute_v_loop_distances
+
+    context = precompute_v_loop_distances(species="human", v_regions="cdr12")
+    options = dict(species="human", threads=1, v_loop_distances=context, allow_short=True)
+    affine = native_affine_cdr3_options(2 * context["distance_units"][0])
+    assert affine == {"gap_open": 12, "gap_extend": 12, "weight": 0.7953386744355426}
+    q, r = [["CASSASEQYF"]], [["CASSASEQYF", "CTSSASEQYF", "CASSSEQYF"]]
+    qv, rv = [["TRBV19*01"]], [["TRBV19*01"] * 3]
+    np.testing.assert_array_equal(
+        _experimental_distances(q, r, qv, rv, options, "hamming", affine), [[0, 1, inf]]
+    )
+    np.testing.assert_array_equal(
+        _experimental_distances(q, r, qv, rv, options, "levenshtein", affine), [[0, 1, 1]]
+    )
+    native = distance_matrix(q[0], r[0], qv[0], rv[0], **options)
+    np.testing.assert_array_equal(
+        _experimental_distances(q, r, qv, rv, options, "edit-bridge", affine) - native, [[0, .5, .5]]
+    )
+    affine_dist = _experimental_distances(q, r, qv, rv, options, "affine-cdr3", affine)
+    assert affine_dist[0, 0] == affine_dist[0, 1] == 0 < affine_dist[0, 2]
+    paired = (q + [["CAVRDSNYQLIW"]], r + [["CAVRDSNFQLIW", "CAVRTNYQLIW", "CAVRDNYQLIW"]],
+              qv + [["TRAV12-1*01"]], rv + [["TRAV12-2*01"] * 3])
+    native_parts = [distance_matrix(*chain, return_cdr3=True, **options) for chain in zip(*paired, strict=True)]
+    loops = sum(total - junction for total, junction in native_parts).astype(float)
+    for query, reference in zip(*paired[:2], strict=True):
+        loops += affine_blosum62_distance_matrix([s[3:-2] for s in query], [s[3:-2] for s in reference],
+                                                 threads=1, **affine)
+    np.testing.assert_array_equal(_experimental_distances(*paired, options, "affine-cdr3", affine), loops)

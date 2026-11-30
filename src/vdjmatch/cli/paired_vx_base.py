@@ -38,6 +38,8 @@ def register(subparsers):
                         help="Export complete-query winner scores and ties without the per-target matrix")
     parser.add_argument("--neighborhood", choices=("hard", "early"),
                         help="Experimental unweighted catalogue enrichment with native CDR1/2/3 distances")
+    parser.add_argument("--neighborhood-distance", choices=("native", "hamming", "levenshtein", "edit-bridge", "affine-cdr3"),
+                        help="Distance for the experimental neighborhood replay (default: native)")
     parser.add_argument("--paired-marginals", action="store_true",
                         help="Add one-third same-target marginal support to the paired neighborhood score")
     parser.add_argument("--with-runner-up", action="store_true",
@@ -183,13 +185,46 @@ def _regional_corrections(context, locus):
     return alleles, correction
 
 
-def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns, locus, native_only=False):
+def _experimental_distances(sequences, refs, alleles, ref_alleles, native_options, rule, affine_options):
+    from ..match.alignment import affine_blosum62_distance_matrix, junction_distance_matrix
+    from ..match.geometry import distance_matrix, paired_distance_matrix
+
+    lanes = list(zip(sequences, refs, alleles, ref_alleles, strict=True))
+    threads = native_options["threads"]
+    if rule == "affine-cdr3":
+        loops = 0
+        for query, reference, query_v, reference_v in lanes:
+            native, junction = distance_matrix(
+                query, reference, query_v, reference_v, return_cdr3=True, **native_options,
+            )
+            loops = loops + (native - junction)
+        result = loops.astype(float)
+        for query, reference in zip(sequences, refs, strict=True):
+            result += affine_blosum62_distance_matrix(
+                [value[3:-2] for value in query], [value[3:-2] for value in reference],
+                threads=threads, **affine_options,
+            )
+        return result
+
+    edit = sum(junction_distance_matrix(query, reference, method="levenshtein" if rule == "edit-bridge" else rule,
+                                        query_v=query_v, reference_v=reference_v, v_penalty=1, threads=threads)
+               for query, reference, query_v, reference_v in lanes)
+    if rule != "edit-bridge":
+        return edit
+    native = paired_distance_matrix if len(lanes) == 2 else distance_matrix
+    return native(*sequences, *refs, *alleles, *ref_alleles, **native_options) + edit / (1 + edit)
+
+
+def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns, locus, native_only=False,
+                     scoring_geometry="native", affine_options=None):
     import numpy as np
     from ..evalue.equal_tail import _eligible
     from ..match.geometry import distance_matrix, paired_distance_matrix
 
     chains = CHAINS[locus]
     distance = paired_distance_matrix if locus == "paired" else distance_matrix
+    native_options = dict(species=context.get("species", "mouse"), threads=threads, v_loop_distances=context,
+                          allow_short=True)
     eligible = queries.with_row_index("_i").filter(_eligible(chains, "native", 5))
     tables = [] if native_only else [
         _regional_corrections(context, "TRA" if chain == "a" else "TRB") for chain in chains
@@ -204,9 +239,12 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
             continue
         sequences = [part["cdr3" + chain].to_list() for chain in chains]
         alleles = [part["native" + chain].to_list() for chain in chains]
-        native = distance(*sequences, *refs, *alleles, *ref_alleles, species=context.get("species", "mouse"),
-                          threads=threads, v_loop_distances=context, allow_short=True)
-        native = native.astype(float)
+        if scoring_geometry == "native":
+            native = distance(*sequences, *refs, *alleles, *ref_alleles, **native_options).astype(float)
+        else:
+            native = _experimental_distances(
+                sequences, refs, alleles, ref_alleles, native_options, scoring_geometry, affine_options,
+            )
         if exclude_exact:
             exact = np.equal.outer(sequences[0], refs[0])
             if locus == "paired":
@@ -315,7 +353,7 @@ def _source_exact_masks(raw, model, fixed, targets, groups, backgrounds, *, spec
 
 
 def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, *,
-                         arm, threads, exclude_exact, locus, columns, source_masks=None):
+                         arm, threads, exclude_exact, locus, columns, source_masks=None, distance_options=None):
     import numpy as np
     from ..evalue.neighborhood import neighborhood_score
 
@@ -338,7 +376,8 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
             yield part["_i"].to_numpy(), np.full((part.height, len(groups)), -np.inf)
         return
     for rows, native, _ in _distance_blocks(queries, fixed, context, threads=threads,
-                                            exclude_exact=exclude_exact, columns=columns, locus=locus, native_only=True):
+                                            exclude_exact=exclude_exact, columns=columns, locus=locus, native_only=True,
+                                            **(distance_options or {})):
         scores = np.empty((len(rows), len(groups)))
         if source_masks is not None:
             exact = np.equal.outer(query_junctions[rows], ref_junctions)
@@ -377,7 +416,7 @@ def _paired_neighborhood_catalogues(raw, model, species):
             for lane, (rows, fixed) in lanes.items()}
 
 
-def _paired_neighborhood_components(queries, catalogues, context, *, arm, threads, exclude_exact):
+def _paired_neighborhood_components(queries, catalogues, context, *, arm, threads, exclude_exact, distance_options=None):
     import numpy as np
     from ..evalue.equal_tail import _eligible
 
@@ -389,6 +428,7 @@ def _paired_neighborhood_components(queries, catalogues, context, *, arm, thread
         return _neighborhood_blocks(
             eligible, fixed, targets, groups, backgrounds, context,
             arm=arm, threads=threads, exclude_exact=exclude_exact, locus=lane, columns=columns,
+            distance_options=distance_options,
         )
 
     original = eligible["_pair_row"].to_numpy()
@@ -409,9 +449,10 @@ def _combine_paired_neighborhood(linked, marginal):
     return score
 
 
-def _paired_neighborhood_blocks(queries, catalogues, context, *, arm, threads, exclude_exact):
+def _paired_neighborhood_blocks(queries, catalogues, context, *, arm, threads, exclude_exact, distance_options=None):
     for rows, linked, marginal in _paired_neighborhood_components(
         queries, catalogues, context, arm=arm, threads=threads, exclude_exact=exclude_exact,
+        distance_options=distance_options,
     ):
         yield rows, _combine_paired_neighborhood(linked, marginal)
 
@@ -636,6 +677,9 @@ def main(args):
     with_runner_up = getattr(args, "with_runner_up", False)
     tie_policy = getattr(args, "tie_policy", "abstain")
     neighborhood = getattr(args, "neighborhood", None)
+    distance_rule = getattr(args, "neighborhood_distance", None)
+    if distance_rule and not neighborhood:
+        raise ValueError("--neighborhood-distance requires a neighborhood replay")
     paired_marginals = getattr(args, "paired_marginals", False)
     if paired_marginals and (not neighborhood or locus != "paired"):
         raise ValueError("--paired-marginals requires a paired neighborhood replay")
@@ -661,6 +705,11 @@ def main(args):
             null_source = "withheld"
     digests = {name: sha256(path) for name, path in inputs.items()}
     context = precompute_v_loop_distances(species=species, v_regions="cdr12" if neighborhood else "cdr12plus")
+    distance_options = {"scoring_geometry": distance_rule or "native"}
+    if distance_rule == "affine-cdr3":
+        from ..match.alignment import native_affine_cdr3_options
+
+        distance_options["affine_options"] = native_affine_cdr3_options(2 * context["distance_units"][0])
     raw = db.load(args.vdjdb, species={"human": "HomoSapiens", "mouse": "MusMusculus"}[species])
     if reference_population == "all-valid":
         raw = _all_valid(raw)
@@ -683,7 +732,8 @@ def main(args):
     labels = target_axis["target"].to_list()
     if paired_marginals:
         blocks = _paired_neighborhood_blocks(queries, catalogues, context, arm=neighborhood,
-                                             threads=args.threads, exclude_exact=args.exclude_exact)
+                                             threads=args.threads, exclude_exact=args.exclude_exact,
+                                             distance_options=distance_options)
         base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
     elif neighborhood:
         source_masks = None if source_exact is None else _source_exact_masks(
@@ -694,6 +744,7 @@ def main(args):
             queries, fixed, targets, groups, backgrounds, context, arm=neighborhood,
             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus,
             columns=max(fixed.height, len(groups)), source_masks=source_masks,
+            distance_options=distance_options,
         )
         base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
     elif maxima_only:
@@ -744,6 +795,14 @@ def main(args):
         )
         if source_exact is not None:
             binding["competitive_rule"]["exact_only_source"] = source_exact
+        if distance_rule and distance_rule != "native":
+            from ..match import alignment
+
+            binding["score_sources_sha256"][alignment.__name__] = sha256(Path(alignment.__file__))
+            binding["competitive_rule"]["distance"] = distance_options
+            if distance_rule in ("hamming", "levenshtein"):
+                binding["region_weights"] = {}
+                binding["competitive_rule"].pop("junction_trim")
         if paired_marginals:
             binding["competitive_rule"]["same_target_marginals"] = {
                 "weight": 1 / 3,

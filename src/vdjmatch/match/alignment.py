@@ -7,6 +7,20 @@ from operator import index
 from seqtree import SubstitutionMatrix
 
 
+def native_affine_cdr3_options(native_gap):
+    """Match the clipped native mean substitution and one-residue gap costs."""
+    matrix = SubstitutionMatrix.blosum62()
+    alphabet = "ACDEFGHIKLMNPQRSTVWY"
+    pairs = [(left, right) for left in alphabet for right in alphabet if left != right]
+    scale = sum(max(0, min(4, 4 - matrix.similarity(left, right))) for left, right in pairs)
+    scale /= sum(matrix.penalty(left, right) for left, right in pairs)
+    diagonal = sum(matrix.similarity(residue, residue) for residue in alphabet) / len(alphabet)
+    gap = round((native_gap / scale - diagonal) / 2)
+    if gap <= 0:
+        raise ValueError("native gap must resolve to a positive affine magnitude")
+    return dict(gap_open=gap, gap_extend=gap, weight=3 * scale)
+
+
 def _cost(value):
     if isnan(value) or value < 0:
         raise ValueError("alignment costs must be nonnegative")

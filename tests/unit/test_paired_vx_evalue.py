@@ -138,6 +138,16 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
         cli([*calibrated, str(tmp_path / "early")])
     assert error.value.code == 2
     assert "query and null vX inputs must match" in capsys.readouterr().err
+    hamming = tmp_path / "hamming"
+    assert cli([*command, "--neighborhood", "hard", "--neighborhood-distance", "hamming",
+                "--maxima-only", "--null-source", "synthetic", "--output-dir", str(hamming)]) == 0
+    _, hamming_binding, *_ = _source(hamming)
+    assert hamming_binding["competitive_rule"]["distance"] == {"scoring_geometry": "hamming"}
+    assert "vdjmatch.match.alignment" in hamming_binding["score_sources_sha256"]
+    with pytest.raises(SystemExit) as error:
+        cli([*calibrated, str(hamming)])
+    assert error.value.code == 2
+    assert "query and null vX inputs must match" in capsys.readouterr().err
 
 
 def test_neighborhood_source_exact_masks_target_and_control_on_fixed_axes(tmp_path):

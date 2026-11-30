@@ -1214,6 +1214,22 @@ distance unit per bit. The search considers every declared pMHC target and
 abstains on winning-score ties. The generic benchmark exact-hit mask removes
 hits across all pMHC labels while preserving the catalogue pools.
 
+The default ``--neighborhood-distance native`` uses three-loop geometry.
+Choose ``hamming`` or ``levenshtein`` for full-junction unit distances
+plus one per resolved V-allele mismatch. Hamming leaves unequal junction
+lengths ineligible. For pairs, both chain distances contribute.
+``edit-bridge`` adds :math:`e/(1+e)` native units to the native distance,
+where :math:`e` sums the full-junction Levenshtein and V-allele costs in
+the observed chains. The ``affine-cdr3`` mode retains native CDR1 and CDR2
+distances and replaces only the trimmed junction contribution. It scales
+the BLOSUM62 penalty to match the mean clipped native substitution cost
+over ordered, unequal canonical residues. It selects equal opening and
+extension magnitudes by matching the mean one-residue gap cost, rounded
+to the nearest feasible integer. As a result, residues in a deleted or
+inserted run contribute both the linear gap cost and their BLOSUM62
+diagonal score, after applying the region weight. Replay manifests record
+the resolved distance settings.
+
 In a single-chain neighborhood replay, use ``--exclude-source-exact REFERENCE_ID``
 for a source-specific assay mask. For measured NLV, the reference ID is
 ``https://github.com/antigenomics/vdjdb-db/issues/252``. A full-junction match
