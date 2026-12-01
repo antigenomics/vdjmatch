@@ -247,3 +247,74 @@ def test_native_rank_aggregates_preserve_the_dense_score(arm, control):
     native = _ranked_neighborhood_score(np.asarray(aggregates), len(own), len(control), arm)
     dense = neighborhood_score(distances[:, own], distances[:, control], arm=arm)
     np.testing.assert_array_equal(native, dense)
+
+
+@pytest.mark.parametrize("selected", [None, [1]])
+@pytest.mark.parametrize("arm,fractional,weighted,masked", [
+    ("inverse-rank", False, False, True),
+    ("inverse-rank-distinct", True, False, False),
+    ("inverse-rank-shell", True, False, True),
+    ("inverse-rank-taper", True, False, True),
+    ("inverse-rank", True, True, True),
+])
+def test_native_rank_replay_matches_legacy_blocks(monkeypatch, selected, arm, fractional, weighted, masked):
+    import polars as pl
+    from seqtree import gapblock
+    from vdjmatch.cli import paired_vx_base as replay
+
+    rng = np.random.default_rng(23)
+    distances = rng.integers(0, 10, size=(5, 48)).astype(float)
+    if fractional:
+        distances /= 3.1
+    distances[-1] = np.inf
+    distances[0, 0] = distances[0, 16] = 0
+    references = pl.DataFrame({"cdr3b": [f"key-{i // 2}" for i in range(48)], "ref_index": range(48)})
+    queries = references[[0, 16, 20, 7, 9]]
+    targets = pl.DataFrame({"epitope": ["a", "b"]})
+    groups = [np.arange(0, 16), np.arange(16, 32)]
+    others = [np.arange(0, 48)] * 2
+    source_masks = [([0], [16]), ([16], [0])] if masked else None
+    monkeypatch.setattr(replay, "_distance_blocks",
+                        lambda _queries, fixed, *_args, **_kw: iter(
+                            [(np.arange(5), np.ascontiguousarray(distances[:, fixed["ref_index"]]), None)]
+                        ))
+
+    def pool_weights(_fixed, _targets, members, controls, *_):
+        return [dict(target_weights=np.arange(1, len(own) + 1) / 7,
+                     control_weights=np.arange(len(other)) / 9)
+                for own, other in zip(members, controls, strict=True)]
+
+    def run(threads):
+        return list(replay._neighborhood_blocks(
+            queries, references, targets, groups, others, None, arm=arm,
+            threads=threads, exclude_exact=False, locus="TRB", columns=48,
+            source_masks=source_masks, target_indices=selected,
+            distance_options={"cost_table_scale": 3.1} if fractional else None,
+            pool_weights=pool_weights if weighted else None, parallel_reduction=weighted,
+        ))[0][1]
+
+    serial, parallel = run(1), run(2)
+    monkeypatch.delattr(gapblock, "RankedNeighborhood")
+    assert serial.tobytes() == run(1).tobytes()
+    assert parallel.tobytes() == run(2).tobytes()
+
+
+def test_taper_keeps_dense_float64_arithmetic():
+    from vdjmatch.evalue.neighborhood import _tapered_count
+
+    distances = np.asfortranarray([
+        [-0., .1, .2, 1.5, 2.6, np.inf],
+        [.1, 0., 1.5, np.finfo(float).max, .7, 2.],
+    ])
+    radius = np.array([[.2], [1.5]])
+    for unit in (1., .3, np.finfo(float).tiny):
+        for weights in (None, np.arange(1, 7) / 9):
+            old = np.subtract(distances, radius)
+            np.maximum(old, 0, out=old)
+            with np.errstate(over="ignore"):
+                old /= unit
+            old *= -.5
+            old += 1
+            np.maximum(old, 0, out=old)
+            expected = old.sum(axis=1) if weights is None else old @ weights
+            assert _tapered_count(distances, radius, unit, weights).tobytes() == expected.tobytes()

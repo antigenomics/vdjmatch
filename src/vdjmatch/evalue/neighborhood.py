@@ -74,12 +74,18 @@ def neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weigh
     For inverse-rank, target weights change enrichment mass only. They
     leave the similarity term, radii, and fixed pool size unchanged.
     """
+    return _neighborhood_score(target, control, arm=arm, distance_unit=distance_unit,
+                               control_weights=control_weights, target_weights=target_weights)
+
+
+def _neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weights=None,
+                        target_weights=None, ranked=None, control_bins=False):
     if arm not in NEIGHBORHOOD_ARMS:
         raise ValueError(f"neighborhood score arm must be one of {', '.join(NEIGHBORHOOD_ARMS)}")
     distinct = arm == "inverse-rank-distinct"
     return _neighborhood(target, control, distance_unit, control_weights,
                          "inverse-rank" if distinct else arm, distinct_radii=distinct,
-                         target_weights=target_weights)
+                         target_weights=target_weights, ranked=ranked, control_bins=control_bins)
 
 
 def inverse_rank_neighborhood(target, control, *, distance_unit=1.0, control_weights=None, distinct_radii=False):
@@ -133,27 +139,30 @@ def _integer_radius_counts(control, boundaries, limit, *, taper=False):
 def _tapered_count(distances, radius, unit, weights=None):
     import numpy as np
 
-    contribution = np.subtract(distances, radius)
-    np.maximum(contribution, 0, out=contribution)
-    # Divide in two steps to keep 2 * unit from overflowing. Infinite
-    # distances remain masked, and a finite excess too large to scale is zeroed.
-    with np.errstate(over="ignore"):
-        contribution /= unit
-    contribution *= -.5
+    contribution = np.subtract(radius, distances)
+    # The upper clip gives the same unit contribution as clamping the excess
+    # to zero before scaling. Subtracting in this order negates each excess.
+    if unit != 1:
+        with np.errstate(over="ignore"):
+            contribution /= unit
+    contribution *= .5
     contribution += 1
-    np.maximum(contribution, 0, out=contribution)
+    np.clip(contribution, 0, 1, out=contribution)
     return contribution.sum(axis=1) if weights is None else contribution @ weights
 
 
 def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, distinct_radii, *,
-                  shell=False, taper=False, target_weights=None):
+                  shell=False, taper=False, target_weights=None, ranked=None, control_bins=False):
     import numpy as np
 
     width, other_width = target.shape[1], control.shape[1]
     k = max(1, int(np.ceil(np.log(width)))) if width else 0
-    limit = np.minimum(eligible_counts, k)
+    limit = None if ranked is not None else np.minimum(eligible_counts, k)
     ranks = np.arange(min(k, width))
-    if distinct_radii and len(ranks):
+    if ranked is not None:
+        boundaries = ranked[:, :, 0]
+        limit = np.isfinite(boundaries).sum(axis=1)
+    elif distinct_radii and len(ranks):
         ordered = np.sort(target, axis=1)
         starts = np.isfinite(ordered)
         starts[:, 1:] &= ordered[:, 1:] != ordered[:, :-1]
@@ -166,12 +175,12 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, 
         boundaries = np.partition(target, ranks, axis=1)[:, :len(ranks)] if len(ranks) else target
     visible = np.isfinite(target)
     control_counts = None
-    if weights is None and len(ranks):
+    if not control_bins and weights is None and len(ranks):
         if taper and unit == 1:
             control_counts = _integer_radius_counts(control, boundaries, limit, taper=True)
         elif not taper:
             control_counts = _integer_radius_counts(control, boundaries, limit)
-    if control_counts is None and not taper:
+    if control_counts is None and not taper and not control_bins:
         control_visible = np.isfinite(control)
 
     def aggregate_rows():
@@ -192,7 +201,7 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, 
                     competitors = (_tapered_count(control, finite_radius, unit, weights)
                                    if control_counts is None else control_counts[:, i])
                 elif control_counts is None:
-                    within = control_visible & (control <= radius)
+                    within = control <= i if control_bins else control_visible & (control <= radius)
                     if weights is None:
                         competitors = within.sum(axis=1)
                     elif target_weights is not None:
@@ -254,15 +263,20 @@ def _combine_inverse_rank(rows, width, other_width, unit, diagnostics, limit, sh
     )
 
 
-def _ranked_neighborhood_score(aggregates, width, other_width, arm):
+def _ranked_neighborhood_score(aggregates, width, other_width, arm, *, target=None):
     """Combine native inclusive ball aggregates using the existing rank score."""
     import numpy as np
+
+    visible = np.isfinite(target) if target is not None else None
 
     def aggregate_rows():
         for radius, count, distance_sum, own, other in aggregates.transpose(1, 2, 0):
             valid = np.isfinite(radius)
             if not valid.any():
                 break
+            if target is not None:
+                within = visible & (target <= radius[:, None])
+                distance_sum = np.where(within, target, 0).sum(axis=1)
             yield valid, radius, own, distance_sum / np.maximum(1, count), other
 
     return _combine_inverse_rank(len(aggregates), width, other_width, 1.0, False, None,
@@ -270,13 +284,15 @@ def _ranked_neighborhood_score(aggregates, width, other_width, arm):
 
 
 def _neighborhood(target, control, distance_unit, control_weights, arm, *, distinct_radii=False,
-                  target_weights=None):
+                  target_weights=None, ranked=None, control_bins=False):
     import numpy as np
 
-    target, control = (np.asarray(values, dtype=float) for values in (target, control))
+    target = np.asarray(target, dtype=float)
+    control = np.asarray(control, dtype=None if control_bins else float)
     if target.ndim != 2 or control.ndim != 2 or len(target) != len(control):
         raise ValueError("aligned query-by-key distance matrices required")
-    if any(np.isnan(values).any() or np.any(values < 0) for values in (target, control)):
+    validated = (target,) if control_bins else (target, control)
+    if ranked is None and any(np.isnan(values).any() or np.any(values < 0) for values in validated):
         raise ValueError("distances must be nonnegative or positive infinity")
     if not np.isfinite(distance_unit) or distance_unit <= 0:
         raise ValueError("distance unit must be finite and positive")
@@ -302,12 +318,12 @@ def _neighborhood(target, control, distance_unit, control_weights, arm, *, disti
             relative = raw / maximum
             weights = relative / relative.mean()
 
-    eligible_counts = np.isfinite(target).sum(axis=1)
+    eligible_counts = None if ranked is not None else np.isfinite(target).sum(axis=1)
     if arm in ("inverse-rank", "inverse-rank-evidence", "inverse-rank-shell", "inverse-rank-taper"):
         return _inverse_rank(target, control, eligible_counts, distance_unit, weights,
                              arm == "inverse-rank-evidence", distinct_radii,
                              shell=arm == "inverse-rank-shell", taper=arm == "inverse-rank-taper",
-                             target_weights=target_weights)
+                             target_weights=target_weights, ranked=ranked, control_bins=control_bins)
     supported = eligible_counts > 0
     diagnostics = arm is None
     fields = ("hard", "early") if diagnostics else (arm,)

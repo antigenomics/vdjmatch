@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.3
+
+- Accelerate ranked replay for weighted and fractional geometries and for
+  source-specific exact-hit masks while preserving the original score arithmetic.
+- Require seqtree 1.5.0 for native rank boundaries and control bins.
+
 ## 1.3.2
 
 - Gate publication on the installed VDJmatch and VDJtools CLI workflows.
