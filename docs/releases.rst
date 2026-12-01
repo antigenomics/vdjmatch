@@ -241,19 +241,28 @@ Installed-wheel verification
 
 The release workflow installs the built wheel and its public dependencies in
 a fresh virtual environment. From a source checkout, reproduce the smoke
-check with a path to the wheel produced by ``python -m build --wheel``:
+check after building the wheel with ``python -m build --wheel``.
 
 .. code-block:: bash
 
    python -m venv /tmp/vdjmatch-wheel-smoke
    /tmp/vdjmatch-wheel-smoke/bin/python -m pip install dist/vdjmatch-*.whl
    /tmp/vdjmatch-wheel-smoke/bin/python -I tests/wheel_smoke.py
+   /tmp/vdjmatch-wheel-smoke/bin/python -I tests/wheel_pgen_smoke.py
 
 The smoke script runs the installed CLI from a temporary directory. It uses
 the synthetic reference and AIRR examples from :doc:`tutorial`, plus a small
 mouse paired reference and a one-clonotype repertoire. Add ``--fetch-latest``
 to exercise normal public VDJdb acquisition in an empty cache and record the
 release tag and checksum. The public download requires network access.
+
+The composed Pgen check passes VDJtools-generated TSV and Parquet inputs
+through both installed CLIs. It compares probabilities across worker counts
+and verifies the errors for missing explicit V/J columns.
+
+Check releases in seqtree, ARDA, VDJtools, VDJmatch order. Verify any
+unchanged dependency against the new upstream wheel, and advance a minimum
+version only after a compatible wheel is available on PyPI.
 
 For full acceptance benchmarks, record the source commit, wheel hash,
 resolved dependency versions, reference release and checksum, query and null

@@ -67,6 +67,7 @@ jobs:
         run: wheel-smoke/bin/python -I "$GITHUB_WORKSPACE/tests/wheel_pgen_smoke.py"
 
   publish:
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
     name: Publish To PyPI
     needs: [build, smoke]
     runs-on: ubuntu-latest
