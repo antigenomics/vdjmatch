@@ -139,6 +139,17 @@ def mouse():
     assert rows("mouse-masked.selection.tsv")[0]["score"] == ""
     cli(*args, "--exclude-exact", "--vx-null-dir", "null", "-o", "mismatched", error="exact-hit policy")
 
+    from seqtree.gapblock import RankedNeighborhood
+    assert callable(RankedNeighborhood.reduce)
+    Path("mouse-ranked.tsv").write_text(header + unique + tie)
+    for count in (1, 2):
+        cli("vx-base", "mouse-ranked.tsv", *options[:-1], count, "--neighborhood", "inverse-rank",
+            "--maxima-only", "--output-dir", f"ranked-{count}")
+    assert Path("ranked-1/maxima.tsv").read_bytes() == Path("ranked-2/maxima.tsv").read_bytes()
+    ranked_unique, ranked_tie = rows("ranked-1/maxima.tsv")
+    assert "DEMO_U" in ranked_unique["target"]
+    assert ranked_tie["tied"] == "true" and ranked_tie["score"] == ""
+
     # Withhold the declared peptide from all restrictions for this replay.
     Path("withhold.tsv").write_text("query_id\tepitope\nnull\tDEMO_U\n")
     cli("vx-base", "mouse-null.tsv", *options, "--withhold-peptides", "withhold.tsv", "--output-dir", "withheld")
