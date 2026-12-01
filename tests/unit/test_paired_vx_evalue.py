@@ -300,7 +300,7 @@ def test_neighborhood_cost_table_changes_scores_and_binds_calibration(tmp_path, 
     assert balanced_binding != binding
     balanced_maxima = tmp_path / "balanced-maxima"
     assert cli([*command, "--neighborhood-cost-table", str(scaled), "--reference-balanced",
-                "--maxima-only", "--output-dir", str(balanced_maxima)]) == 0
+                "--threads", "3", "--maxima-only", "--output-dir", str(balanced_maxima)]) == 0
     before, _, *_ = _source(balanced)
     after, maxima_binding, *_ = _source(balanced_maxima)
     assert before.equals(after) and maxima_binding == balanced_binding

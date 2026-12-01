@@ -393,8 +393,12 @@ def _search_target_indices(path, targets):
 
 def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, *,
                          arm, threads, exclude_exact, locus, columns, source_masks=None, distance_options=None,
-                         target_indices=None, pool_weights=None):
+                         target_indices=None, pool_weights=None, parallel_reduction=False):
+    from concurrent.futures import ThreadPoolExecutor
+
     import numpy as np
+    from threadpoolctl import threadpool_limits
+
     from ..evalue.neighborhood import neighborhood_score
 
     by_peptide = {}
@@ -429,19 +433,33 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
         for part in queries.with_row_index("_i").iter_slices(max(1, 4_000_000 // columns)):
             yield part["_i"].to_numpy(), np.full((part.height, len(groups)), -np.inf)
         return
+    workers = min(threads, len(groups)) if parallel_reduction and target_indices is None else 1
     for rows, native, _ in _distance_blocks(queries, fixed, context, threads=threads,
                                             exclude_exact=exclude_exact, columns=columns, locus=locus, native_only=True,
                                             **(distance_options or {})):
         scores = np.empty((len(rows), len(groups)))
         if source_masks is not None:
             exact = np.equal.outer(query_junctions[rows], ref_junctions)
-        for column, (members, control) in enumerate(zip(groups, controls, strict=True)):
-            own, other = native[:, members], native[:, control]
-            if source_masks is not None:
-                own[exact[:, members] & masks[column][0]] = np.inf
-                other[exact[:, control] & masks[column][1]] = np.inf
-            settings = {} if weights is None else weights[column]
-            scores[:, column] = neighborhood_score(own, other, arm=arm, **settings)
+
+        def score_targets(start, stop):
+            for column in range(start, stop):
+                members, control = groups[column], controls[column]
+                own, other = native[:, members], native[:, control]
+                if source_masks is not None:
+                    own[exact[:, members] & masks[column][0]] = np.inf
+                    other[exact[:, control] & masks[column][1]] = np.inf
+                settings = {} if weights is None else weights[column]
+                scores[:, column] = neighborhood_score(own, other, arm=arm, **settings)
+
+        if workers > 1:
+            # Native distances are already complete. Share the plane and write disjoint score columns.
+            span = (len(groups) + workers - 1) // workers
+            starts = range(0, len(groups), span)
+            stops = (min(start + span, len(groups)) for start in starts)
+            with threadpool_limits(limits=1, user_api="blas"), ThreadPoolExecutor(max_workers=workers) as pool:
+                list(pool.map(score_targets, starts, stops))
+        else:
+            score_targets(0, len(groups))
         yield rows, scores
 
 
@@ -486,7 +504,7 @@ def _paired_neighborhood_components(queries, catalogues, context, *, arm, thread
         return _neighborhood_blocks(
             eligible, fixed, targets, groups, backgrounds, context,
             arm=arm, threads=threads, exclude_exact=exclude_exact, locus=lane, columns=columns,
-            distance_options=distance_options, target_indices=target_indices,
+            distance_options=distance_options, target_indices=target_indices, parallel_reduction=weaker,
         )
 
     original = eligible["_pair_row"].to_numpy()
@@ -849,6 +867,7 @@ def main(args):
             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus,
             columns=max(fixed.height, len(groups)), source_masks=source_masks,
             distance_options=distance_options, target_indices=target_indices, pool_weights=pool_weights,
+            parallel_reduction=reference_balanced,
         )
         if reference_balanced:
             blocks = ((rows, scores, median_offset(scores)) for rows, scores in blocks)
