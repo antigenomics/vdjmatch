@@ -11,7 +11,7 @@ Source of record is the definitive internal construct list,
 eight epitopes, each with a stable `tcr_id`.
 
 Author calls cover five epitopes (GIL, GLC, NLV, TTD, YLQ; 2,034 constructs) in
-`private/2026-10-01_TCRvdb_ttd_gil_ylq_nlv_glc.csv.csv`. The remaining three
+the author-call table named by $TCRVDB_AUTHOR_CALLS. The remaining three
 epitopes (CIN 243, LLW 229, LTD 130; **602** constructs) have no author-released
 calls and are covered by our own reproduction, which is still being refined. None
 of those calls are written here or published.
@@ -21,13 +21,16 @@ of those calls are written here or published.
 import argparse
 import csv
 import gzip
+import os
 import io
 from pathlib import Path
 
-KAGGLE = Path.home() / "vcs/projects/2026-immrep26-kaggle"
-SOURCE = KAGGLE / "immrep26/test.csv"
-AUTHOR_CALLS = KAGGLE / "private/2026-10-01_TCRvdb_ttd_gil_ylq_nlv_glc.csv.csv"
-OUT = Path.home() / "hf/airr_benchmark/vdjmatch"
+# Input locations are overridable, and the author-call table is named only by an
+# environment variable: it is an embargoed file and this repository is public.
+KAGGLE = Path(os.environ.get("TCRVDB_PROJECT", Path.home() / "vcs/projects/2026-immrep26-kaggle"))
+SOURCE = Path(os.environ.get("TCRVDB_CONSTRUCTS", KAGGLE / "immrep26/test.csv"))
+AUTHOR_CALLS = Path(os.environ["TCRVDB_AUTHOR_CALLS"]) if "TCRVDB_AUTHOR_CALLS" in os.environ else None
+OUT = Path(os.environ.get("TCRVDB_OUT", Path.home() / "hf/airr_benchmark/vdjmatch"))
 
 # Receptor definition, identifier and target context only. Any column that could
 # carry or proxy the assay outcome is deliberately absent.
@@ -75,11 +78,14 @@ def main():
 
     # The three epitopes with no author-released calls must still be present as
     # sequences; it is only their calls that are withheld.
-    with_calls = {r["epitope_aa"] for r in csv.DictReader(AUTHOR_CALLS.open())}
-    held = sorted({r["epitope"] for r in data} - with_calls)
-    n_held = sum(1 for r in data if r["epitope"] in held)
-    print(f"epitopes without author calls: {held} -> {n_held} constructs")
-    assert n_held == 602, n_held
+    if AUTHOR_CALLS is None:
+        print("TCRVDB_AUTHOR_CALLS not set: skipping the author-coverage assertion")
+    else:
+        with_calls = {r["epitope_aa"] for r in csv.DictReader(AUTHOR_CALLS.open())}
+        held = sorted({r["epitope"] for r in data} - with_calls)
+        n_held = sum(1 for r in data if r["epitope"] in held)
+        print(f"epitopes without author calls: {held} -> {n_held} constructs")
+        assert n_held == 602, n_held
 
     if args.check:
         print("check only, nothing written")
