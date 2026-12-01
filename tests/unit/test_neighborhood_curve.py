@@ -226,3 +226,24 @@ def test_inverse_rank_distinct_radii_count_tied_keys_once_per_inclusive_ball():
     np.testing.assert_array_equal(
         neighborhood_score(target, control, arm="inverse-rank-distinct"), result["score"],
     )
+
+
+@pytest.mark.parametrize("arm", ["inverse-rank", "inverse-rank-distinct",
+                                 "inverse-rank-shell", "inverse-rank-taper"])
+@pytest.mark.parametrize("control", [[8, 9, 10, 11], []])
+def test_native_rank_aggregates_preserve_the_dense_score(arm, control):
+    from seqtree.gapblock import RankedNeighborhood
+    from vdjmatch.evalue.neighborhood import _ranked_neighborhood_score
+
+    distances = np.array([
+        [0, 0, 1, 2, 2, 9, np.inf, np.inf, 0, 1, 2, np.inf],
+        [0, 2, 2, 2, 5, 6, 8, 9, 2, 2, 3, 5],
+        [np.inf] * 8 + [0, 1, 2, 3],
+    ])
+    own = list(range(8))
+    ranked = RankedNeighborhood([own], [control])
+    aggregates = ranked.reduce(distances, distinct=arm == "inverse-rank-distinct",
+                               taper_unit=1.0 if arm == "inverse-rank-taper" else 0.0, threads=2)
+    native = _ranked_neighborhood_score(np.asarray(aggregates), len(own), len(control), arm)
+    dense = neighborhood_score(distances[:, own], distances[:, control], arm=arm)
+    np.testing.assert_array_equal(native, dense)

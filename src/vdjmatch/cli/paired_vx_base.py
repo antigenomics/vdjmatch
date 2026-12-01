@@ -399,7 +399,9 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
     import numpy as np
     from threadpoolctl import threadpool_limits
 
-    from ..evalue.neighborhood import neighborhood_score
+    from seqtree import gapblock
+
+    from ..evalue.neighborhood import _ranked_neighborhood_score, neighborhood_score
 
     by_peptide = {}
     peptides = targets["epitope"]
@@ -433,11 +435,42 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
         for part in queries.with_row_index("_i").iter_slices(max(1, 4_000_000 // columns)):
             yield part["_i"].to_numpy(), np.full((part.height, len(groups)), -np.inf)
         return
+    ranked = rank_rows = None
+    options = distance_options or {}
+    # Integer distances and unit weights retain exact sums regardless of reduction order.
+    if (source_masks is None and weights is None and options.get("scoring_geometry", "native") == "native"
+            and options.get("cost_table_scale") is None
+            and arm in ("inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper")):
+        ranked_type = getattr(gapblock, "RankedNeighborhood", None)
+        if ranked_type is not None:
+            ranked = ranked_type(groups, controls)
+            offsets = ranked.rank_offsets
+            result_budget = 64 * 1024 * 1024
+            bytes_per_row = offsets[-1] * 5 * np.dtype(np.float64).itemsize
+            if bytes_per_row:
+                rank_rows = result_budget // bytes_per_row
+                if not rank_rows:
+                    ranked = None
     workers = min(threads, len(groups)) if parallel_reduction and target_indices is None else 1
     for rows, native, _ in _distance_blocks(queries, fixed, context, threads=threads,
                                             exclude_exact=exclude_exact, columns=columns, locus=locus, native_only=True,
-                                            **(distance_options or {})):
+                                            **options):
         scores = np.empty((len(rows), len(groups)))
+        if ranked is not None:
+            # Keep paired/marginal distance block boundaries aligned across lanes.
+            rank_step = rank_rows or len(rows)
+            for start in range(0, len(rows), rank_step):
+                part = slice(start, start + rank_step)
+                aggregates = np.asarray(ranked.reduce(
+                    np.ascontiguousarray(native[part]), distinct=arm == "inverse-rank-distinct",
+                    taper_unit=1.0 if arm == "inverse-rank-taper" else 0.0, threads=threads,
+                    max_result_bytes=result_budget,
+                ))
+                for column, (members, control) in enumerate(zip(groups, controls, strict=True)):
+                    ranks = aggregates[:, offsets[column]:offsets[column + 1]]
+                    scores[part, column] = _ranked_neighborhood_score(ranks, len(members), len(control), arm)
+            yield rows, scores
+            continue
         if source_masks is not None:
             exact = np.equal.outer(query_junctions[rows], ref_junctions)
 
