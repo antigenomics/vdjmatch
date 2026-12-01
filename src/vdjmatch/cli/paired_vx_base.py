@@ -428,8 +428,11 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
         controls = [np.searchsorted(relevant, control) for control in controls]
     if source_masks is not None:
         junction = "cdr3" + CHAINS[locus]
-        ref_junctions = fixed[junction].to_numpy()
-        query_junctions = queries[junction].to_numpy()
+        ref_junctions = fixed[junction].to_list()
+        identities = {name: i for i, name in enumerate(dict.fromkeys(ref_junctions))}
+        reference_identity = [identities[name] for name in ref_junctions]
+        ref_ids = np.asarray(reference_identity)
+        query_ids = np.asarray([identities.get(name, len(identities)) for name in queries[junction]])
     # Empty paired lanes use the same slices of the prevalidated paired roster.
     if fixed.is_empty():
         for part in queries.with_row_index("_i").iter_slices(max(1, 4_000_000 // columns)):
@@ -437,13 +440,18 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
         return
     ranked = rank_rows = None
     options = distance_options or {}
-    # Integer distances and unit weights retain exact sums regardless of reduction order.
-    if (source_masks is None and weights is None and options.get("scoring_geometry", "native") == "native"
-            and options.get("cost_table_scale") is None
-            and arm in ("inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper")):
+    # Fractional and weighted sums retain the original NumPy reduction order.
+    native_scores = (weights is None and options.get("scoring_geometry", "native") == "native"
+                     and options.get("cost_table_scale") is None)
+    if arm in ("inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper"):
         ranked_type = getattr(gapblock, "RankedNeighborhood", None)
         if ranked_type is not None:
-            ranked = ranked_type(groups, controls)
+            reduce_controls = native_scores or (weights is None and arm != "inverse-rank-taper")
+            mask_options = {}
+            if source_masks is not None:
+                mask_options = dict(target_exact_masks=[own.tolist() for own, _ in masks],
+                                    control_exact_masks=[other.tolist() for _, other in masks])
+            ranked = ranked_type(groups, controls, **mask_options)
             offsets = ranked.rank_offsets
             result_budget = 64 * 1024 * 1024
             bytes_per_row = offsets[-1] * 5 * np.dtype(np.float64).itemsize
@@ -456,33 +464,64 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                                             exclude_exact=exclude_exact, columns=columns, locus=locus, native_only=True,
                                             **options):
         scores = np.empty((len(rows), len(groups)))
-        if ranked is not None:
+        def reduce_part(part):
+            identity_options = {} if source_masks is None else dict(
+                query_identity=query_ids[rows[part]].tolist(),
+                reference_identity=reference_identity,
+            )
+            return np.asarray(ranked.reduce(
+                np.ascontiguousarray(native[part]), distinct=arm == "inverse-rank-distinct",
+                taper_unit=1.0 if native_scores and arm == "inverse-rank-taper" else 0.0, threads=threads,
+                max_result_bytes=result_budget, include_control_aggregates=reduce_controls, **identity_options,
+            ))
+
+        if ranked is not None and native_scores:
             # Keep paired/marginal distance block boundaries aligned across lanes.
             rank_step = rank_rows or len(rows)
             for start in range(0, len(rows), rank_step):
                 part = slice(start, start + rank_step)
-                aggregates = np.asarray(ranked.reduce(
-                    np.ascontiguousarray(native[part]), distinct=arm == "inverse-rank-distinct",
-                    taper_unit=1.0 if arm == "inverse-rank-taper" else 0.0, threads=threads,
-                    max_result_bytes=result_budget,
-                ))
+                aggregates = reduce_part(part)
                 for column, (members, control) in enumerate(zip(groups, controls, strict=True)):
                     ranks = aggregates[:, offsets[column]:offsets[column + 1]]
                     scores[part, column] = _ranked_neighborhood_score(ranks, len(members), len(control), arm)
             yield rows, scores
             continue
-        if source_masks is not None:
-            exact = np.equal.outer(query_junctions[rows], ref_junctions)
+        aggregates = None
+        if ranked is not None and (not rank_rows or len(rows) <= rank_rows):
+            # Preserve the complete legacy block shape for NumPy and BLAS.
+            aggregates = reduce_part(slice(None))
+        weighted_bins = aggregates is not None and weights is not None and arm != "inverse-rank-taper"
+        if weighted_bins:
+            distances = np.ascontiguousarray(native)
+            identity_options = {} if source_masks is None else dict(
+                query_identity=query_ids[rows].tolist(), reference_identity=reference_identity,
+            )
 
         def score_targets(start, stop):
             for column in range(start, stop):
                 members, control = groups[column], controls[column]
-                own, other = native[:, members], native[:, control]
+                own = native[:, members]
                 if source_masks is not None:
-                    own[exact[:, members] & masks[column][0]] = np.inf
-                    other[exact[:, control] & masks[column][1]] = np.inf
+                    own[np.equal.outer(query_ids[rows], ref_ids[members]) & masks[column][0]] = np.inf
+                ranks = None if aggregates is None else aggregates[:, offsets[column]:offsets[column + 1]]
+                if ranks is not None and weights is None and arm != "inverse-rank-taper":
+                    scores[:, column] = _ranked_neighborhood_score(
+                        ranks, len(members), len(control), arm, target=own,
+                    )
+                    continue
+                use_bins = weighted_bins and len(rows) * len(control) <= result_budget
+                if use_bins:
+                    # Preserve the Fortran ordering used by the legacy contractions.
+                    other = np.asarray(ranked.control_bins(
+                        distances, column, np.ascontiguousarray(ranks[:, :, 0]), **identity_options,
+                    )).T
+                else:
+                    other = native[:, control]
+                    if source_masks is not None:
+                        other[np.equal.outer(query_ids[rows], ref_ids[control]) & masks[column][1]] = np.inf
                 settings = {} if weights is None else weights[column]
-                scores[:, column] = neighborhood_score(own, other, arm=arm, **settings)
+                scores[:, column] = neighborhood_score(own, other, arm=arm, _ranked=ranks,
+                                                       _control_bins=use_bins, **settings)
 
         if workers > 1:
             # Native distances are already complete. Share the plane and write disjoint score columns.
