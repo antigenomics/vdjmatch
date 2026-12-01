@@ -62,6 +62,9 @@ jobs:
           args=()
           if [[ "$SMOKE_PYTHON" == "3.12" ]]; then args+=(--fetch-latest); fi
           wheel-smoke/bin/python -I "$GITHUB_WORKSPACE/tests/wheel_smoke.py" "${args[@]}"
+      - name: Run installed VDJtools-to-VDJmatch Pgen smoke
+        working-directory: ${{ runner.temp }}
+        run: wheel-smoke/bin/python -I "$GITHUB_WORKSPACE/tests/wheel_pgen_smoke.py"
 
   publish:
     name: Publish To PyPI
