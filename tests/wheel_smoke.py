@@ -93,6 +93,12 @@ def human():
     assert partial["score"] == ""
     assert len(rows("human-pair.TRA.selection.tsv")) == 2
 
+    cli("reference-structure", "--vdjdb", reference, "--locus", "TRB",
+        "--threads", 1, "--output-prefix", "clusters")
+    clusters = rows("clusters.structures.tsv")
+    assert {row["epitope"]: (row["components"], float(row["clustered_fraction"]))
+            for row in clusters} == {"DEMO_A": ("1", 1.0), "DEMO_B": ("1", 1.0)}
+
 
 def mouse():
     # Three actual TRA/TRB pairs. Two share a junction pair but have different
