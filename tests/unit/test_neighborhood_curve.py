@@ -303,7 +303,7 @@ def test_taper_keeps_dense_float64_arithmetic():
     from vdjmatch.evalue.neighborhood import _tapered_count
 
     distances = np.asfortranarray([
-        [0., .1, .2, 1.5, 2.6, np.inf],
+        [-0., .1, .2, 1.5, 2.6, np.inf],
         [.1, 0., 1.5, np.finfo(float).max, .7, 2.],
     ])
     radius = np.array([[.2], [1.5]])

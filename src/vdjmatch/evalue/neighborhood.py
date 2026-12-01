@@ -65,7 +65,7 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
 
 
 def neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weights=None,
-                       target_weights=None, _ranked=None, _control_bins=False):
+                       target_weights=None):
     """Return one combined score without calculating other arms or diagnostics.
 
     The inverse-rank taper preserves hard-ball similarity and tapers target
@@ -74,12 +74,18 @@ def neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weigh
     For inverse-rank, target weights change enrichment mass only. They
     leave the similarity term, radii, and fixed pool size unchanged.
     """
+    return _neighborhood_score(target, control, arm=arm, distance_unit=distance_unit,
+                               control_weights=control_weights, target_weights=target_weights)
+
+
+def _neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weights=None,
+                        target_weights=None, ranked=None, control_bins=False):
     if arm not in NEIGHBORHOOD_ARMS:
         raise ValueError(f"neighborhood score arm must be one of {', '.join(NEIGHBORHOOD_ARMS)}")
     distinct = arm == "inverse-rank-distinct"
     return _neighborhood(target, control, distance_unit, control_weights,
                          "inverse-rank" if distinct else arm, distinct_radii=distinct,
-                         target_weights=target_weights, ranked=_ranked, control_bins=_control_bins)
+                         target_weights=target_weights, ranked=ranked, control_bins=control_bins)
 
 
 def inverse_rank_neighborhood(target, control, *, distance_unit=1.0, control_weights=None, distinct_radii=False):

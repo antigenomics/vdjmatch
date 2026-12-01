@@ -401,7 +401,7 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
 
     from seqtree import gapblock
 
-    from ..evalue.neighborhood import _ranked_neighborhood_score, neighborhood_score
+    from ..evalue.neighborhood import _neighborhood_score, _ranked_neighborhood_score
 
     by_peptide = {}
     peptides = targets["epitope"]
@@ -445,7 +445,8 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                      and options.get("cost_table_scale") is None)
     if arm in ("inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper"):
         ranked_type = getattr(gapblock, "RankedNeighborhood", None)
-        if ranked_type is not None:
+        extended = hasattr(ranked_type, "control_bins")
+        if extended or (ranked_type is not None and native_scores and source_masks is None):
             reduce_controls = native_scores or (weights is None and arm != "inverse-rank-taper")
             mask_options = {}
             if source_masks is not None:
@@ -464,15 +465,18 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                                             exclude_exact=exclude_exact, columns=columns, locus=locus, native_only=True,
                                             **options):
         scores = np.empty((len(rows), len(groups)))
+
         def reduce_part(part):
             identity_options = {} if source_masks is None else dict(
                 query_identity=query_ids[rows[part]].tolist(),
                 reference_identity=reference_identity,
             )
+            if not reduce_controls:
+                identity_options["include_control_aggregates"] = False
             return np.asarray(ranked.reduce(
                 np.ascontiguousarray(native[part]), distinct=arm == "inverse-rank-distinct",
                 taper_unit=1.0 if native_scores and arm == "inverse-rank-taper" else 0.0, threads=threads,
-                max_result_bytes=result_budget, include_control_aggregates=reduce_controls, **identity_options,
+                max_result_bytes=result_budget, **identity_options,
             ))
 
         if ranked is not None and native_scores:
@@ -520,8 +524,8 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                     if source_masks is not None:
                         other[np.equal.outer(query_ids[rows], ref_ids[control]) & masks[column][1]] = np.inf
                 settings = {} if weights is None else weights[column]
-                scores[:, column] = neighborhood_score(own, other, arm=arm, _ranked=ranks,
-                                                       _control_bins=use_bins, **settings)
+                scores[:, column] = _neighborhood_score(own, other, arm=arm, ranked=ranks,
+                                                         control_bins=use_bins, **settings)
 
         if workers > 1:
             # Native distances are already complete. Share the plane and write disjoint score columns.
