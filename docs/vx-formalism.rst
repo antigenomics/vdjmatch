@@ -574,6 +574,28 @@ defined for sparse counts.
 The :download:`comparison provenance notebook <../examples/comparison-provenance.ipynb>`
 identifies the native enrichment and radius workflows.
 
+Released motif compatibility
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The `November 2026 VDJdb release <https://github.com/antigenomics/vdjdb-db/releases/tag/2026-11-06>`_
+provides TCRNET and TCREMP memberships and position weights. Use these
+tables to compare a match with the published motif assignments by species,
+chain, full junction and V/J identity.
+
+On the 86,923 released TCRNET member keys, the substitution-only
+VDJmatch scope ``1,0,0,1`` reconstructs the connected components within
+each of the 253 species, chain and peptide groups. This checks the
+one-substitution graph after TCRNET's repertoire-enrichment gate
+has selected the vertices.
+
+The release assigns TCREMP memberships in a prototype-distance embedding.
+Use its emitted memberships and position weights for compatibility,
+including both mouse chains. The two-dimensional display coordinates
+show the first two principal components of the embedding used for clustering.
+
+Reference assumptions
+~~~~~~~~~~~~~~~~~~~~~
+
 The exchangeability model supplies a ranking reference, including after
 benchmark exact-hit masking. Study composition,
 HLA restriction and repeated biological observations can give targets
