@@ -3,16 +3,15 @@
 import numpy as np
 
 
-def source_mass(keys, ids, pool):
-    """Allocate equal total mass per source and keep the pool mean weight at one."""
+def _source_mass(keys, ids, pool):
+    """Allocate equal total mass per source from unique, key-sorted memberships."""
     if not len(keys):
         return None
-    key, source = np.unique(np.column_stack((keys, ids)), axis=0).T
-    _, source_index, size = np.unique(source, return_inverse=True, return_counts=True)
-    if len(size) == 1:
+    size = np.bincount(ids)
+    if np.count_nonzero(size) == 1:
         return None
-    local = np.searchsorted(pool, key)
-    mass = np.bincount(local, weights=1 / size[source_index], minlength=len(pool))
+    local = np.searchsorted(pool, keys)
+    mass = np.bincount(local, weights=1 / size[ids], minlength=len(pool))
     known = mass > 0
     mass[known] /= mass[known].mean()
     mass[~known] = 1
@@ -32,17 +31,28 @@ def reference_pool_weights(rows, targets, groups, controls):
     rows = rows.join(ids, on="reference_id", validate="m:1")
     by_class = rows.partition_by("mhc_class", as_dict=True)
     compatible = {}
+    membership = ("reference_key", "source", "epitope")
     for a, b, cls in targets.select("mhc_a", "mhc_b", "mhc_class").unique().iter_rows():
         matching = by_class.get((cls,), rows.head(0)).filter(
             mhc_compatible("mhc_a", a) & mhc_compatible("mhc_b", b))
-        compatible[a, b, cls] = [matching[c].to_numpy() for c in ("reference_key", "source", "epitope")]
+        matching = matching.select(membership).unique().sort(membership)
+        keys, sources, peptides = (matching[c].to_numpy() for c in membership)
+
+        # A membership shared across peptides always remains eligible as
+        # other-peptide evidence if its key is in the caller's control pool.
+        first = np.ones(len(keys), dtype=bool)
+        first[1:] = (keys[1:] != keys[:-1]) | (sources[1:] != sources[:-1])
+        starts = np.flatnonzero(first)
+        singleton = np.diff(starts, append=len(keys)) == 1
+        control_peptides = np.where(singleton, peptides[first], None)
+        compatible[a, b, cls] = (keys, sources, peptides, keys[first], sources[first], control_peptides)
 
     for (peptide, a, b, cls), own, other in zip(targets.select(PMHC).iter_rows(), groups, controls, strict=True):
-        keys, ids, peptides = compatible[a, b, cls]
+        keys, sources, peptides, control_keys, control_sources, control_peptides = compatible[a, b, cls]
         target = (peptides == peptide) & np.isin(keys, own)
-        control = (peptides != peptide) & np.isin(keys, other)
-        yield dict(target_weights=source_mass(keys[target], ids[target], own),
-                   control_weights=source_mass(keys[control], ids[control], other))
+        control = (control_peptides != peptide) & np.isin(control_keys, other)
+        yield dict(target_weights=_source_mass(keys[target], sources[target], own),
+                   control_weights=_source_mass(control_keys[control], control_sources[control], other))
 
 
 def median_offset(scores, contribution=None):
