@@ -14,7 +14,13 @@ NOT generated -- OLGA is used only to compute the generation probability Pgen fo
 gene) the negatives match the positives' count and round(log2 Pgen) histogram; for paired records each chain
 is matched on its own log2 Pgen (so log2 Pgen(alpha)+log2 Pgen(beta) is matched jointly). All CDR3 are the
 20 standard amino acids, C...F/W, no * stops or _ frameshifts.
-dataset_5  TCRvdb (sample6): binder=1 for padj<1e-5 else 0  [RESTRICTED -> gitignored].
+dataset_5  TCRvdb: 2,636 genuinely paired constructs over eight epitopes, published as
+           SEQUENCES AND IDENTIFIERS ONLY. The assay readout -- the validated/non-validated
+           calls and everything derived from them (log2 fold change, p-value, adjusted
+           p-value) -- is access-restricted and is NOT written here. Built by
+           bench/build_tcrvdb_panel.py from the definitive internal construct list; this
+           module no longer emits it, so the two cannot disagree. dataset_5 therefore has
+           no binder column, no breakdown.tsv rows and no labelled airr/ files.
 
     .venv/bin/python bench/build_airr_benchmark.py
 """
@@ -253,16 +259,14 @@ def _vdjdb(shortlist: bool):
 
 
 # ------------------------------------------------------------------ dataset 5: TCRvdb ----------------
+# Deliberately not built here. The published dataset_5 carries sequences and identifiers
+# only; its assay readout is access-restricted. Building it alongside the labelled panels
+# invited exactly one failure mode -- re-running this script silently replacing the
+# label-free published file with a labelled one -- so the panel owns its own producer.
 def dataset_5():
-    t = (pl.read_csv(TESTDATA / "sample6_TCRvdb.csv", infer_schema_length=0)
-         .filter(pl.col("epitope_aa").is_in(["YLQPRTFLL", "GLCTLVAML"])))   # YLQ + GLC only
-    hla = pl.when(pl.col("hla_long").fill_null("") != "").then(pl.col("hla_long")).otherwise(pl.col("hla_short"))
-    rows = t.with_columns(
-        species=pl.lit("human"),
-        *_chain("cdr3_alpha_aa", "TRAV", "TRAJ", "alpha"), *_chain("cdr3_beta_aa", "TRBV", "TRBJ", "beta"),
-        epitope=pl.col("epitope_aa"), mhc_class=pl.lit("MHCI"), mhc_a=hla, mhc_b=pl.lit("B2M"),
-        binder=(pl.col("padj").cast(pl.Float64, strict=False) < 1e-5).cast(pl.Int8).fill_null(0))
-    return finalize(rows.select([c for c in COLS if c != "idx"]))
+    raise RuntimeError(
+        "dataset_5 is built by bench/build_tcrvdb_panel.py, which emits sequences and "
+        "identifiers only. Do not build it here: the assay readout is access-restricted.")
 
 
 def _gz(df, path):
@@ -362,16 +366,17 @@ if __name__ == "__main__":
     d2 = dataset_2(); write("dataset_2", d2)
     d3 = _vdjdb(shortlist=False); write("dataset_3", d3)
     d4 = _vdjdb(shortlist=True); write("dataset_4", d4)
-    d5 = dataset_5(); write("dataset_5", d5)
     print("airr/ + airr2/ reshape:")
-    for nm, d in (("dataset_1", d1), ("dataset_2", d2), ("dataset_3", d3), ("dataset_4", d4), ("dataset_5", d5)):
+    for nm, d in (("dataset_1", d1), ("dataset_2", d2), ("dataset_3", d3), ("dataset_4", d4)):
         write_airr(nm, d); write_airr2(nm, d)
-    bd = pl.concat([breakdown(nm, d) for nm, d in (("dataset_1", d1), ("dataset_2", d2), ("dataset_5", d5))])
+    bd = pl.concat([breakdown(nm, d) for nm, d in (("dataset_1", d1), ("dataset_2", d2))])
     bd.write_csv(OUT / "breakdown.tsv", separator="\t")
     bdv = pl.concat([breakdown(nm, d) for nm, d in (("dataset_3", d3), ("dataset_4", d4))])
     bdv.write_csv(OUT / "breakdown_vdjdb.tsv", separator="\t")
     rs = pl.concat([vdjdb_info(nm, d) for nm, d in (("dataset_3", d3), ("dataset_4", d4))])
     rs.write_csv(OUT / "reference_summary.tsv", separator="\t")
-    print(f"\n== breakdown.tsv ({bd.height} rows, d1/d2/d5) =="); print(bd)
+    print(f"\n== breakdown.tsv ({bd.height} rows, d1/d2) =="); print(bd)
     print(f"\n== breakdown_vdjdb.tsv ({bdv.height} rows, d3/d4) ==")
     print("\n== reference_summary.tsv =="); print(rs)
+    print("\ndataset_5 is not built here: run bench/build_tcrvdb_panel.py "
+          "(sequences and identifiers only; the assay readout stays private).")
