@@ -256,6 +256,9 @@ mouse paired reference and a one-clonotype repertoire. Add ``--fetch-latest``
 to exercise normal public VDJdb acquisition in an empty cache and record the
 release tag and checksum. The public download requires network access.
 
+To check the published wheel, use the same commands in a new environment
+after installing it with ``pip install --only-binary=:all: vdjmatch``.
+
 The composed Pgen check passes VDJtools-generated TSV and Parquet inputs
 through both installed CLIs. It compares probabilities across worker counts
 and verifies the errors for missing explicit V/J columns.
