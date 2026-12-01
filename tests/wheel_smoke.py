@@ -45,8 +45,12 @@ def installed():
     assert Path(vdjmatch.__file__).resolve() == Path(
         wheel.locate_file("vdjmatch/__init__.py")
     ).resolve()
-    origin = json.loads(wheel.read_text("direct_url.json") or "{}")
-    assert origin.get("url", "").endswith(".whl") and "archive_info" in origin, origin
+    assert wheel.read_text("WHEEL"), "Expected installed wheel metadata"
+    # pip records a direct URL for local wheel paths but omits it for index installs.
+    direct_url = wheel.read_text("direct_url.json")
+    if direct_url is not None:
+        origin = json.loads(direct_url)
+        assert origin.get("url", "").endswith(".whl") and "archive_info" in origin, origin
     print(
         f"Python {sys.version.split()[0]} | "
         + " | ".join(f"{name} {version(name)}" for name in ("vdjmatch", "seqtree", "vdjtools", "polars")),
