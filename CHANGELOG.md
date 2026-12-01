@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.2
+
+- Gate publication on the installed VDJmatch and VDJtools CLI workflows.
+- Accelerate ranked neighborhood replay for unweighted native integer distances.
+- Use seqtree 1.4.0 and VDJtools 5.9.3 or later.
+
 ## 1.3.1
 
 - Add `vx-fixed-target` to score fixed target distance rectangles.

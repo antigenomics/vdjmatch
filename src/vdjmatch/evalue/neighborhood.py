@@ -164,14 +164,6 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, 
         boundaries[rows, indices[rows, columns] - 1] = ordered[rows, columns]
     else:
         boundaries = np.partition(target, ranks, axis=1)[:, :len(ranks)] if len(ranks) else target
-    total = np.zeros(len(target))
-    mass = np.zeros(len(target))
-    if diagnostics:
-        similarity = np.zeros(len(target))
-        enrichment = np.zeros(len(target))
-    if shell:
-        previous_hits = previous_competitors = 0
-        shell_evidence = np.zeros(len(target))
     visible = np.isfinite(target)
     control_counts = None
     if weights is None and len(ranks):
@@ -181,36 +173,59 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, 
             control_counts = _integer_radius_counts(control, boundaries, limit)
     if control_counts is None and not taper:
         control_visible = np.isfinite(control)
-    for i in ranks:
-        valid = limit > i
-        if not valid.any():
-            break
-        radius = boundaries[:, i, None]
-        own = visible & (target <= radius)
-        hits = own.sum(axis=1)
-        mean = np.where(own, target, 0).sum(axis=1) / np.maximum(1, hits)
-        if other_width:
-            if target_weights is not None:
-                hits = np.einsum("ij,j->i", own, target_weights)
-            if taper:
-                finite_radius = np.where(valid[:, None], radius, 0)
-                hits = _tapered_count(target, finite_radius, unit)
-                competitors = (_tapered_count(control, finite_radius, unit, weights)
-                               if control_counts is None else control_counts[:, i])
-            elif control_counts is None:
-                within = control_visible & (control <= radius)
-                if weights is None:
-                    competitors = within.sum(axis=1)
-                elif target_weights is not None:
-                    competitors = np.einsum("ij,j->i", within, weights)
+
+    def aggregate_rows():
+        for i in ranks:
+            valid = limit > i
+            if not valid.any():
+                break
+            radius = boundaries[:, i, None]
+            own = visible & (target <= radius)
+            hits = own.sum(axis=1)
+            mean = np.where(own, target, 0).sum(axis=1) / np.maximum(1, hits)
+            if other_width:
+                if target_weights is not None:
+                    hits = np.einsum("ij,j->i", own, target_weights)
+                if taper:
+                    finite_radius = np.where(valid[:, None], radius, 0)
+                    hits = _tapered_count(target, finite_radius, unit)
+                    competitors = (_tapered_count(control, finite_radius, unit, weights)
+                                   if control_counts is None else control_counts[:, i])
+                elif control_counts is None:
+                    within = control_visible & (control <= radius)
+                    if weights is None:
+                        competitors = within.sum(axis=1)
+                    elif target_weights is not None:
+                        competitors = np.einsum("ij,j->i", within, weights)
+                    else:
+                        competitors = within @ weights
                 else:
-                    competitors = within @ weights
+                    competitors = control_counts[:, i]
             else:
-                competitors = control_counts[:, i]
+                competitors = None
+            yield valid, boundaries[:, i], hits, mean, competitors
+
+    return _combine_inverse_rank(len(target), width, other_width, unit, diagnostics, limit, shell,
+                                 aggregate_rows())
+
+
+def _combine_inverse_rank(rows, width, other_width, unit, diagnostics, limit, shell, aggregate_rows):
+    import numpy as np
+
+    total = np.zeros(rows)
+    mass = np.zeros(rows)
+    if diagnostics:
+        similarity = np.zeros(rows)
+        enrichment = np.zeros(rows)
+    if shell:
+        previous_hits = previous_competitors = 0
+        shell_evidence = np.zeros(rows)
+    for rank, (valid, radius, hits, mean, competitors) in enumerate(aggregate_rows, 1):
+        if other_width:
             if shell:
                 # Differencing inclusive ball counts counts the new shell, with
                 # all boundary ties. Reuse its evidence at repeated key ranks.
-                new_radius = valid if i == 0 else valid & (boundaries[:, i] != boundaries[:, i - 1])
+                new_radius = valid if rank == 1 else valid & (radius != previous_radius)
                 target_mass = hits - previous_hits
                 control_mass = np.maximum(competitors - previous_competitors, 0)
                 shell_evidence[new_radius] = (
@@ -218,25 +233,40 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, 
                     - np.log2((control_mass[new_radius] + .5) / (other_width + 1))
                 )
                 previous_hits, previous_competitors = hits, competitors
+                previous_radius = radius
                 evidence = shell_evidence
             else:
                 evidence = np.log2((hits + .5) / (width + 1)) - np.log2((competitors + .5) / (other_width + 1))
         else:
-            evidence = np.zeros(len(target))
-        rank = i + 1
+            evidence = np.zeros(rows)
         total[valid] += (-mean[valid] + unit * evidence[valid]) / rank
         mass[valid] += 1 / rank
         if diagnostics:
             similarity[valid] -= mean[valid] / rank
             enrichment[valid] += evidence[valid] / rank
-    score = np.divide(total, mass, out=np.full(len(target), -np.inf), where=mass > 0)
+    score = np.divide(total, mass, out=np.full(rows, -np.inf), where=mass > 0)
     if not diagnostics:
         return score
     return dict(
         score=score, used_ranks=limit,
-        similarity=np.divide(similarity, mass, out=np.full(len(target), np.nan), where=mass > 0),
-        log2_enrichment=np.divide(enrichment, mass, out=np.full(len(target), np.nan), where=mass > 0),
+        similarity=np.divide(similarity, mass, out=np.full(rows, np.nan), where=mass > 0),
+        log2_enrichment=np.divide(enrichment, mass, out=np.full(rows, np.nan), where=mass > 0),
     )
+
+
+def _ranked_neighborhood_score(aggregates, width, other_width, arm):
+    """Combine native inclusive ball aggregates using the existing rank score."""
+    import numpy as np
+
+    def aggregate_rows():
+        for radius, count, distance_sum, own, other in aggregates.transpose(1, 2, 0):
+            valid = np.isfinite(radius)
+            if not valid.any():
+                break
+            yield valid, radius, own, distance_sum / np.maximum(1, count), other
+
+    return _combine_inverse_rank(len(aggregates), width, other_width, 1.0, False, None,
+                                 arm == "inverse-rank-shell", aggregate_rows())
 
 
 def _neighborhood(target, control, distance_unit, control_weights, arm, *, distinct_radii=False,
