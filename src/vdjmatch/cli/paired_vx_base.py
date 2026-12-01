@@ -45,6 +45,8 @@ def register(subparsers):
                         help="Explicit integer substitution-cost TSV for native neighborhood geometry")
     parser.add_argument("--search-targets", type=Path,
                         help="Neighborhood replay: restrict winning labels to exact pMHC tuples in a TSV")
+    parser.add_argument("--reference-balanced", action="store_true",
+                        help="Apply source weights and median centering to the human inverse-rank replay")
     parser.add_argument("--paired-marginals", action="store_true",
                         help="Add one-third same-target marginal support to the paired neighborhood score")
     parser.add_argument("--with-runner-up", action="store_true",
@@ -450,10 +452,12 @@ def _collect_neighborhood(queries, blocks, labels, null_source, *, maxima_only):
     maximum = np.full(queries.height, -np.inf)
     winners = np.zeros(queries.height, dtype=np.intp)
     tied = np.zeros(queries.height, dtype=bool)
-    for rows, scores in blocks:
+    for rows, scores, *offset in blocks:
         maximum[rows], winners[rows], tied[rows] = _winning_scores(scores)
+        if offset:
+            maximum[rows] -= offset[0][:, 0]
         if base is not None:
-            base[rows] = scores
+            base[rows] = scores - offset[0] if offset else scores
     return base, _call_table(queries["query_id"], maximum, winners, tied, labels, null_source)
 
 
@@ -470,7 +474,7 @@ def _paired_neighborhood_catalogues(raw, model, species):
 
 
 def _paired_neighborhood_components(queries, catalogues, context, *, arm, threads, exclude_exact,
-                                    distance_options=None, target_indices=None):
+                                    distance_options=None, target_indices=None, weaker=False):
     import numpy as np
     from ..evalue.equal_tail import _eligible
 
@@ -491,7 +495,8 @@ def _paired_neighborhood_components(queries, catalogues, context, *, arm, thread
     ):
         if not np.array_equal(rows, alpha_rows) or not np.array_equal(rows, beta_rows):
             raise RuntimeError("paired and marginal neighborhood query blocks do not align")
-        yield original[rows], linked, alpha + beta
+        marginal = 2 * np.minimum(alpha, beta) if weaker else alpha + beta
+        yield original[rows], linked, marginal
 
 
 def _combine_paired_neighborhood(linked, marginal):
@@ -504,12 +509,21 @@ def _combine_paired_neighborhood(linked, marginal):
 
 
 def _paired_neighborhood_blocks(queries, catalogues, context, *, arm, threads, exclude_exact,
-                                distance_options=None, target_indices=None):
+                                distance_options=None, target_indices=None, reference_balanced=False):
     for rows, linked, marginal in _paired_neighborhood_components(
         queries, catalogues, context, arm=arm, threads=threads, exclude_exact=exclude_exact,
-        distance_options=distance_options, target_indices=target_indices,
+        distance_options=distance_options, target_indices=target_indices, weaker=reference_balanced,
     ):
-        yield rows, _combine_paired_neighborhood(linked, marginal)
+        combined = _combine_paired_neighborhood(linked, marginal)
+        if reference_balanced:
+            import numpy as np
+            from ..evalue.reference_balance import median_offset
+
+            contribution = np.where(np.isfinite(marginal), marginal, 0)
+            contribution = np.where(np.isfinite(linked), contribution / 3, contribution)
+            yield rows, combined, median_offset(combined, contribution)
+        else:
+            yield rows, combined
 
 
 def _competitive_scores(native, hits, members, starts, membership_groups, backgrounds, *,
@@ -741,7 +755,11 @@ def main(args):
         raise ValueError("--neighborhood-cost-table requires native neighborhood geometry")
     if search_targets is not None and not neighborhood:
         raise ValueError("--search-targets requires a neighborhood replay")
-    paired_marginals = getattr(args, "paired_marginals", False)
+    reference_balanced = getattr(args, "reference_balanced", False)
+    if reference_balanced and (species != "human" or neighborhood != "inverse-rank" or
+                               distance_rule not in (None, "native") or cost_table is None):
+        raise ValueError("--reference-balanced requires human inverse-rank with an explicit native cost table")
+    paired_marginals = getattr(args, "paired_marginals", False) or (reference_balanced and locus == "paired")
     if paired_marginals and (not neighborhood or locus != "paired"):
         raise ValueError("--paired-marginals requires a paired neighborhood replay")
     source_exact = getattr(args, "exclude_source_exact", None)
@@ -788,6 +806,10 @@ def main(args):
     if paired_marginals:
         catalogues = _paired_neighborhood_catalogues(raw, context["model"], species)
         fixed, targets, groups, backgrounds, sources, literal_keys = catalogues["paired"]
+    elif reference_balanced:
+        reference_rows, reference_keys = _reference_keys(raw, context["model"], locus)
+        fixed, targets, groups, backgrounds, sources, literal_keys = _catalogue(
+            reference_rows, reference_keys, species=species, locus=locus)
     else:
         fixed, targets, groups, backgrounds, sources, literal_keys = _reference_catalogue(
             raw, context["model"], species=species, locus=locus,
@@ -806,19 +828,30 @@ def main(args):
     if paired_marginals:
         blocks = _paired_neighborhood_blocks(queries, catalogues, context, arm=neighborhood,
                                              threads=args.threads, exclude_exact=args.exclude_exact,
-                                             distance_options=distance_options, target_indices=target_indices)
+                                             distance_options=distance_options, target_indices=target_indices,
+                                             reference_balanced=reference_balanced)
         base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
     elif neighborhood:
         source_masks = None if source_exact is None else _source_exact_masks(
             raw, context["model"], fixed, targets, groups, backgrounds, species=species, locus=locus,
             source=source_exact,
         )
+        pool_weights = None
+        if reference_balanced:
+            from ..evalue.reference_balance import median_offset, reference_pool_weights
+
+            def pool_weights(_fixed, axis, groups, controls, indices, _locus):
+                return list(reference_pool_weights(reference_rows, axis if indices is None else axis[indices],
+                                                   groups, controls))
+
         blocks = _neighborhood_blocks(
             queries, fixed, targets, groups, backgrounds, context, arm=neighborhood,
             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus,
             columns=max(fixed.height, len(groups)), source_masks=source_masks,
-            distance_options=distance_options, target_indices=target_indices,
+            distance_options=distance_options, target_indices=target_indices, pool_weights=pool_weights,
         )
+        if reference_balanced:
+            blocks = ((rows, scores, median_offset(scores)) for rows, scores in blocks)
         base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
     elif maxima_only:
         maxima = _vx_maxima(queries, fixed, groups, backgrounds, context, labels, null_source,
@@ -888,6 +921,14 @@ def main(args):
             if distance_rule in ("hamming", "levenshtein"):
                 binding["region_weights"] = {}
                 binding["competitive_rule"].pop("junction_trim")
+        if reference_balanced:
+            from ..evalue import reference_balance
+
+            binding["competitive_rule"]["reference_balanced"] = {
+                "key_weights": "unit" if locus == "paired" else "equal-source-mass-within-pool",
+                "quarter_median_component": "weaker-marginal" if locus == "paired" else "combined",
+            }
+            binding["score_sources_sha256"][reference_balance.__name__] = sha256(Path(reference_balance.__file__))
         if paired_marginals:
             binding["competitive_rule"]["same_target_marginals"] = {
                 "weight": 1 / 3,

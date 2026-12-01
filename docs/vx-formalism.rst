@@ -1234,6 +1234,23 @@ zero eligible ranks abstains. The library function
 averages separately. This replay uses the neighborhood score directly.
 The archived contact and motif fusion uses it as one component.
 
+The human ``--reference-balanced`` replay uses native inverse-rank
+geometry with a supplied ``--neighborhood-cost-table``. For single
+chains, each reference source contributes unit total mass to the keys
+it reports in each fixed target or competing pool. Sum contributions
+at shared keys and normalize known-key weights to mean one. Keys with
+missing source labels use unit weight. The query's score subtracts one
+quarter of its median finite target score.
+
+For linked pairs, use unit key weights and combine linked evidence with
+twice the weaker same-target marginal. The median offset uses only the
+marginal contribution at the central rank or ranks, with all ties sharing
+the weight of their rank. A linked-only score contributes zero and a
+marginal-only score contributes its full value. The constant offset leaves
+winner and tie selection unchanged. Use the same geometry, target scope
+and replay options in the query and null manifests. This research replay
+does not set an annotation default or a calibrated operating threshold.
+
 ``vx-base --neighborhood inverse-rank-distinct`` indexes the same formula
 by the first distinct finite target radii. It visits at most
 :math:`\max(1,\lceil\log N\rceil)` radii and includes every tied key in

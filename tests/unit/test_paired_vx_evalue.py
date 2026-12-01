@@ -290,6 +290,20 @@ def test_neighborhood_cost_table_changes_scores_and_binds_calibration(tmp_path, 
     assert not before["score"].equals(after["score"])
     assert binding["competitive_rule"]["cost_table"]["sha256"] == sha256(scaled)
     assert null_binding["competitive_rule"]["cost_table"]["sha256"] == sha256(uniform)
+    balanced = tmp_path / "balanced"
+    assert cli([*command, "--neighborhood-cost-table", str(scaled), "--reference-balanced",
+                "--output-dir", str(balanced)]) == 0
+    _, balanced_binding, *_ = _source(balanced)
+    rule = balanced_binding["competitive_rule"]["reference_balanced"]
+    assert rule["key_weights"] == ("unit" if locus == "paired" else "equal-source-mass-within-pool")
+    assert rule["quarter_median_component"] == ("weaker-marginal" if locus == "paired" else "combined")
+    assert balanced_binding != binding
+    balanced_maxima = tmp_path / "balanced-maxima"
+    assert cli([*command, "--neighborhood-cost-table", str(scaled), "--reference-balanced",
+                "--maxima-only", "--output-dir", str(balanced_maxima)]) == 0
+    before, _, *_ = _source(balanced)
+    after, maxima_binding, *_ = _source(balanced_maxima)
+    assert before.equals(after) and maxima_binding == balanced_binding
     with pytest.raises(SystemExit) as error:
         cli(["vx-evalue", str(matrix), "--null-dir", str(null), "--target-fpr", ".5",
              "--confidence", ".75", "--output-prefix", str(tmp_path / "calibrated")])
