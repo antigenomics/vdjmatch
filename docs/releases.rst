@@ -235,3 +235,27 @@ The Python package follows the Java/Groovy implementation retained on the
 and `Java 1.3.1 tag <https://github.com/antigenomics/vdjmatch/tree/1.3.1>`_.
 Existing consumers use the pinned JitPack artifact
 ``com.github.antigenomics:vdjmatch:1.3.1``; Python releases do not replace it.
+
+Installed-wheel verification
+----------------------------
+
+The release workflow installs the built wheel and its public dependencies in
+a fresh virtual environment. From a source checkout, reproduce the smoke
+check with a path to the wheel produced by ``python -m build --wheel``:
+
+.. code-block:: bash
+
+   python -m venv /tmp/vdjmatch-wheel-smoke
+   /tmp/vdjmatch-wheel-smoke/bin/python -m pip install dist/vdjmatch-*.whl
+   /tmp/vdjmatch-wheel-smoke/bin/python -I tests/wheel_smoke.py
+
+The smoke script runs the installed CLI from a temporary directory. It uses
+the synthetic reference and AIRR examples from :doc:`tutorial`, plus a small
+mouse paired reference and a one-clonotype repertoire. Add ``--fetch-latest``
+to exercise normal public VDJdb acquisition in an empty cache and record the
+release tag and checksum. The public download requires network access.
+
+For full acceptance benchmarks, record the source commit, wheel hash,
+resolved dependency versions, reference release and checksum, query and null
+input checksums, and scorer and benchmark-mask options alongside the results.
+The synthetic calibration and mock outputs verify the CLI and file contracts.

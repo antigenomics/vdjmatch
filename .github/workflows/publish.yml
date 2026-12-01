@@ -34,11 +34,13 @@ jobs:
     name: Smoke-test wheel (py${{ matrix.python-version }})
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.10", "3.12"]
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -46,12 +48,20 @@ jobs:
         with:
           name: python-dist
           path: dist/
-      - name: Install built wheel (deps incl. seqtree resolved from PyPI)
+      - name: Install the built wheel and its public dependencies
         run: |
-          pip install --upgrade pip
-          pip install dist/*.whl
-      - name: Import vdjmatch
-        run: python -c "import vdjmatch; print('[OK] vdjmatch', vdjmatch.__version__)"
+          sha256sum dist/*.whl
+          python -m venv "$RUNNER_TEMP/wheel-smoke"
+          "$RUNNER_TEMP/wheel-smoke/bin/python" -m pip --isolated install \
+            --index-url https://pypi.org/simple dist/*.whl
+      - name: Run installed CLI smoke checks
+        working-directory: ${{ runner.temp }}
+        env:
+          SMOKE_PYTHON: ${{ matrix.python-version }}
+        run: |
+          args=()
+          if [[ "$SMOKE_PYTHON" == "3.12" ]]; then args+=(--fetch-latest); fi
+          wheel-smoke/bin/python -I "$GITHUB_WORKSPACE/tests/wheel_smoke.py" "${args[@]}"
 
   publish:
     name: Publish To PyPI
