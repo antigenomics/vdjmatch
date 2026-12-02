@@ -120,6 +120,8 @@ applied to the reduced population. ``tests/unit/test_matching_settings.py`` pins
 each budget and ``tests/unit/test_graded_limits.py`` pins the two substitution
 limits.
 
+.. _pgen-class-rule:
+
 Estimating generation probability: allow one mismatch
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

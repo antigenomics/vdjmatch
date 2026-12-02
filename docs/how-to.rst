@@ -263,7 +263,11 @@ question. A paired Hamming1 chain-test export can be requested as follows:
      --significance both --nominal-alpha 0.05 --fdr-alpha 0.1 \
      --fdr-family cohort --threads 4 --output-prefix fresh-run
 
-This example requests exact V and leaves optional J equality disabled.
+This example requests exact V and leaves optional J equality disabled. It
+pins ``--pgen-mismatches 0`` because that is the class the published
+COVID-19 arm was matched on; the rule of thumb for new work is ``1``, and
+that cohort was replayed against both classes with no visit call changing.
+See :ref:`the Pgen class rule <pgen-class-rule>` in the command reference.
 The metadata table names one raw sample file per row; paired chains retain a
 shared receptor identity and identical cell abundance. Use a fresh output prefix.
 Choose the thread budget for the allocated machine; four threads here are an

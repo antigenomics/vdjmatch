@@ -28,7 +28,7 @@ def register(sub):
     p.add_argument('--selection-profile',help='Opt-in length | vj-length | vdjtools calibration JSON')
     p.add_argument('--source',default=None,help='Model source; default isalgo (legacy human: olga-legacy)')
     p.add_argument('--legacy',action='store_true',help='Compiled reproduction with historical source and Q=1')
-    p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=0,help='0 exact junction probability; 1 inclusive Hamming-1 mass in the selected Pgen mode')
+    p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=0,help='0 exact junction probability; 1 inclusive Hamming-1 mass in the selected Pgen mode. Use 1 unless you have a reason not to: an exact-junction histogram puts much of a panel in strata no observed repertoire can populate')
     p.add_argument('--allow-missing-model-genes',action='store_true',help='Retain absent model genes with zero joint mass and the existing add-one V/J-count smoothing; original calls are unchanged')
     p.add_argument('--matcher',choices=['exact','hamming','stem4','vx','blosum62','positional-blosum62',*GRADED_FAMILIES],default='exact')
     p.add_argument('--vx-competitors',help='Fixed VDJdb competitor catalogue for vX mock-panel membership')
