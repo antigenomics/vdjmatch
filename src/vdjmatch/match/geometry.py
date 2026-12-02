@@ -291,13 +291,20 @@ def _substitution_costs(alphabet='full', matrix='clipped'):
     """
     if alphabet not in ('full', 'imgt'):
         raise ValueError('alphabet must be full or imgt')
-    named = ('clipped', 'blosum62', 'pam250', 'mj', 'vdjam')
+    named = ('clipped', 'blosum62', 'pam250', 'mj', 'vdjam', 'unit')
     explicit = matrix not in named and _is_cost_table(matrix)
     if not explicit and matrix not in named:
-        raise ValueError('matrix must be geometry, blosum62, pam250, mj, vdjam or a cost-table path')
+        raise ValueError('matrix must be geometry, blosum62, pam250, mj, vdjam, unit or a cost-table path')
     if matrix != 'clipped' and alphabet != 'full':
         raise ValueError('unclipped matrix requires the full alphabet')
     symbols=amino_acids()
+    if matrix == 'unit':
+        # The discrete end of the family: every non-identity substitution costs the
+        # same, so the junction term is the Hamming distance in units of that cost.
+        # The cost is the deployed scale, not 1, so a radius expressed in distance
+        # units means the same number of residues on either table.
+        scale = int(np.max(_substitution_costs(alphabet)))
+        return (scale * (1 - np.eye(len(symbols), dtype=np.int32))).astype(np.int32)
     if explicit:
         # An explicit table is already a cost matrix; it is NOT put through the Gram transform,
         # which is lossy and would not reproduce the costs it was derived as.
@@ -335,6 +342,34 @@ def distance_units(costs=None):
     if not np.isfinite(costs).all() or np.any(costs<0) or np.any(costs!=np.floor(costs)) or scale<=0:
         raise ValueError('substitution matrix requires a finite positive distance scale')
     return int(scale),int(np.gcd.reduce(costs[costs>0].astype(np.int64)))
+
+
+def graded_costs(discreteness, alphabet='full', matrix='clipped'):
+    """One axis from the deployed substitution geometry to plain mismatch counting.
+
+    ``discreteness`` is a fraction. At 0 the table is the deployed geometry. At 1
+    every non-identity substitution costs the same maximum, which makes the
+    junction term the Hamming distance in units of that maximum, so an integer
+    radius accepts exactly the same hits as Hamming matching at that radius --
+    and a radius of zero accepts exactly the identical junctions. Between the two
+    the table is the rounded convex combination, which stays integral so that
+    :func:`distance_units` keeps reporting one scale for both ends.
+
+    This is the parameter that makes exact matching, one-mismatch matching and the
+    full score three settings of one rule rather than three different programs.
+    """
+    import math
+    if isinstance(discreteness, bool) or not isinstance(discreteness, (int, float)):
+        raise ValueError('discreteness must be a number')
+    if not math.isfinite(discreteness) or not 0 <= discreteness <= 1:
+        raise ValueError('discreteness must lie between 0 and 1')
+    graded = _substitution_costs(alphabet, matrix)
+    discrete = _substitution_costs(alphabet, 'unit')
+    if discreteness == 0:
+        return graded
+    if discreteness == 1:
+        return discrete
+    return np.rint((1 - discreteness) * graded + discreteness * discrete).astype(np.int32)
 
 
 def distance_cutoff(radius):

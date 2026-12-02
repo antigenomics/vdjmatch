@@ -51,6 +51,35 @@ presets use the same stem4 kernel. The Python API
 ``distance_geometry="blosum62-double-cdr12"``. Its default, ``"native"``, uses
 clipped BLOSUM62 and counts each aligned V region once.
 
+One axis from the deployed score to exact matching
+--------------------------------------------------
+
+Exact matching, one-mismatch matching and the full distance are three settings of
+one rule, not three programs. ``vdjmatch.match.geometry.graded_costs(d)`` returns
+the substitution table at discreteness ``d``: the deployed clipped BLOSUM62
+geometry at ``0``, and at ``1`` a table that charges every non-identity
+substitution the same maximum. The named matrix ``"unit"`` is that second table,
+so it reaches every path that already takes a matrix:
+
+.. code-block:: python
+
+   from vdjmatch.match.geometry import distance_matrix, precompute_v_loop_distances
+
+   context = precompute_v_loop_distances(species="human", matrix="unit")
+   rows = distance_matrix(queries, references, query_v, reference_v,
+                          species="human", matrix="unit", v_loop_distances=context)
+
+At discreteness ``1`` the junction term is exactly three times the maximum residue
+cost times the Hamming distance between the trimmed junctions, so for equal-length
+queries and references on the same V allele:
+
+* a radius of ``3 x scale`` accepts exactly the one-mismatch neighbourhood,
+* a radius of ``0`` accepts exactly the identical trimmed junctions,
+* and the aligned germline loops contribute their own Hamming distance.
+
+``tests/unit/test_graded_limits.py`` pins both limits. The cost table also reaches
+the neighbourhood scorer as a file through ``--neighborhood-cost-table``.
+
 The output includes exact marginal counts ``D_tail_n`` and ``K_tail_n``.
 For exact ranking across candidates, use Python's ``fractions.Fraction``
 and sort by ``Fraction(int(product_numerator), int(tail_denominator)**2)``
