@@ -63,6 +63,31 @@ calibrated calls. Ordinary annotation retains exact hits.
 For a small offline example, download the [examples directory](examples/) and run
 `sh examples/annotate.sh annotation-demo` from the repository root.
 
+## Is this sample positive?
+
+A specificity database is a panel of biomarkers, and the question a clinic or a
+trial asks of one is not which receptor resembles which entry, but whether *this
+sample* carries the response. That is a different decision with a different
+null: a 1% false-call rate over single generated receptors is not a 1% rate over
+a sample holding thousands of them.
+
+```sh
+vdjmatch repertoire-enrichment samples.tsv --null reference \
+  --vdjdb reference.tsv.gz --control control.tsv.gz \
+  --pgen-mismatches 1 --mock-policy pgen --mock-replicates 200 --seed 42 \
+  --output-prefix calls
+```
+
+The target's reference panel is compared with mock panels matched to it on
+generation probability and drawn from a healthy control repertoire, so the
+sample is called when its match to the real panel exceeds its own mock panels.
+Allow one mismatch when estimating that probability: the exact-junction
+probability of one amino-acid junction is small enough that at realistic depth
+the sequence is never expected to recur, so an exact histogram puts much of a
+panel in strata no observed repertoire can populate. The inclusive class is the
+expensive one, so prepare it once with `--pgen-features` and reuse it.
+[Matching, nulls and count units](https://docs.isalgo.dev/vdjmatch/repertoire-method.html)
+
 ## Choose a reference
 
 Run annotation against a user-supplied VDJdb-format table with peptide–MHC labels and

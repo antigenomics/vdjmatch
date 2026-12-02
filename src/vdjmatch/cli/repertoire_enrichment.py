@@ -33,7 +33,7 @@ def register(subparsers):
     p=subparsers.add_parser('repertoire-enrichment',help=__doc__)
     p.add_argument('metadata',help='TSV with unique sample_id,path; paths relative to this file')
     p.add_argument('--vdjdb',required=True);p.add_argument('--control',required=True)
-    p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=None,help='0 exact sequence or1 inclusive Hamming ball; prepared and fresh probabilities must agree')
+    p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=None,help='0 exact sequence or1 inclusive Hamming ball; prepared and fresh probabilities must agree. Use 1 unless you have a reason not to, and match the class to the radius the search accepts')
     p.add_argument('--pgen-features',help='validated durable control Pgen bank; missing query masses are freshly calculated')
     p.add_argument('--model-source',choices=['isalgo','olga-legacy'],help='Reference-null Pgen model family; recorded and checked against prepared assets')
     p.add_argument('--species',choices=['human','mouse'],default='human')
