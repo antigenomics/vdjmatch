@@ -161,9 +161,15 @@ postchallenge timepoint. All six radius-0.30 substitution arms retained the
 14 rows represent eight sample-receptors and three target tests in one sample,
 and their sequences are present in the source-publication reference.
 
-Use exact Pgen (``--pgen-mismatches 0``) as recorded for the accepted flexible
-reference-null comparisons. Matching radius and Pgen neighbourhood radius are
-separate parameters. Increasing mock replication improves tail resolution; it
+Use exact Pgen (``--pgen-mismatches 0``) to reproduce the accepted flexible
+reference-null comparisons, which were recorded with it. For new work the rule of
+thumb is the other setting: estimate Pgen with one mismatch allowed
+(``--pgen-mismatches 1``) and match the probability class to the radius the search
+accepts, because an exact-junction probability is too small for the sequence itself
+to be expected to recur at typical sampling depth. See
+:doc:`cli` for the reasoning and the preparation cost. Matching
+radius and Pgen neighbourhood radius remain separate parameters, and a run that
+departs from the rule of thumb should say so. Increasing mock replication improves tail resolution; it
 does not repair a matcher that also admits much more null support. At 200 mocks
 the minimum empirical P-value is 1/201. Retain unavailable-null rows as missing
 inference, not negative evidence. Preserve nominal and BH results and name the

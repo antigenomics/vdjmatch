@@ -80,6 +80,68 @@ queries and references on the same V allele:
 ``tests/unit/test_graded_limits.py`` pins both limits. The cost table also reaches
 the neighbourhood scorer as a file through ``--neighborhood-cost-table``.
 
+Choosing a matching rule
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Database matching and mock-panel matching run the same geometry, so one menu
+covers both. Every entry is a setting of ``--tra-matcher`` / ``--trb-matcher``
+with its edit budget, and all of them are fast: the search is one batched native
+call per population, so the choice costs specificity against sensitivity rather
+than wall time.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 44 34
+
+   * - Rule
+     - Options
+     - What it accepts
+   * - Exact junction
+     - ``--tra-matcher hamming --mismatches 0``
+     - identical trimmed junctions only
+   * - Hamming ball
+     - ``--tra-matcher hamming --mismatches 1``
+     - substitutions only, radius 1
+   * - Levenshtein ball
+     - ``--tra-matcher unit --mismatches 1 --tra-radius-factor 1``
+     - one substitution **or** one indel
+   * - Either, V-gated
+     - ``--tra-matcher v-unit`` (and ``--match-j`` for J)
+     - the same ball, plus a required V identity
+   * - VDJmatch score
+     - ``--tra-matcher blosum62 --tra-radius-factor 0.3``
+     - the deployed substitution geometry within a normalized radius
+
+The ``v-`` prefix adds the gene predicate without changing the distance, and a
+unit radius factor below one collapses the ball to exact matching because every
+non-identity edit costs at least one. Where receptors have already been reduced
+to similarity clusters, matching a cluster representative is the same menu
+applied to the reduced population. ``tests/unit/test_matching_settings.py`` pins
+each budget and ``tests/unit/test_graded_limits.py`` pins the two substitution
+limits.
+
+Estimating generation probability: allow one mismatch
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``--pgen-mismatches`` selects the probability class the mock panels are matched
+on: ``0`` is the exact-junction probability, ``1`` the inclusive Hamming-one
+mass summed over the model's V and J.
+
+**Use ``1`` unless you have a reason not to.** The exact-junction probability of
+a single amino-acid junction is so small that at any realistic sequencing depth
+the sequence itself is never expected to recur, so an exact-junction histogram
+puts most of a reference panel into strata that no observed repertoire can
+populate, and the mock panels drawn to match those strata are matched on a
+quantity the data cannot carry. The inclusive Hamming-one mass is the quantity
+a repertoire actually samples at typical depth, and it is also the quantity a
+one-mismatch search accepts, which keeps the null in the same class as the
+search. Matching the Pgen class to the search radius is the default rule of
+thumb; departing from it is a deliberate choice that should be reported.
+
+The inclusive class is more expensive to compute, so it is prepared once and
+reused through ``--pgen-features`` / ``--pgen-features-tra`` rather than
+recomputed per run.
+
 The output includes exact marginal counts ``D_tail_n`` and ``K_tail_n``.
 For exact ranking across candidates, use Python's ``fractions.Fraction``
 and sort by ``Fraction(int(product_numerator), int(tail_denominator)**2)``
