@@ -245,8 +245,9 @@ def test_coverage_correction_rejects_impossible_multiplicities(model):
 def test_unseen_junctions_reports_richness_alongside_mass(model):
     seqs = [A, B, C, FAR, "CASSLAPGATNEKLWF", "CASSPAPGATNEKLFF"]
     out = unseen_junctions(model, seqs, [4, 3, 2, 1, 1, 1], n_units=5)
-    if out["degenerate"]:
-        pytest.skip(f"capture curve unidentified on this toy set: {out['reason']}")
+    # Not a skip: this toy set is fixed, so a degenerate capture curve is the
+    # computation under test going wrong, not a property of the inputs.
+    assert not out["degenerate"], out["reason"]
     assert out["n_total"] >= out["n_observed"]
     assert out["n_unseen"] == pytest.approx(out["n_total"] - out["n_observed"], rel=1e-9)
     assert out["unseen_mass"] >= 0

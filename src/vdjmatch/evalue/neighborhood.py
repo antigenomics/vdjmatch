@@ -102,6 +102,32 @@ def inverse_rank_neighborhood(target, control, *, distance_unit=1.0, control_wei
                          distinct_radii=distinct_radii)
 
 
+# Which reduction and radius paths actually ran. The fast paths added in 1.3.2
+# and 1.3.3 are gated on properties of the run (unweighted scores, native
+# geometry, small integer radii), so a weighted or fractional-cost run silently
+# takes the dense route and reads only as slow. Recording the path makes a
+# timing measurement attributable instead of a wall-clock guess.
+#
+# A set of names, never a counter: score_targets runs under a ThreadPoolExecutor
+# and set.add is atomic, whereas read-modify-write on a count is not.
+_PATHS_TAKEN = set()
+
+
+def record_path(name):
+    """Note that *name* was the code path taken for one block."""
+    _PATHS_TAKEN.add(name)
+
+
+def reset_paths_taken():
+    """Forget every recorded path. Call once before a search."""
+    _PATHS_TAKEN.clear()
+
+
+def paths_taken():
+    """The distinct reduction and radius paths recorded since the last reset."""
+    return sorted(_PATHS_TAKEN)
+
+
 def _integer_radius_counts(control, boundaries, limit, *, taper=False):
     """Count unweighted controls once when every used radius is a small integer."""
     import numpy as np
@@ -180,6 +206,12 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, 
             control_counts = _integer_radius_counts(control, boundaries, limit, taper=True)
         elif not taper:
             control_counts = _integer_radius_counts(control, boundaries, limit)
+    if control_bins:
+        record_path("radius:control-bins")
+    elif control_counts is not None:
+        record_path("radius:integer-counts")
+    else:
+        record_path("radius:dense-scan")
     if control_counts is None and not taper and not control_bins:
         control_visible = np.isfinite(control)
 
@@ -325,6 +357,9 @@ def _neighborhood(target, control, distance_unit, control_weights, arm, *, disti
                              shell=arm == "inverse-rank-shell", taper=arm == "inverse-rank-taper",
                              target_weights=target_weights, ranked=ranked, control_bins=control_bins)
     supported = eligible_counts > 0
+    # The hard and early arms take a single kth-distance cutoff rather than the
+    # rank ladder, so they never reach the integer-radius counter.
+    record_path("radius:kth-cutoff")
     diagnostics = arm is None
     fields = ("hard", "early") if diagnostics else (arm,)
     if diagnostics:

@@ -184,6 +184,13 @@ def test_ordinary_paired_mouse_annotation_defaults_to_vx(tmp_path):
         assert neighborhood["score"].to_list() == [expected]
         assert neighborhood_binding["exact_hits_excluded"] is exclude_exact
         assert neighborhood_binding["competitive_rule"]["neighborhood"] == "early"
+        # The receipt must name the reduction and radius route this search took:
+        # the 1.3.2/1.3.3 fast paths are gated, and a run that falls back to the
+        # dense route is otherwise indistinguishable from one that is merely slow.
+        paths = json.loads((neighborhood_dir / "manifest.json").read_text())["reduction_paths"]
+        assert [name for name in paths if name.startswith("reduce:")]
+        assert [name for name in paths if name.startswith("radius:")]
+        assert all(name.split(":")[0] in ("reduce", "radius") for name in paths)
     ranks = pl.read_csv(ranking_dir / "ranking.tsv", separator="\t")
     assert ranks.height == 1 and ranks["score"].item() == 0
     rank_manifest = json.loads((ranking_dir / "ranking.manifest.json").read_text())

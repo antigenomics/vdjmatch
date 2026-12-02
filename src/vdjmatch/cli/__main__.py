@@ -555,7 +555,12 @@ notes:
 """
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The complete command-line parser, with every subcommand registered.
+
+    Split out of ``main`` so the documentation can be checked against what is
+    actually registered rather than against a hand-maintained list.
+    """
     p = argparse.ArgumentParser(
         prog="vdjmatch",
         description=__doc__,
@@ -1014,6 +1019,30 @@ def main(argv: list[str] | None = None) -> int:
     from .fixed_scope import register as register_fixed_scope
     register_fixed_scope(sub)
     register_fixed_scope(sub, trained=True)
+
+    return p
+
+
+def subcommands() -> dict[str, str]:
+    """Every registered subcommand, aliases included, mapped to its one-line help.
+
+    An alias shares its parser with the canonical name and carries no help entry
+    of its own, so it is invisible in the ``--help`` listing. It is still a name
+    a user can type, so it belongs in the inventory.
+    """
+    actions = [action for action in build_parser()._subparsers._group_actions
+               if isinstance(action, argparse._SubParsersAction)]
+    helps = {choice.dest: choice.help or "" for action in actions for choice in action._choices_actions}
+    canonical: dict[int, str] = {}
+    for action in actions:
+        for name, parser in action.choices.items():
+            canonical.setdefault(id(parser), name)
+    return {name: helps.get(canonical[id(parser)], "")
+            for action in actions for name, parser in action.choices.items()}
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = build_parser()
 
     import os
 

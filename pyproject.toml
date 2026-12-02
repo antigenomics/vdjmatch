@@ -30,6 +30,10 @@ cli = ["tqdm"]                    # optional progress bars for precursor/legacy 
 # Optional numerical analysis dependencies for the precursor command.
 precursor = ["numpy"]
 test = ["pytest>=7.4", "hypothesis", "biopython>=1.84"]
+# bench/ is deliberately absent from both the wheel and the sdist, so this extra
+# declares dependencies for code a user never receives. It is kept because it is
+# how the benchmark environment is installed from a checkout:
+#     uv pip install -e '.[bench]'
 bench = ["psutil", "huggingface_hub", "matplotlib", "seaborn", "scikit-learn", "rapidfuzz"]  # HF benchmark; matplotlib/seaborn: boxplots; scikit-learn/rapidfuzz: AUC0.1 + clustering internal metrics
 control = ["seqtree[control]", "huggingface_hub"]  # TRA/mouse controls beyond bundled human TRB
 ndn = ["arda-mapper>=2.38.3"]       # opt-in fixed V/J versus NDN geometry
