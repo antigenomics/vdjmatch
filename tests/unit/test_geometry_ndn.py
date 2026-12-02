@@ -6,8 +6,8 @@ from vdjmatch.match.geometry import total_distance_count_batch
 
 
 def test_fixed_ndn_weights_and_validation():
-    from seqtree import gapblock
-    if 'query_position_weights' not in gapblock._gapblock_count_batch.__doc__:
+    from conftest import native_per_input_geometry
+    if not native_per_input_geometry():
         with pytest.raises(RuntimeError,match='native per-input'):
             total_distance_count_batch(['CASSLGQAYEQYF'],['CASSAGQAYEQYF'],['TRBV19*01'],['TRBV19*01'],[[2400]],
                 position_weighting='ndn',query_boundaries=[(4,9)],reference_boundaries=[(4,9)])
@@ -69,8 +69,8 @@ def test_null_boundaries_use_uniform_fallback(monkeypatch, v_end, j_start):
 def test_ndn_cli_exports_boundaries_and_retains_unavailable_queries(tmp_path):
     import json
     pytest.importorskip("arda.cdr3fix")
-    from seqtree import gapblock
-    if 'query_position_weights' not in gapblock._gapblock_count_batch.__doc__:pytest.skip('native per-input geometry unavailable')
+    from conftest import native_per_input_geometry
+    if not native_per_input_geometry():pytest.skip('native per-input geometry unavailable')
     from vdjmatch.cli.__main__ import main
     q=tmp_path/'q.tsv';r=tmp_path/'r.tsv';prefix=tmp_path/'out'
     meta={'species':'HomoSapiens','epitope':'E','mhc_a':'HLA-A*02:01','mhc_b':'B2M','mhc_class':'MHCI'}

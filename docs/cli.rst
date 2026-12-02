@@ -3332,3 +3332,66 @@ Hill diversity measures concentration; retain its changing eligible library
 counts at every depth. Paired COVID exposure summaries additionally require
 same-receptor, same-pMHC and HLA compatibility; any-target support is descriptive
 and does not inherit a calibrated exposure P value from chain enrichment.
+
+.. _cli-inventory:
+
+Complete subcommand inventory
+-----------------------------
+
+The sections above cover the commands an ordinary annotation or repertoire
+workflow needs. The parser registers more than that, because every calculation
+behind a published table is reproducible through this CLI rather than through a
+private script. The commands below are the remainder: replay, calibration and
+reference-diagnostic entry points. Each takes ``--help``.
+
+Single-chain and paired replay
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``vdjmatch vx-base`` replays the frozen vX receptor score from a VDJdb snapshot
+and writes a run directory holding ``base.npz``, ``queries.tsv``, ``targets.tsv``,
+``memberships.tsv``, ``maxima.tsv`` and ``manifest.json``. ``vdjmatch
+paired-vx-base`` is the genuinely paired counterpart and accepts the same
+contract. Both manifests record ``reduction_paths``, naming the reduction and
+radius route the search actually took, so a timing can be attributed to a code
+path rather than guessed from wall time.
+
+``vdjmatch vx-evalue`` and ``vdjmatch paired-vx-evalue`` calibrate and annotate
+the calls of such a run against a matched null source, single-chain and paired
+respectively.
+
+``vdjmatch mouse-paired-rank`` ranks paired mouse queries against a fixed VDJdb
+release, and ``vdjmatch paired-assay-score`` ranks one annotated paired-chain
+assay group.
+
+Neighbourhood evidence
+~~~~~~~~~~~~~~~~~~~~~~
+
+``vdjmatch evidence`` is the current neighbourhood-evidence command;
+``vdjmatch neighbours`` is its retained legacy name and is documented above.
+
+``vdjmatch vx-fixed-target`` scores declared target rectangles produced by a
+native comparator, for comparisons that fix the candidate set in advance.
+
+Motif components
+~~~~~~~~~~~~~~~~
+
+``vdjmatch anchored-motif-score`` scores TRB junctions against a fixed motif
+catalogue, and ``vdjmatch paired-motif-rank`` refines paired ranks inside a
+fixed target context. Neither changes the deployed annotation score; both exist
+so the motif component of a reported comparison can be reproduced on its own.
+
+Frozen formulas and policies
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``vdjmatch fit-evidence`` and ``vdjmatch combine-evidence`` fit or apply a
+frozen global evidence formula with explicit training groups. ``vdjmatch
+score-policy`` applies a frozen reference-only class policy to continuous
+component scores. These carry historical comparators; the shipped annotation
+default does not use them.
+
+Control preparation
+~~~~~~~~~~~~~~~~~~~
+
+``vdjmatch prepare-control`` prepares and validates explicitly stored
+observed-control diagnostic models. Control preparation is computed once and
+stored, and its cost sits outside the downstream rebuild budget.

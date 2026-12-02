@@ -121,8 +121,8 @@ def test_background_options_reject_undefined_joint_and_ignored_controls():
 def test_linear_paired_score_keeps_linkage_and_masks_hits_with_fixed_populations(tmp_path,weighting,geometry):
     if geometry=='ndn':
         pytest.importorskip('arda.cdr3fix')
-        from seqtree import gapblock
-        if 'query_position_weights' not in gapblock._gapblock_count_batch.__doc__:pytest.skip('native per-input geometry unavailable')
+        from conftest import native_per_input_geometry
+        if not native_per_input_geometry():pytest.skip('native per-input geometry unavailable')
     a='CASSLGQAYEQYF';b='CASSLGRAYEQYF'
     sample=tmp_path/'q.tsv';reference=tmp_path/'r.tsv';prefix=tmp_path/'out'
     pl.DataFrame({'query_id':['a','b'],'clone_id':['001']*2,'junction_aa':[a,a],

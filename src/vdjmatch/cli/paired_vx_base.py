@@ -222,6 +222,27 @@ def _experimental_distances(sequences, refs, alleles, ref_alleles, native_option
     return native(*sequences, *refs, *alleles, *ref_alleles, **native_options) + edit / (1 + edit)
 
 
+def _junction_codes(sequences):
+    """Dense integer codes for junction strings, in first-appearance order.
+
+    np.equal.outer over object-dtype string lists compares every (query,
+    reference) pair in Python; over the integer codes it is one C loop.
+    Measured 8.4x on a 2,000 x 20,000 plane with the map rebuilt each time,
+    and callers build the reference side once outside their block loop.
+    """
+    import numpy as np
+
+    codes = {name: i for i, name in enumerate(dict.fromkeys(sequences))}
+    return codes, np.fromiter((codes[name] for name in sequences), dtype=np.int64, count=len(sequences))
+
+
+def _coded(codes, sequences, missing=-1):
+    """Code *sequences* against an existing map; unseen strings match nothing."""
+    import numpy as np
+
+    return np.fromiter((codes.get(name, missing) for name in sequences), dtype=np.int64, count=len(sequences))
+
+
 def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns, locus, native_only=False,
                      scoring_geometry="native", affine_options=None, cost_table_scale=None):
     import numpy as np
@@ -248,6 +269,7 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
             bound += 3 * context["distance_units"][0] * longest + int(locus_table.max())
         if bound > np.iinfo(np.int32).max:
             raise ValueError("cost table and junction lengths exceed the native integer distance range")
+    exact_codes = [_junction_codes(chain_refs) for chain_refs in refs] if exclude_exact else None
     ri = [] if native_only else [
         np.searchsorted(axis, values) for (axis, _), values in zip(tables, ref_alleles, strict=True)
     ]
@@ -263,9 +285,11 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
                 sequences, refs, alleles, ref_alleles, native_options, scoring_geometry, affine_options,
             )
         if exclude_exact:
-            exact = np.equal.outer(sequences[0], refs[0])
-            if locus == "paired":
-                exact &= np.equal.outer(sequences[1], refs[1])
+            # A paired hit is exact only when both chains match, so chains intersect.
+            exact = None
+            for (codes, ref_codes), chain_sequences in zip(exact_codes, sequences, strict=True):
+                matched = np.equal.outer(_coded(codes, chain_sequences), ref_codes)
+                exact = matched if exact is None else exact & matched
             native[exact] = np.inf
         if native_only:
             native[native < 0] = np.inf
@@ -401,7 +425,7 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
 
     from seqtree import gapblock
 
-    from ..evalue.neighborhood import _neighborhood_score, _ranked_neighborhood_score
+    from ..evalue.neighborhood import _neighborhood_score, _ranked_neighborhood_score, record_path
 
     by_peptide = {}
     peptides = targets["epitope"]
@@ -428,11 +452,9 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
         controls = [np.searchsorted(relevant, control) for control in controls]
     if source_masks is not None:
         junction = "cdr3" + CHAINS[locus]
-        ref_junctions = fixed[junction].to_list()
-        identities = {name: i for i, name in enumerate(dict.fromkeys(ref_junctions))}
-        reference_identity = [identities[name] for name in ref_junctions]
-        ref_ids = np.asarray(reference_identity)
-        query_ids = np.asarray([identities.get(name, len(identities)) for name in queries[junction]])
+        identities, ref_ids = _junction_codes(fixed[junction].to_list())
+        reference_identity = ref_ids.tolist()
+        query_ids = _coded(identities, queries[junction], missing=len(identities))
     # Empty paired lanes use the same slices of the prevalidated paired roster.
     if fixed.is_empty():
         for part in queries.with_row_index("_i").iter_slices(max(1, 4_000_000 // columns)):
@@ -480,6 +502,7 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
             ))
 
         if ranked is not None and native_scores:
+            record_path("reduce:ranked-native")
             # Keep paired/marginal distance block boundaries aligned across lanes.
             rank_step = rank_rows or len(rows)
             for start in range(0, len(rows), rank_step):
@@ -495,6 +518,8 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
             # Preserve the complete legacy block shape for NumPy and BLAS.
             aggregates = reduce_part(slice(None))
         weighted_bins = aggregates is not None and weights is not None and arm != "inverse-rank-taper"
+        record_path("reduce:weighted-bins" if weighted_bins else
+                    "reduce:ranked-aggregates" if aggregates is not None else "reduce:dense-plane")
         if weighted_bins:
             distances = np.ascontiguousarray(native)
             identity_options = {} if source_masks is None else dict(
@@ -919,6 +944,11 @@ def main(args):
     target_indices = None if search_targets is None else _search_target_indices(search_targets, targets)
     target_axis = _target_axis(targets if target_indices is None else targets[target_indices])
     labels = target_axis["target"].to_list()
+    from ..evalue.neighborhood import paths_taken, reset_paths_taken
+
+    # The 1.3.2/1.3.3 fast paths are gated on properties of the run, so the
+    # receipt must say which route this search actually took.
+    reset_paths_taken()
     if paired_marginals:
         blocks = _paired_neighborhood_blocks(queries, catalogues, context, arm=neighborhood,
                                              threads=args.threads, exclude_exact=args.exclude_exact,
@@ -1032,6 +1062,7 @@ def main(args):
             }
     (out / "manifest.json").write_text(json.dumps({
         "inputs_sha256": digests, **binding,
+        "reduction_paths": paths_taken(),
         "queries": queries.height, "targets": target_axis.height,
         "supported_queries": maxima["maximum"].count(),
         "unique_winners": maxima.filter(~pl.col("tied"))["score"].count(),
