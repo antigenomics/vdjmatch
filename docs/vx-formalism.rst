@@ -1248,7 +1248,7 @@ distance unit :math:`\lambda` per bit, the rank score is
    s_i=-\mu_i+\lambda\log_2\frac{(h_i+1/2)/(N+1)}{(b_i+1/2)/(M+1)}.
 
 Use a neutral enrichment term for an empty control pool. Let :math:`q` be
-the smaller of the eligible target count and :math:`\max(1,\lceil\log N\rceil)`.
+the smaller of the eligible target count and :math:`\max(1,\lceil\ln N\rceil)`.
 The combined score is :math:`\sum_{i=1}^q s_i/i\, /\, \sum_{i=1}^q 1/i`.
 Each repeated radius contributes at every occupied rank. A target with
 zero eligible ranks abstains. The library function
@@ -1275,7 +1275,7 @@ does not set an annotation default or a calibrated operating threshold.
 
 ``vx-base --neighborhood inverse-rank-distinct`` indexes the same formula
 by the first distinct finite target radii. It visits at most
-:math:`\max(1,\lceil\log N\rceil)` radii and includes every tied key in
+:math:`\max(1,\lceil\ln N\rceil)` radii and includes every tied key in
 each ball. Equal radii contribute once, so a repeated zero distance cannot
 fill all available ranks when a positive target radius exists. In the
 library, pass ``distinct_radii=True`` to the evidence function. This
