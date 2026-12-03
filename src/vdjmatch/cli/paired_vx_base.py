@@ -45,6 +45,8 @@ def register(subparsers):
                         help="Explicit integer substitution-cost TSV for native neighborhood geometry")
     parser.add_argument("--search-targets", type=Path,
                         help="Neighborhood replay: restrict winning labels to exact pMHC tuples in a TSV")
+    parser.add_argument("--calibrated-distance", action="store_true",
+                        help="Score ball distance as log2 odds of sharing the target, calibrated per target on the fixed catalogue")
     parser.add_argument("--reference-balanced", action="store_true",
                         help="Apply source weights and median centering to the human inverse-rank replay")
     parser.add_argument("--paired-marginals", action="store_true",
@@ -451,6 +453,59 @@ def _column_calibration(evidence, peptide, record_path):
     return lambda distances, _e=evidence: _e.bits(distances)
 
 
+def _catalogue_calibration(fixed, groups, peptides, context, *, locus, threads,
+                           cost_table_scale=None):
+    """Build the per-target distance-to-bits map on the fixed reference catalogue.
+
+    Calibrated on the catalogue and not on an assay, so it does not consume the benchmark,
+    and in the geometry the search runs in, so the map cannot drift off the distance it
+    explains. Bin width is read off the catalogue's own occupancy
+    (:func:`~vdjmatch.evalue.calibration.unit_edges`) rather than chosen.
+    """
+    import numpy as np
+
+    from ..evalue.calibration import calibrate_catalogue
+
+    chains = CHAINS[locus]
+    label = np.full(fixed.height, -1)
+    for index, members in enumerate(groups):
+        label[members] = index
+    labelled = np.flatnonzero(label >= 0)
+    if len(labelled) < 2:
+        raise ValueError("a calibrated distance needs at least two labelled catalogue keys")
+    rows = fixed[labelled]
+    geometry = dict(species=context.get("species", "mouse"), threads=threads,
+                    v_loop_distances=context, allow_short=True)
+    if cost_table_scale is not None:
+        geometry["matrix"] = context["matrix"]
+    second = None
+    if len(chains) == 2:
+        second = (rows["cdr3" + chains[1]].to_list(), rows["native" + chains[1]].to_list())
+    return calibrate_catalogue(
+        rows["cdr3" + chains[0]].to_list(), rows["native" + chains[0]].to_list(),
+        [peptides[i] for i in label[labelled]], second_chain=second, **geometry)
+
+
+def _write_calibration_report(calibrations, output_dir):
+    """Record what the calibration measured, which is what a replay has to report."""
+    import polars as pl
+
+    rows = []
+    for lane, evidence in calibrations.items():
+        for position, target in enumerate(evidence.targets):
+            for b in range(evidence.curves.shape[1]):
+                rows.append(dict(
+                    lane=lane, target=str(target),
+                    bin_low=float(evidence.edges[b]), bin_high=float(evidence.edges[b + 1]),
+                    bits=float(evidence.curves[position, b]),
+                    pooled_bits=float(evidence.pooled[b]),
+                    shrinkage_weight=float(evidence.shrinkage[position, b]),
+                    catalogue_pairs=float(evidence.pair_counts[b]),
+                ))
+    output_dir.mkdir(parents=True, exist_ok=True)
+    pl.DataFrame(rows).write_csv(output_dir / "calibration.tsv", separator="\t")
+
+
 def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, *,
                          calibration=None,
                          arm, threads, exclude_exact, locus, columns, source_masks=None, distance_options=None,
@@ -635,7 +690,8 @@ def _paired_neighborhood_catalogues(raw, model, species):
 
 
 def _paired_neighborhood_components(queries, catalogues, context, *, arm, threads, exclude_exact,
-                                    distance_options=None, target_indices=None, weaker=False):
+                                    distance_options=None, target_indices=None, weaker=False,
+                                    calibrations=None):
     import numpy as np
     from ..evalue.equal_tail import _eligible
 
@@ -648,6 +704,7 @@ def _paired_neighborhood_components(queries, catalogues, context, *, arm, thread
             eligible, fixed, targets, groups, backgrounds, context,
             arm=arm, threads=threads, exclude_exact=exclude_exact, locus=lane, columns=columns,
             distance_options=distance_options, target_indices=target_indices, parallel_reduction=weaker,
+            calibration=None if calibrations is None else calibrations.get(lane),
         )
 
     original = eligible["_pair_row"].to_numpy()
@@ -670,10 +727,12 @@ def _combine_paired_neighborhood(linked, marginal):
 
 
 def _paired_neighborhood_blocks(queries, catalogues, context, *, arm, threads, exclude_exact,
-                                distance_options=None, target_indices=None, reference_balanced=False):
+                                distance_options=None, target_indices=None, reference_balanced=False,
+                                calibrations=None):
     for rows, linked, marginal in _paired_neighborhood_components(
         queries, catalogues, context, arm=arm, threads=threads, exclude_exact=exclude_exact,
         distance_options=distance_options, target_indices=target_indices, weaker=reference_balanced,
+        calibrations=calibrations,
     ):
         combined = _combine_paired_neighborhood(linked, marginal)
         if reference_balanced:
@@ -992,10 +1051,21 @@ def main(args):
     # receipt must say which route this search actually took.
     reset_paths_taken()
     if paired_marginals:
+        calibrations = None
+        if getattr(args, "calibrated_distance", False):
+            calibrations = {
+                lane: _catalogue_calibration(
+                    lane_fixed, lane_groups, list(lane_targets["epitope"]), context, locus=lane,
+                    threads=args.threads,
+                    cost_table_scale=distance_options.get("cost_table_scale"))
+                for lane, (lane_fixed, lane_targets, lane_groups, *_) in catalogues.items()
+            }
+            _write_calibration_report(calibrations, args.output_dir)
         blocks = _paired_neighborhood_blocks(queries, catalogues, context, arm=neighborhood,
                                              threads=args.threads, exclude_exact=args.exclude_exact,
                                              distance_options=distance_options, target_indices=target_indices,
-                                             reference_balanced=reference_balanced)
+                                             reference_balanced=reference_balanced,
+                                             calibrations=calibrations)
         base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
     elif neighborhood:
         source_masks = None if source_exact is None else _source_exact_masks(
@@ -1010,8 +1080,18 @@ def main(args):
                 return list(reference_pool_weights(reference_rows, axis if indices is None else axis[indices],
                                                    groups, controls))
 
+        calibration = None
+        if getattr(args, "calibrated_distance", False):
+            # The whole catalogue, not the searched subset: a restricted run still looks
+            # its target's curve up by name, and a curve must not depend on the subset.
+            calibration = _catalogue_calibration(
+                fixed, groups, list(targets["epitope"]), context, locus=locus,
+                threads=args.threads,
+                cost_table_scale=distance_options.get("cost_table_scale"))
+            _write_calibration_report({locus: calibration}, args.output_dir)
         blocks = _neighborhood_blocks(
             queries, fixed, targets, groups, backgrounds, context, arm=neighborhood,
+            calibration=calibration,
             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus,
             columns=max(fixed.height, len(groups)), source_masks=source_masks,
             distance_options=distance_options, target_indices=target_indices, pool_weights=pool_weights,

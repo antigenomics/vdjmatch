@@ -238,3 +238,77 @@ def test_the_catalogue_builder_refuses_ragged_or_singleton_input():
         calibrate_catalogue(junctions[:2], v_genes, targets, edges=[0.0, 200.0])
     with pytest.raises(ValueError, match="at least two catalogue keys"):
         calibrate_catalogue(junctions[:1], v_genes[:1], targets[:1], edges=[0.0, 200.0])
+
+
+# --- the declared edge rule, and the paired geometry (C1) --------------------------------
+
+ALPHA = [("CAVRDSNYQLIW", "TRAV3*01"), ("CAVRDSNYQLIF", "TRAV3*01"),
+         ("CAVRDSNYQLVW", "TRAV3*01"), ("CAGQASQGNLIF", "TRAV27*01"),
+         ("CAGQASQGNLIW", "TRAV27*01"), ("CAGQASRGNLIF", "TRAV27*01")]
+
+
+@pytest.mark.parametrize("occupancy, expected", [
+    # Every unit occupied: unit bins all the way, and no closing bin to add.
+    ([5, 4, 3], [0, 1, 2, 3]),
+    # A gap at unit two stops the run; everything from there up is absorbed into one bin.
+    ([5, 4, 0, 2], [0, 1, 2, 4]),
+    # Distance zero itself unoccupied leaves no unit bin at all: one bin spans the range.
+    ([0, 3, 4], [0, 3]),
+    ([7], [0, 1]),
+])
+def test_the_unit_edge_rule_stops_at_the_first_empty_bin(occupancy, expected):
+    from vdjmatch.evalue.calibration import unit_edges
+
+    assert list(unit_edges(occupancy)) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("occupancy", [[], [0, 0, 0]])
+def test_the_edge_rule_refuses_a_catalogue_with_no_pairs(occupancy):
+    from vdjmatch.evalue.calibration import unit_edges
+
+    with pytest.raises(ValueError, match="at least one catalogue pair"):
+        unit_edges(occupancy)
+
+
+def test_the_default_edges_are_read_off_the_catalogue_and_leave_no_empty_bin():
+    from vdjmatch.evalue.calibration import calibrate_catalogue
+
+    evidence = calibrate_catalogue(*catalogue())
+    assert len(evidence.edges) >= 2
+    assert np.all(np.diff(evidence.edges) > 0)
+    # The rule exists to keep a pseudocount-only bin out of the curve.
+    assert np.all(evidence.pair_counts > 0)
+    assert len(evidence.pair_counts) == evidence.curves.shape[1]
+
+
+def test_the_builder_reports_what_it_shrank():
+    from vdjmatch.evalue.calibration import calibrate_catalogue
+
+    evidence = calibrate_catalogue(*catalogue())
+    assert evidence.shrinkage.shape == evidence.curves.shape
+    assert np.all((evidence.shrinkage >= 0) & (evidence.shrinkage <= 1))
+
+
+def test_a_paired_catalogue_is_calibrated_in_the_paired_geometry():
+    """A paired lane gets its own curve rather than borrowing a single-chain one."""
+    from vdjmatch.evalue.calibration import calibrate_catalogue
+
+    beta_junctions, beta_v, targets = catalogue()
+    alpha_junctions, alpha_v = (list(column) for column in zip(*ALPHA))
+    paired = calibrate_catalogue(
+        alpha_junctions, alpha_v, targets,
+        second_chain=(beta_junctions, beta_v), edges=[0.0, 20.0, 400.0])
+    single = calibrate_catalogue(alpha_junctions, alpha_v, targets, edges=[0.0, 20.0, 400.0])
+    assert paired.targets == ["A", "B"]
+    # Two chains of evidence are not one chain's, so the maps must differ.
+    assert paired.curves != pytest.approx(single.curves)
+
+
+def test_a_ragged_second_chain_is_refused():
+    from vdjmatch.evalue.calibration import calibrate_catalogue
+
+    junctions, v_genes, targets = catalogue()
+    alpha_junctions, alpha_v = (list(column) for column in zip(*ALPHA))
+    with pytest.raises(ValueError, match="the same keys"):
+        calibrate_catalogue(junctions, v_genes, targets,
+                            second_chain=(alpha_junctions[:3], alpha_v))

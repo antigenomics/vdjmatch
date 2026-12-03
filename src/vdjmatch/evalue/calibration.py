@@ -129,7 +129,10 @@ class DistanceEvidence:
     parameter of its own.
     """
 
-    __slots__ = ("edges", "centres", "curves", "targets", "pooled")
+    #: ``shrinkage`` and ``pair_counts`` are what :func:`calibrate_catalogue` measured
+    #: while building the map -- the empirical-Bayes weight per target and bin, and the
+    #: catalogue pairs per bin. They are reported with a replay, never used in scoring.
+    __slots__ = ("edges", "centres", "curves", "targets", "pooled", "shrinkage", "pair_counts")
 
     def __init__(self, edges, curves, targets=None, pooled=None):
         import numpy as np
@@ -148,6 +151,7 @@ class DistanceEvidence:
             raise ValueError("one curve per target is required")
         self.pooled = (np.asarray(pooled, dtype=float) if pooled is not None
                        else self.curves.mean(axis=0))
+        self.shrinkage = self.pair_counts = None
 
     @classmethod
     def calibrate(cls, distances, same_target, targets, *, edges):
@@ -195,58 +199,136 @@ class DistanceEvidence:
 OUTPUT_CAP = 64 * 2 ** 20
 
 
-def calibrate_catalogue(junctions, v_genes, targets, *, edges, **geometry):
-    """Calibrate the map on the reference catalogue itself, in bounded native blocks.
+def unit_edges(occupancy):
+    """Bin edges by the declared rule: unit width over the occupied range, then one closer.
 
-    Every catalogue key is used as a query against the whole catalogue, its own row
-    excluded. Pairs are attributed to the query's target, binned by ``edges`` in geometry
-    units and counted; only the counts are kept, so the memory cost is targets by bins
-    however large the catalogue is. ``geometry`` is passed to
-    :func:`vdjmatch.match.geometry.distance_matrix` unchanged, which is what keeps the
-    calibration in the same metric as the search it calibrates.
+    ``occupancy`` counts catalogue pairs per unit of distance, indexed from zero. The
+    deployed cost tables are integer-valued, so one bin per distance unit is the natural
+    resolution of the measurement and chooses nothing. The run of unit bins stops at the
+    last distance for which *every* bin below it holds a pair; whatever is left is absorbed
+    into a single closing bin, because a bin holding no pair holds no evidence and its
+    Jeffreys value would be an artefact of the pseudocount.
     """
     import numpy as np
 
-    from ..match.geometry import distance_matrix
+    occupancy = np.asarray(occupancy, dtype=float)
+    if occupancy.ndim != 1 or not len(occupancy) or occupancy.sum() <= 0:
+        raise ValueError("calibration needs at least one catalogue pair")
+    empty = np.flatnonzero(occupancy == 0)
+    # The last unit bin before the first gap; -1 when even distance zero is unoccupied.
+    last_unit = (len(occupancy) - 1) if not len(empty) else int(empty[0]) - 1
+    edges = list(range(last_unit + 2)) if last_unit >= 0 else [0]
+    if edges[-1] < len(occupancy):
+        edges.append(len(occupancy))        # the absorbing top bin
+    if len(edges) < 2:
+        raise ValueError("calibration needs at least two increasing bin edges")
+    return np.asarray(edges, dtype=float)
+
+
+def calibrate_catalogue(junctions, v_genes, targets, *, edges=None, second_chain=None, **geometry):
+    """Calibrate the map on the reference catalogue itself, in bounded native blocks.
+
+    Every catalogue key is used as a query against the whole catalogue, its own row
+    excluded. Pairs are attributed to the query's target and counted by unit of distance;
+    only the counts are kept, so the memory cost is targets by units however large the
+    catalogue is. ``geometry`` is passed to the distance function unchanged, which is what
+    keeps the calibration in the same metric as the search it calibrates.
+
+    ``edges`` defaults to :func:`unit_edges` read off the catalogue's own occupancy, so the
+    bin width is not a chosen number. Supply edges explicitly to override that rule.
+
+    ``second_chain`` is ``(junctions, v_genes)`` for the opposite chain. Supplying it
+    calibrates the paired geometry through
+    :func:`vdjmatch.match.geometry.paired_distance_matrix`, so a paired lane is calibrated
+    in the geometry it is scored in rather than borrowing a single-chain curve.
+    """
+    import numpy as np
+
+    from ..match.geometry import distance_matrix, paired_distance_matrix
 
     junctions, v_genes, targets = list(junctions), list(v_genes), list(targets)
     if not (len(junctions) == len(v_genes) == len(targets)):
         raise ValueError("junctions, V genes and targets must describe the same keys")
     if len(junctions) < 2:
         raise ValueError("calibration needs at least two catalogue keys")
-    edges = np.asarray(edges, dtype=float)
-    if edges.ndim != 1 or len(edges) < 2 or np.any(np.diff(edges) <= 0):
-        raise ValueError("at least two increasing bin edges are required")
+    if second_chain is not None:
+        beta_junctions, beta_v_genes = (list(x) for x in second_chain)
+        if not (len(beta_junctions) == len(beta_v_genes) == len(junctions)):
+            raise ValueError("the second chain must describe the same keys")
+    if edges is not None:
+        edges = np.asarray(edges, dtype=float)
+        if edges.ndim != 1 or len(edges) < 2 or np.any(np.diff(edges) <= 0):
+            raise ValueError("at least two increasing bin edges are required")
 
     names = list(dict.fromkeys(targets))
     label = np.asarray([names.index(t) for t in targets])
-    bins = len(edges) - 1
-    same = np.zeros((len(names), bins))
-    different = np.zeros((len(names), bins))
-    block = max(1, OUTPUT_CAP // (4 * len(junctions)))
-    for start in range(0, len(junctions), block):
-        stop = min(start + block, len(junctions))
+    keys = len(junctions)
+    # One unit-indexed histogram per target, grown as farther pairs appear. Counting by
+    # unit and binning afterwards means the edge rule costs no second pass over the
+    # catalogue, which is the expensive part.
+    same = np.zeros((len(names), 1))
+    different = np.zeros((len(names), 1))
+
+    def widen(width):
+        nonlocal same, different
+        if width <= same.shape[1]:
+            return
+        pad = width - same.shape[1]
+        same = np.pad(same, ((0, 0), (0, pad)))
+        different = np.pad(different, ((0, 0), (0, pad)))
+
+    block = max(1, OUTPUT_CAP // (4 * keys))
+    for start in range(0, keys, block):
+        stop = min(start + block, keys)
         rows = np.arange(start, stop)
-        distances = np.asarray(distance_matrix(
-            junctions[start:stop], junctions, v_genes[start:stop], v_genes, **geometry))
-        index = np.clip(np.digitize(distances, edges) - 1, 0, bins - 1)
+        if second_chain is None:
+            distances = np.asarray(distance_matrix(
+                junctions[start:stop], junctions, v_genes[start:stop], v_genes, **geometry))
+        else:
+            distances = np.asarray(paired_distance_matrix(
+                junctions[start:stop], beta_junctions[start:stop], junctions, beta_junctions,
+                v_genes[start:stop], beta_v_genes[start:stop], v_genes, beta_v_genes, **geometry))
+        distances = distances.astype(float)
+        finite = np.isfinite(distances)
+        if np.any(distances[finite] < 0):
+            raise ValueError("distances must be nonnegative or positive infinity")
+        # Unit bins, so the index is the floor of the distance whatever its scale.
+        index = np.where(finite, np.floor(distances), -1).astype(np.int64)
         shared = label[rows][:, None] == label[None, :]
-        shared[np.arange(len(rows)), rows] = False  # a key is not its own neighbour
-        keep = np.ones_like(shared)
-        keep[np.arange(len(rows)), rows] = False
+        keep = finite.copy()
+        keep[np.arange(len(rows)), rows] = False        # a key is not its own neighbour
+        if keep.any():
+            widen(int(index[keep].max()) + 1)
         for i, row in enumerate(rows):
             e = label[row]
-            same[e] += np.bincount(index[i][shared[i]], minlength=bins)
-            different[e] += np.bincount(index[i][keep[i] & ~shared[i]], minlength=bins)
+            own = keep[i] & shared[i]
+            other = keep[i] & ~shared[i]
+            if own.any():
+                counts = np.bincount(index[i][own], minlength=same.shape[1])
+                same[e] += counts[:same.shape[1]]
+            if other.any():
+                counts = np.bincount(index[i][other], minlength=different.shape[1])
+                different[e] += counts[:different.shape[1]]
 
-    occupied = same.sum(axis=0) + different.sum(axis=0)
+    occupancy = same.sum(axis=0) + different.sum(axis=0)
+    if edges is None:
+        edges = unit_edges(occupancy)
+    # Fold the unit histogram into the chosen bins; no distance is recomputed.
+    units = np.arange(len(occupancy), dtype=float)
+    fold = np.clip(np.digitize(units, edges) - 1, 0, len(edges) - 2)
+    bins = len(edges) - 1
+    binned_same = np.stack([np.bincount(fold, weights=row, minlength=bins)[:bins] for row in same])
+    binned_different = np.stack([np.bincount(fold, weights=row, minlength=bins)[:bins]
+                                 for row in different])
+    occupied = binned_same.sum(axis=0) + binned_different.sum(axis=0)
     if np.any(occupied == 0):
-        # A bin no pair falls into holds no evidence: its Jeffreys value is an artefact of
-        # the pseudocount, and holding the end of the curve constant would export it.
         empty = ", ".join(str(int(b)) for b in np.flatnonzero(occupied == 0))
         raise ValueError(f"bins {empty} hold no catalogue pair; "
                          "widen them to span the occupied distance range")
-    estimates = np.stack([log_odds(s, o) for s, o in zip(same, different)])
-    variances = np.stack([log_odds_variance(s, o) for s, o in zip(same, different)])
-    curves, pooled, _, _ = shrink(estimates, variances)
-    return DistanceEvidence(edges, curves, names, pooled)
+    estimates = np.stack([log_odds(s, o) for s, o in zip(binned_same, binned_different)])
+    variances = np.stack([log_odds_variance(s, o) for s, o in zip(binned_same, binned_different)])
+    curves, pooled, _, weight = shrink(estimates, variances)
+    evidence = DistanceEvidence(edges, curves, names, pooled)
+    evidence.shrinkage = weight
+    evidence.pair_counts = occupied
+    return evidence
