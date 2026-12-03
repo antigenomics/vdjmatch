@@ -53,3 +53,39 @@ def test_the_annotate_parser_offers_both_options_unset():
     args = parser.parse_args(["annotate", "q.tsv", "--vdjdb", "r.zip",
                               "--locus", "TRB", "--output-prefix", "out"])
     assert args.score_matrix is None and args.score_regions is None
+
+
+def test_labeled_reference_is_searched_like_the_release_catalogue(tmp_path):
+    """A mini-database of a few targets reaches the same scorer as the whole catalogue.
+
+    The three-label assay is its own reference, so without this path a caller would have to
+    fabricate a release archive to score it. The species column is mapped onto the
+    catalogue's own spelling: a table saying "human" must select rows, not none.
+    """
+    import polars as pl
+
+    from vdjmatch.cli.score import _reference_keys, _declared_targets
+    from vdjmatch.db.schema import normalize
+    from vdjmatch.db.vdjdb import _select_reference
+    from vdjmatch.evalue.control import _organism
+    from vdjmatch.match.geometry import precompute_v_loop_distances
+
+    table = pl.DataFrame({
+        "junction_aa": ["CASGTEAFF", "CASRDSAVTGELFF", "CASSIRSSYEQYF"],
+        "v_call": ["TRBV6-1", "TRBV6-4", "TRBV19"],
+        "j_call": ["TRBJ1-1", "TRBJ2-2", "TRBJ2-7"],
+        "gene": ["TRB"] * 3, "species": ["human"] * 3,
+        "label": ["ELAGIGILTV", "ELAGIGILTV", "LLLGIGILV"],
+        "mhc_a": ["HLA-A*02"] * 3, "mhc_b": ["B2M"] * 3, "mhc_class": ["MHCI"] * 3,
+    })
+    spelling = {"human": "HomoSapiens", "mouse": "MusMusculus"}
+    mapped = table.with_columns(
+        pl.col("species").map_elements(lambda s: spelling[_organism(s)], return_dtype=pl.String))
+    raw = _select_reference(normalize(mapped, source_curation=False), species="HomoSapiens")
+    assert raw.height == 3 and int(raw["reference_valid"].sum()) == 3
+
+    context = precompute_v_loop_distances(species="human")
+    rows, fixed = _reference_keys(raw, context["model"], "TRB")
+    assert rows.height == 3 and fixed.height == 3
+    # Two targets, each a complete pMHC tuple; a label alone would not be searchable.
+    assert _declared_targets(rows).height == 2

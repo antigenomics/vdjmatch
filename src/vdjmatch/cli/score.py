@@ -57,7 +57,13 @@ def register(subparsers):
     parser.add_argument("--locus", choices=tuple(CHAINS), default="paired")
     parser.add_argument("--reference-population", choices=("curated-benchmark", "all-valid"),
                         default="curated-benchmark")
-    parser.add_argument("--vdjdb", type=Path, required=True, help="Local VDJdb release ZIP")
+    parser.add_argument("--vdjdb", "--reference", type=Path, required=True, dest="vdjdb",
+                        help="Local VDJdb release ZIP, or a labeled reference table under "
+                             "--reference-format labels")
+    parser.add_argument("--reference-format", choices=("vdjdb", "labels"), default="vdjdb",
+                        help="labels reads a plain table of junctions, V/J calls and a label "
+                             "or epitope column, so a fixed mini-database of a few targets is "
+                             "searched by the same scorer as the whole catalogue")
     exact_policy = parser.add_mutually_exclusive_group()
     exact_policy.add_argument("--exclude-exact", action="store_true",
                               help="Benchmark only: exclude matching full junctions from the hit lists")
@@ -1009,8 +1015,9 @@ def main(args):
     out = args.output_dir
     if out.exists() or out.is_symlink():
         raise ValueError("score requires a fresh output directory")
-    if not args.vdjdb.is_file() or args.vdjdb.suffix != ".zip":
-        raise ValueError("score requires a local VDJdb release ZIP")
+    reference_format = getattr(args, "reference_format", "vdjdb")
+    if not args.vdjdb.is_file() or (reference_format == "vdjdb" and args.vdjdb.suffix != ".zip"):
+        raise ValueError("score requires a local VDJdb release ZIP, or --reference-format labels")
     species = getattr(args, "species", "mouse")
     locus = getattr(args, "locus", "paired")
     chains = CHAINS[locus]
@@ -1082,7 +1089,30 @@ def main(args):
         from ..match.alignment import native_affine_cdr3_options
 
         distance_options["affine_options"] = native_affine_cdr3_options(2 * context["distance_units"][0])
-    raw = db.load(args.vdjdb, species={"human": "HomoSapiens", "mouse": "MusMusculus"}[species])
+    organism = {"human": "HomoSapiens", "mouse": "MusMusculus"}[species]
+    if reference_format == "labels":
+        # The same reader ``match --reference-format labels`` uses, so a mini-database of a
+        # few targets is curated, normalised and searched exactly as the release catalogue
+        # is. Curation is off because a user-owned table has no VDJdb curation to apply.
+        from ..db.schema import normalize
+        from ..db.vdjdb import _select_reference
+        from ..evalue.control import _organism
+        from ..io.airr import _read_table
+
+        table = _read_table(args.vdjdb)
+        if "species" not in table.columns:
+            raise ValueError("a labeled reference needs a species column")
+        # "human" and "HomoSapiens" name the same population; the release catalogue spells
+        # it the second way, so a user-owned table is mapped onto that spelling rather than
+        # silently selecting nothing.
+        catalogue_spelling = {"human": "HomoSapiens", "mouse": "MusMusculus"}
+        spelling = {value: catalogue_spelling.get(_organism(value))
+                    for value in table["species"].drop_nulls().unique()}
+        table = table.with_columns(
+            pl.col("species").replace_strict(spelling, default=None))
+        raw = _select_reference(normalize(table, source_curation=False), species=organism)
+    else:
+        raw = db.load(args.vdjdb, species=organism)
     if reference_population == "all-valid":
         raw = _all_valid(raw)
     if paired_marginals:

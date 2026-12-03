@@ -2933,6 +2933,27 @@ and does not inherit a calibrated exposure P value from chain enrichment.
 
 .. _cli-inventory:
 
+A labeled reference
+~~~~~~~~~~~~~~~~~~~
+
+``vdjmatch score --reference-format labels`` reads a plain table in place of a
+release archive: junctions, V and J calls, a locus column, a species column and a
+``label`` or ``epitope`` column, plus the MHC fields that complete each pMHC tuple.
+The rows are curated and normalised exactly as a release catalogue is, and searched
+by the same scorer, so a fixed mini-database of a few targets is not a special case:
+
+.. code-block:: sh
+
+   vdjmatch score constructs.tsv \
+     --reference assay.tsv --reference-format labels \
+     --species human --locus TRB --neighborhood inverse-rank --exclude-exact \
+     --output-dir assignment
+
+This is what an assay that is its own reference needs --- a cohort queried against
+itself as a fixed mini-database --- without a caller having to fabricate a release
+archive to get there. Species spellings are mapped onto the catalogue's own, so a
+table that says ``human`` selects its rows rather than silently selecting none.
+
 vdjmatch dist
 -------------
 
