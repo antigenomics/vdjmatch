@@ -44,6 +44,14 @@ def register(subparsers):
                              "where the locus recombines through a D segment and the "
                              "junction therefore carries two independent non-templated "
                              "inserts rather than one. Requires --target-matrix.")
+    parser.add_argument("--target-v-regions", default="cdr12plus",
+                        choices=("cdr12plus", "cdr12", "double-cdr12", "cdr12plus-mhc"),
+                        help="Aligned germline regions the target side scores. "
+                             "'cdr12plus-mhc' additionally scores the IMGT positions the "
+                             "structural atlas records as MHC-facing that the loop fields "
+                             "omit -- in practice the residues flanking CDR2. This adds "
+                             "positions rather than reweighting the ones already scored. "
+                             "Requires --target-matrix.")
     parser.add_argument("--target-interface-weight", type=float, default=0.0,
                         help="Weight of the measured alpha-beta contact term, in the same "
                              "units as the aligned-loop term. The term is a property of the "
@@ -132,7 +140,8 @@ def main(args):
                                    contact_partner=args.contact_partner,
                                    contact_statistic=args.contact_statistic,
                                    position_weighting=args.target_position_weighting,
-                                   interface_weight=args.target_interface_weight)
+                                   interface_weight=args.target_interface_weight,
+                                   v_regions=args.target_v_regions)
 
     exact = np.full(native.shape, args.exclude_exact, dtype=bool)
     if args.exclude_exact:
@@ -162,6 +171,7 @@ def main(args):
         "target_matrix": args.target_matrix,
         "second_hit_gap_weight": rules["second_hit_gap_weight"],
         "target_position_weighting": args.target_position_weighting if args.target_matrix else None,
+        "target_v_regions": args.target_v_regions if args.target_matrix else None,
         "target_interface_weight": (args.target_interface_weight
                                     if args.target_matrix and args.locus == "paired" else None),
         "target_coordinates": int(native.size),

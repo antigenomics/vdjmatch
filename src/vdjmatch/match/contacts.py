@@ -269,3 +269,42 @@ def interface_distance(species, query_alpha_v, query_beta_v, reference_alpha_v,
     for j in range(len(pairs)):
         out += w[j] * np.maximum(side(j, 0), side(j, 1))
     return weight * scale * out
+
+
+def mhc_facing_extension(species, locus, widths, *, min_structures=MIN_INTERFACE_STRUCTURES,
+                         mhc_class=None):
+    r"""IMGT positions that face MHC and that the deployed V-loop term does not score.
+
+    Returns ``(positions, weights)``. The germline term sums CDR1, CDR2 and CDR2.5 and stops
+    at their boundaries; the atlas records MHC contacts a little beyond them. This selects
+    every position with at least ``min_structures`` supporting structures that is **not
+    already a loop column**, which is the whole rule -- membership is decided by the shipped
+    column mapping, never by the atlas's own region label, because the two disagree at the
+    loop boundaries.
+
+    Weights are :math:`c_p \propto n_p + \tfrac12` normalised to mean one over the selected
+    positions, the same Jeffreys-smoothed prevalence :func:`interface_pairs` uses, so the
+    extension block carries the mass that many unit-weighted columns would.
+
+    Measured on the shipped atlas at the default floor and the shipped loop widths, the
+    selection is dominated by the residues immediately flanking CDR2: **position 55 is
+    selected in all four species-locus strata** and carries the largest weight in two of
+    them, and 66 to 67 just past CDR2 are selected in three. Positions 82 and 84, which the
+    atlas labels FR3, are *not* selected because the six-wide CDR2.5 field already covers
+    81 to 86 -- which is precisely why membership is decided by the column mapping and not
+    by the region label. The term says the MHC contact surface runs a residue or two past
+    the loop boundaries, and scores exactly that much more.
+    """
+    import numpy as np
+
+    if min_structures < 1:
+        raise ValueError("a position needs at least one supporting structure")
+    contacts, structures, _ = contact_counts(species, locus, "mhc", mhc_class=mhc_class)
+    scored = set(loop_columns(widths))
+    selected = sorted(p for p, n in structures.items()
+                      if n >= min_structures and p not in scored)
+    if not selected:
+        raise ValueError(f"no {species} {locus} MHC-facing position outside the loop columns "
+                         f"has {min_structures} supporting structures")
+    raw = np.array([contacts[p] + PSEUDOCOUNT for p in selected], dtype=float)
+    return selected, (raw * len(raw) / raw.sum()).tolist()

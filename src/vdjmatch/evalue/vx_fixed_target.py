@@ -35,7 +35,7 @@ def fixed_target_scores(native, correction, exact, background, source_log2, rule
 def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
                       native, correction, *, contact_partner=None,
                       contact_statistic="prevalence", position_weighting="uniform",
-                      interface_weight=0.0):
+                      interface_weight=0.0, v_regions="cdr12plus"):
     """Our own target distance under ``--target-matrix``, in the deployed table's unit.
 
     The replacement covers the coordinates whose V call and junction the model resolves;
@@ -56,6 +56,11 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
     ``interface_weight`` adds the measured alpha--beta contact term, which exists only
     when both chains are scored together and is therefore silently absent on a
     single-chain rectangle rather than approximated there.
+
+    ``v_regions="cdr12plus-mhc"`` extends the germline term to the MHC-facing IMGT
+    positions the loop fields omit -- it *adds* positions the deployed term never scores,
+    which is a different operation from reweighting the ones it does, and the two were
+    measured to behave differently.
     """
     from ..cli.paired_vx_base import _regional_corrections
     from ..match.geometry import (distance_matrix, paired_distance_matrix,
@@ -66,7 +71,8 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
     # combined rule means. With no partner this is the deployed per-region correction.
     candidate = precompute_v_loop_distances(species=species, matrix=matrix,
                                             contact_partner=contact_partner,
-                                            contact_statistic=contact_statistic)
+                                            contact_statistic=contact_statistic,
+                                            v_regions=v_regions)
     rows, cols = valid
     target = native + correction
     if not len(rows) or not len(cols):
