@@ -45,11 +45,14 @@ def register(subparsers):
                              "junction therefore carries two independent non-templated "
                              "inserts rather than one. Requires --target-matrix.")
     parser.add_argument("--target-v-regions", default="cdr12plus",
-                        choices=("cdr12plus", "cdr12", "double-cdr12", "cdr12plus-mhc"),
+                        choices=("cdr12plus", "cdr12", "double-cdr12", "cdr12plus-mhc",
+                                 "cdr12-fmu"),
                         help="Aligned germline regions the target side scores. "
-                             "'cdr12plus-mhc' additionally scores the IMGT positions the "
-                             "structural atlas records as MHC-facing that the loop fields "
-                             "omit -- in practice the residues flanking CDR2. This adds "
+                             "'cdr12-fmu' is the IMGT decomposition with no CDR2.5 "
+                             "pseudo-loop: CDR1 and CDR2, plus F_mu, the MHC-contacting "
+                             "framework region -- the framework positions the structural "
+                             "atlas measures against MHC. 'cdr12plus-mhc' is the same "
+                             "extension applied on top of the CDR2.5 base. Both add "
                              "positions rather than reweighting the ones already scored. "
                              "Requires --target-matrix.")
     parser.add_argument("--target-interface-weight", type=float, default=0.0,

@@ -2978,6 +2978,31 @@ The output column ``max_score_bits`` is :math:`\lambda S_{\max}/\ln 2`. Because
 :math:`\lambda` is a scale, that product is scale-free and is the one column
 comparable between tables whose entries are in different units.
 
+Contact-defined framework regions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The receptor is decomposed as IMGT decomposes it: CDR1, CDR2, CDR3 and
+FR1--FR4. Framework residues enter the score only where measured structures put
+them at an interface, which gives two named regions:
+
+:math:`F_\mu`, the **MHC-contacting framework region**
+   The framework positions the contact atlas measures against MHC. Reached by
+   ``vdjmatch vx-fixed-target --target-v-regions cdr12-fmu``, which scores CDR1,
+   CDR2 and :math:`F_\mu` and no CDR2.5 pseudo-loop.
+
+:math:`F_\pi`, the **pairing framework region**
+   The framework positions measured in contact with the opposite receptor chain.
+   This is a set of TRA--TRB position *pairs*, not positions, so it is scored
+   jointly across the two chains by the interface term and exists only on a
+   paired receptor. Reached by ``--target-interface-weight``.
+
+Neither is an IMGT region. Membership is decided by the shipped aligned-column
+mapping rather than by a region label, so narrowing or dropping a loop field
+moves positions into :math:`F_\mu` --- which is how IMGT position 82, the
+heaviest MHC-contacting framework position in human TRA, enters the score once
+the CDR2.5 window no longer covers it. Weights are Jeffreys-smoothed contact
+prevalence at mean one, so each selected position counts for one scored column.
+
 Single-chain and paired replay
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

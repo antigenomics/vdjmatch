@@ -271,40 +271,61 @@ def interface_distance(species, query_alpha_v, query_beta_v, reference_alpha_v,
     return weight * scale * out
 
 
-def mhc_facing_extension(species, locus, widths, *, min_structures=MIN_INTERFACE_STRUCTURES,
-                         mhc_class=None):
-    r"""IMGT positions that face MHC and that the deployed V-loop term does not score.
+#: The two contact-defined framework regions, named so a formula can refer to them.
+#:
+#: ``F_mu`` (:math:`F_\mu`) is the **MHC-contacting framework region**: the IMGT framework
+#: positions measured in contact with MHC. ``F_pi`` (:math:`F_\pi`) is the **pairing
+#: framework region**: the framework positions measured in contact with the opposite
+#: receptor chain, which is a set of position *pairs* rather than positions and is scored by
+#: :func:`interface_distance`.
+#:
+#: Neither is an IMGT region. They are measured subsets of FR1--FR4 defined by what a
+#: residue touches, which is the point: FR enters the score because structures put it at an
+#: interface, not because a numbering scheme names it.
+F_MU, F_PI = "F_mu", "F_pi"
 
-    Returns ``(positions, weights)``. The germline term sums CDR1, CDR2 and CDR2.5 and stops
-    at their boundaries; the atlas records MHC contacts a little beyond them. This selects
-    every position with at least ``min_structures`` supporting structures that is **not
-    already a loop column**, which is the whole rule -- membership is decided by the shipped
-    column mapping, never by the atlas's own region label, because the two disagree at the
-    loop boundaries.
+
+def framework_contact_positions(species, locus, partner, widths,
+                                *, min_structures=MIN_INTERFACE_STRUCTURES, mhc_class=None):
+    r"""Contact-defined framework positions and their weights, at mean one.
+
+    With ``partner="mhc"`` this is :math:`F_\mu`, the MHC-contacting framework region.
+    Returns ``(positions, weights)``.
+
+    The germline term sums the loop fields and stops at their boundaries; the atlas records
+    contacts beyond them. This selects every position with at least ``min_structures``
+    supporting structures that is **not already a loop column**. Membership is decided by
+    the shipped column mapping, :func:`loop_columns`, and never by the atlas's own region
+    label, because the two disagree at the boundaries -- which is also why ``widths`` is an
+    argument: narrowing or dropping a loop field moves positions into :math:`F_\mu`, and the
+    selection has to follow.
 
     Weights are :math:`c_p \propto n_p + \tfrac12` normalised to mean one over the selected
-    positions, the same Jeffreys-smoothed prevalence :func:`interface_pairs` uses, so the
-    extension block carries the mass that many unit-weighted columns would.
+    positions, the same Jeffreys-smoothed prevalence :func:`interface_pairs` uses, so each
+    selected position counts for one loop column and the block carries the mass the
+    structures support rather than a mass chosen for it.
 
-    Measured on the shipped atlas at the default floor and the shipped loop widths, the
-    selection is dominated by the residues immediately flanking CDR2: **position 55 is
-    selected in all four species-locus strata** and carries the largest weight in two of
-    them, and 66 to 67 just past CDR2 are selected in three. Positions 82 and 84, which the
-    atlas labels FR3, are *not* selected because the six-wide CDR2.5 field already covers
-    81 to 86 -- which is precisely why membership is decided by the column mapping and not
-    by the region label. The term says the MHC contact surface runs a residue or two past
-    the loop boundaries, and scores exactly that much more.
+    Measured on the shipped atlas with CDR1 and CDR2 as the only loop fields,
+    :math:`F_\mu` is 7 positions in human TRA and TRB, 2 in mouse TRA and 4 in mouse TRB.
+    Position 55, immediately before CDR2, is selected in all four strata; 66 and 67,
+    immediately after it, in three; and 82 and 84, flanking the old CDR2.5 window, carry the
+    heaviest human TRA and the fourth-heaviest human TRB weight. Peptide-contacting
+    framework positions are negligible beside these -- 123 contacts against 1,724 at the
+    same floor, and every one of them already selected by :math:`F_\mu` -- so there is no
+    third term to build.
     """
     import numpy as np
 
+    if partner not in PARTNERS:
+        raise ValueError(f"contact partner must be one of {', '.join(PARTNERS)}")
     if min_structures < 1:
         raise ValueError("a position needs at least one supporting structure")
-    contacts, structures, _ = contact_counts(species, locus, "mhc", mhc_class=mhc_class)
+    contacts, structures, _ = contact_counts(species, locus, partner, mhc_class=mhc_class)
     scored = set(loop_columns(widths))
     selected = sorted(p for p, n in structures.items()
                       if n >= min_structures and p not in scored)
     if not selected:
-        raise ValueError(f"no {species} {locus} MHC-facing position outside the loop columns "
-                         f"has {min_structures} supporting structures")
+        raise ValueError(f"no {species} {locus} {partner}-facing position outside the loop "
+                         f"columns has {min_structures} supporting structures")
     raw = np.array([contacts[p] + PSEUDOCOUNT for p in selected], dtype=float)
     return selected, (raw * len(raw) / raw.sum()).tolist()

@@ -485,12 +485,13 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='cli
     per locus because the two chains face the ligand differently. ``None``, the default,
     keeps every column at unit weight.
     """
-    if v_regions not in ('cdr12plus', 'cdr12', 'double-cdr12', 'cdr12plus-mhc'):
-        raise ValueError('v_regions must be cdr12plus, cdr12, double-cdr12 or cdr12plus-mhc')
+    families = ('cdr12plus', 'cdr12', 'double-cdr12', 'cdr12plus-mhc', 'cdr12-fmu')
+    if v_regions not in families:
+        raise ValueError('v_regions must be one of ' + ', '.join(families))
     model=load_v_loops(species)
     if v_regions not in ('cdr12plus', 'cdr12plus-mhc'):
         cdr12_model = {v: dict(meta, cdr25='') for v, meta in model.items()}
-    selected_model = cdr12_model if v_regions == 'cdr12' else model
+    selected_model = cdr12_model if v_regions in ('cdr12', 'cdr12-fmu') else model
     costs=_substitution_costs(alphabet,matrix)
     if _is_cost_table(matrix):
         width = max(len(row["cdr1"]) + len(row["cdr2"]) + len(row["cdr25"])
@@ -534,13 +535,16 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='cli
             extra, _ = _v_loop_groups(alleles.tolist(), cdr12_model, costs,
                                       column_weights=resolved(cdr12_model))
             distances += extra
-        if v_regions == 'cdr12plus-mhc':
+        if v_regions in ('cdr12plus-mhc', 'cdr12-fmu'):
+            # The widths come from the model actually being scored, so dropping CDR2.5
+            # moves positions 81-86 out of the loop columns and into F_mu, where the atlas
+            # says the heaviest human TRA MHC contact (position 82) has been all along.
             widths = {field: len(selected_model[alleles[0]][field])
                       for field in ('cdr1', 'cdr2', 'cdr25')}
-            mhc_model, mhc_weights = _mhc_extension_model(
-                species, locus, widths, alleles.tolist(), mhc_class=mhc_class)
-            extra, _ = _v_loop_groups(alleles.tolist(), mhc_model, costs,
-                                      column_weights=mhc_weights)
+            fmu_model, fmu_weights = _framework_contact_model(
+                species, locus, 'mhc', widths, alleles.tolist(), mhc_class=mhc_class)
+            extra, _ = _v_loop_groups(alleles.tolist(), fmu_model, costs,
+                                      column_weights=fmu_weights)
             distances += extra
         contact_weights[locus] = weights
         distances.setflags(write=False)
@@ -576,14 +580,14 @@ def _v_region_context(v_regions, context, species, alphabet, matrix):
                                       matrix=matrix, v_regions=v_regions)
 
 
-def _mhc_extension_model(species, locus, widths, alleles, *, mhc_class=None):
-    """A loop-shaped model holding only the MHC-facing columns the loop fields omit.
+def _framework_contact_model(species, locus, partner, widths, alleles, *, mhc_class=None):
+    r"""A loop-shaped model holding only the contact-defined framework columns.
 
-    The deployed germline term sums CDR1, CDR2 and CDR2.5 and stops at their boundaries,
-    but the structural atlas records MHC contacts a residue or two beyond them. This returns
-    a model in the same ``cdr1``/``cdr2``/``cdr25`` shape ``_v_loop_groups`` already reads,
-    carrying those extra positions in ``cdr1`` and nothing else, so the extension is scored
-    by the existing block machinery rather than by a second code path.
+    With ``partner="mhc"`` these columns are :math:`F_\mu`, the MHC-contacting framework
+    region: the IMGT framework positions the atlas measures against MHC that the loop fields
+    do not already score. The result is a model in the same ``cdr1``/``cdr2``/``cdr25`` shape
+    ``_v_loop_groups`` already reads, carrying those positions in ``cdr1`` and nothing else,
+    so the block is scored by the existing machinery rather than by a second code path.
 
     An allele the aligned table does not cover is filled with IMGT gaps, which the lookup
     table scores as zero -- the same treatment any unmodelled residue gets. Returns
@@ -591,9 +595,10 @@ def _mhc_extension_model(species, locus, widths, alleles, *, mhc_class=None):
     one loop column: the simplest justified choice, and the block's mass is then the number
     of positions the structures actually support.
     """
-    from .contacts import aligned_v_table, mhc_facing_extension
+    from .contacts import aligned_v_table, framework_contact_positions
 
-    positions, weights = mhc_facing_extension(species, locus, widths, mhc_class=mhc_class)
+    positions, weights = framework_contact_positions(
+        species, locus, partner, widths, mhc_class=mhc_class)
     aligned = aligned_v_table(species)[locus]
     gap = "." * len(positions)
     out = {}
