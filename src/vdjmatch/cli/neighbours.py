@@ -114,7 +114,7 @@ def register(subparsers, name='neighbours'):
     p.add_argument('--conditional-j',action='store_true',help='experimental J usage conditional on V and junction length; ranking only')
     p.add_argument('--epitope-rules',action='store_true',help='experimental joint V usage with V-conditioned CDR3/motif kernels; ranking only')
     p.add_argument('--rules-only',action='store_true',help='declared-target unbounded rule evidence and query statuses; omit ordinary counts and candidate distances')
-    p.add_argument('--chemistry',action='store_true',help='experimental V-conditioned local KF4 mixture; requires bench extra; ranking only')
+    p.add_argument('--chemistry',action='store_true',help='experimental V-conditioned local KF4 mixture; requires the diagnostics extra; ranking only')
     p.add_argument('--chemistry-bandwidth-factor',type=float,default=1.0,help='Gaussian bandwidth / amino-acid-table KF4 standard deviation')
     p.add_argument('--nearest-rank',action='store_true',help='experimental background rank at the exhaustive nearest target distance; uniform geometry only')
     p.add_argument('--shortlist-audit',action='store_true',help='audit actual CDR3-only radius retrieval and unchanged V costs; uniform single-chain only')

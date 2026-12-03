@@ -251,6 +251,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     if pl.thread_pool_size() > threads:
         raise ValueError("initialized Polars pool exceeds threads; set POLARS_MAX_THREADS before import or start a new process")
     from .. import db, io
+    from .. import provenance as _provenance
     from ..cli import neighbours
     from ..db.cache import sha256
 
@@ -323,7 +324,9 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     if cohort.filter(~pl.col("locus").is_in(["TRA", "TRB"]).fill_null(False)).height:
         raise ValueError("every query row requires TRA/TRB locus or a resolving V call")
     if reference is None:
-        reference = db.fetch_latest()
+        # The pinned reference, not whatever is newest: an annotation run with no
+        # --vdjdb should give the same answer next month as it does today.
+        reference = db.fetch_latest(pin=db.reference_tag())
         _validate_output_paths(prefix, [Path(reference).expanduser().resolve()])
     prefix.parent.mkdir(parents=True, exist_ok=True)
     tables, manifests, batches = {}, [], []
@@ -452,6 +455,11 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
                     tables.setdefault(kind, []).append(_restore(table, mapping))
                 manifests.append({"score_model": "vx", "locus": population,
                                   "tie_policy": binding["tie_policy"],
+                                  # Which build, not only which inputs. The manifest named
+                                  # the reference by digest from the start, and named
+                                  # nothing about the code that read it, so two runs a
+                                  # release apart were indistinguishable in the record.
+                                  "software": _provenance.stack(),
                                   "reference": db.provenance(reference),
                                   "reference_population": reference_population,
                                   "exact_hits_excluded": options.get("exclude_exact", defaults.exclude_exact),

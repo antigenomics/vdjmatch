@@ -44,12 +44,12 @@ def local_chemistry_evidence(queries, reference, background, *, paired=False,
     full V-category counts, populations and V priors remain fixed. Rows without core windows/categories remain explicit.
     The conditional log-density ratio and once-only V usage ratio are separate
     columns. Their sum is experimental ranking, not a biological likelihood
-    ratio or confidence. Requires the existing ``bench`` extra's scikit-learn.
+    ratio or confidence. Requires scikit-learn, from the ``diagnostics`` extra.
     """
     try:
         from sklearn.neighbors import KernelDensity
     except ImportError as error:
-        raise RuntimeError('local chemistry requires the vdjmatch[bench] extra') from error
+        raise RuntimeError('local chemistry requires the vdjmatch[diagnostics] extra') from error
 
     if isinstance(bandwidth_factor, bool) or not np.isfinite(bandwidth_factor) or bandwidth_factor <= 0:
         raise ValueError('bandwidth factor must be finite and positive')

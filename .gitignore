@@ -49,3 +49,12 @@ tmp/
 
 # Private retired branches, notes and scratch; never package or publish.
 /attic/
+# Coverage writes a data file; it is a computed artifact and never an input.
+.coverage
+htmlcov/
+# The appendix carried its own .gitignore; it went with the historical document.
+appendix/*.aux
+appendix/*.log
+appendix/*.fls
+appendix/*.fdb_latexmk
+appendix/*.out

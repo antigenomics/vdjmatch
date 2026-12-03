@@ -97,9 +97,7 @@ For a calibrated search across the database, see :doc:`explanation`.
 Choosing a fuzzy-matching comparison
 ------------------------------------
 
-:doc:`legacy-explanation` records the accepted historical matrix and
-positional-weighting comparisons. Preserve the
-one-mismatch baseline and start from BLOSUM62 and its established end-anchored
+Preserve the one-mismatch baseline and start from BLOSUM62 and its established end-anchored
 positional weighting. The data-derived VDJAM matrix underperformed BLOSUM62;
 VDJAMr is a different, genetic-code substitution-accessibility comparator.
 Neither availability of a matrix nor a chemical interpretation establishes
@@ -107,7 +105,6 @@ better specificity recognition.
 
 Reuse ``match.regions.significance_weights`` and ``significance_pssm`` for the
 existing positional recipe; ``match.historical`` owns its fixed-scope search.
-``bench/loo_vdjam.py:codon_dissim`` defines the genetic-code comparator.
 Do not replace these recipes with an invented chemistry score or refit their
 weights to the evaluation cohort.
 

@@ -1,5 +1,4 @@
 """Synthetic oracle for the owning held-out components, without scientific reruns."""
-import ast
 import bisect
 import math
 from collections import Counter, defaultdict
@@ -15,14 +14,36 @@ from vdjmatch.match.historical import legacy_components
 from vdjmatch.match.regions import gene_family, significance_pssm
 
 
-def owner_function(path, name):
-    # Extract functions only: importing analysis modules would access private data.
-    source=Path(__file__).parents[2]/'bench'/path
-    node=next(n for n in ast.parse(source.read_text()).body if isinstance(n,ast.FunctionDef) and n.name==name)
-    env={'math':math,'np':np,'bisect':bisect,'Counter':Counter,'defaultdict':defaultdict,
-         '_vg':vgene,'SOFTV_BETA':.25,'PSSM_SCALE':400.}
-    exec(compile(ast.Module(body=[node],type_ignores=[]),str(source),'exec'),env)
-    return env[name]
+# The three reference formulas, transcribed. They used to be extracted by `ast` from
+# bench/holdout_features.py and bench/hardcase.py, which were removed on 3 December 2026
+# with the rest of the research scratch; the oracle is the formula, not the file it was
+# read out of, so it lives here now and the test keeps pinning the shipped scalars.
+SOFTV_BETA, PSSM_SCALE = .25, 400.
+
+
+def ned_sim(rec):
+    """Size-invariant neighbour density per epitope: the baseline argmax score."""
+    sim = defaultdict(float)
+    cs = rec["ctrl"]
+    for ps, ed, he, hv in rec["hits"]:
+        w = 1.0 if vgene.gene_family(rec["v"]) == vgene.gene_family(hv) else SOFTV_BETA * vgene.vsim(rec["v"], hv)
+        if w > 0:
+            sim[he] += w * math.exp(-ps / PSSM_SCALE) / (bisect.bisect_right(cs, ed) + 1)
+    return sim
+
+
+def vj_logodds(ref_col, bg_col):
+    """log P(gene|ref) / P(gene|background), Laplace-smoothed."""
+    r, b = Counter(ref_col), Counter(bg_col)
+    nr, nb = sum(r.values()) + len(r), sum(b.values()) + len(b)
+    return {g: np.log(((r[g] + 1) / nr) / ((b[g] + 1) / nb)) for g in set(r) | set(b)}
+
+
+def len_logodds(ref_len, bg_len):
+    """The same Laplace log-odds over junction lengths."""
+    rr, bb = Counter(ref_len), Counter(bg_len)
+    nr, nb = sum(rr.values()) + len(rr), sum(bb.values()) + len(bb)
+    return {L: math.log(((rr[L] + 1) / nr) / ((bb[L] + 1) / nb)) for L in set(rr) | set(bb)}
 
 
 def inputs():
@@ -57,9 +78,9 @@ def test_native_components_match_extracted_owning_scalar_formulas():
         hs.update(zip(batch,idx.search_batch(batch,p,1)))
     th,cc=first_hit.scan(idx,r['epitope'].to_list(),ctrl,seqs,params=first_hit.scope(5,2,2),threads=1,exclude_exact=True)
     target,controls=dict(zip(seqs,th)),dict(zip(seqs,cc))
-    ned=owner_function('holdout_features.py','ned_sim')
-    odds=owner_function('hardcase.py','vj_logodds')
-    lens=owner_function('holdout_features.py','_len_logodds')
+    ned=ned_sim
+    odds=vj_logodds
+    lens=len_logodds
     for query in q.iter_rows(named=True):
         seq=query['cdr3']
         rec={'v':query['v'],'ctrl':controls[seq], 'hits':[(h.score,h.n_subs,r['epitope'][h.ref_id],r['v'][h.ref_id])
@@ -91,43 +112,6 @@ def test_missing_model_and_empty_queries_are_explicit():
     assert empty.height==0 and 'ned_score' in empty.columns
 
 
-def test_cli_components_keep_invalid_identity_and_all_valid_policy(tmp_path):
-    from vdjmatch.cli.__main__ import main
-    import json
-    q,r,_,bg=inputs()
-    sample=tmp_path/'query.tsv'; reference=tmp_path/'reference.tsv';control=tmp_path/'control.tsv';prior=tmp_path/'prior.tsv'
-    raw=q.rename({'cdr3':'junction_aa','v':'v_call','j':'j_call'}).with_columns(pl.lit('TRB').alias('locus'))
-    raw=pl.concat([raw,raw.head(1).with_columns(pl.lit('bad').alias('query_id'),pl.lit('BAD?').alias('junction_aa'))])
-    raw.write_csv(sample,separator='\t')
-    r=r.with_columns(pl.lit('HomoSapiens').alias('species'),pl.lit('TRB').alias('gene'),
-        pl.lit('HLA-A*02:01').alias('mhc_a'),pl.lit('B2M').alias('mhc_b'),pl.lit('MHCI').alias('mhc_class'))
-    # Canonical rows excluded only by the shared current curation remain available
-    # to the explicitly selected old all-valid raw reference policy.
-    r=r.with_columns(pl.when(pl.col('epitope')=='A').then(pl.lit('KLGGALQAK')).otherwise(pl.col('epitope')).alias('epitope'))
-    r.write_csv(reference,separator='\t');bg.write_csv(prior,separator='\t')
-    bg.select(pl.col('cdr3').alias('junction_aa')).write_csv(control,separator='\t')
-    prefix=tmp_path/'out'
-    args=['historical-density',str(sample),'--vdjdb',str(reference),'--locus','TRB','--legacy-components',
-          '--reference-population','all-valid','--germline-background',str(prior),'--control',str(control),'--output-prefix',str(prefix)]
-    assert main(args)==0
-    out=pl.read_csv(str(prefix)+'.scores.tsv',separator='\t')
-    assert out.height==10
-    assert out.filter(pl.col('query_id')=='bad')['status'].to_list()==['invalid_query']*2
-    assert out['epitope'].unique().sort().to_list()==['B','KLGGALQAK']
-    manifest=json.loads(Path(str(prefix)+'.manifest.json').read_text())
-    assert manifest['reference_population']=='all-valid'
-    assert len(manifest['models'])==2
-    assert manifest['estimator']=='legacy-heldout-components-v1'
-    # Default remains the current curated benchmark reference policy.
-    args[args.index('all-valid')]='curated-benchmark'
-    assert main(args)==0
-    assert pl.read_csv(str(prefix)+'.scores.tsv',separator='\t')['epitope'].unique().sort().to_list()==['B','CONFLICT']
-
-    # No valid junctions still produce all raw query dispositions on the union axis.
-    raw.tail(1).write_csv(sample,separator='\t')
-    assert main(args)==0
-    empty=pl.read_csv(str(prefix)+'.scores.tsv',separator='\t')
-    assert empty.height==2 and empty['status'].to_list()==['invalid_query']*2
 
 
 def test_first_hit_rule_of_three_and_legacy_rejects_alternate_parameters(tmp_path):

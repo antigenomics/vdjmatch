@@ -209,7 +209,7 @@ def main(a):
     for _, path, _ in rows:
         if path == control_path or path.samefile(control_path):
             raise ValueError('query sample cannot also define its control population')
-    reference_path = Path(a.vdjdb).expanduser() if a.vdjdb else db.fetch_latest()
+    reference_path = Path(a.vdjdb).expanduser() if a.vdjdb else db.fetch_latest(pin=db.reference_tag())
     protected = [path for _, path, _ in rows] + [reference_path, control_path]
     if a.metadata:
         protected.append(Path(a.metadata))

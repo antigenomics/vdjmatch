@@ -51,7 +51,7 @@ def _fetch(which: str, cache: str | os.PathLike | None = None, force: bool = Fal
     out = folder / name
     with locked(out):
         if force or not valid(out):
-            from huggingface_hub import hf_hub_download  # optional dep (extras: bench/control)
+            from huggingface_hub import hf_hub_download  # optional dep (extras: control)
             src = hf_hub_download(repo_id=repo, repo_type="dataset", filename=filename,
                                   revision=revision, force_download=force,
                                   cache_dir=str(cache_dir(cache) / "hf_hub"))

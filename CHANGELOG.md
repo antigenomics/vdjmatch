@@ -1,5 +1,54 @@
 # Changelog
 
+## Unreleased
+
+**Removed.** 145 tracked files of research scratch: the comparison notebooks, the holdout
+scripts whose design the evaluation decision superseded, the `hardcase_prior*` iterations,
+the historical scoring appendix and its apparatus, and the `historical-comparisons` and
+`legacy-explanation` pages. The author's 1.3.1 audit recorded that none of the benchmark
+scripts produces an active manuscript table. The rival adapters stay: `bench/` keeps
+GIANA, iSMART, clusTCR and DeepTCR, which are the only path from a published tool back to
+its recorded row. Everything removed is in git history at `6a69e91d`. The `bench` extra is
+gone; `psutil` moved to `test` and `scikit-learn` to `diagnostics`, which is where the
+shipped code that needs them lives.
+
+**Retired.** Thirteen command-line surfaces that only reproduced an arm the deployed
+score does not use: `historical-density`, `motif-evidence`, `motif-depth`,
+`motif-position`, `anchored-motif-score`, `paired-motif-rank`, `fit-evidence`,
+`combine-evidence`, `score-policy`, `equal-tail`, `fixed-scope`, `trained-score`, and the
+legacy `neighbours` alias of `evidence`. 40 subcommands remain. The modules stay where
+live code imports them. Their documentation and their 67 tests moved to `attic/`, as did
+the four `docs/vx-formalism.rst` sections that document a non-default arm.
+
+**Added.**
+
+- `vdjmatch --version`, reporting this package, the native search core, the ingestion and
+  recombination models and the VDJdb release a run will resolve.
+- An unpinned run resolves a fixed VDJdb release rather than the newest, so the same
+  command a month later reads the same catalogue. `--pin latest` and
+  `VDJMATCH_REFERENCE_TAG=latest` opt back in; the data tag is independent of the package
+  version. `fetch_latest(pin=None)` keeps its existing meaning.
+- `VDJMATCH_NO_AUTO_FETCH`, refusing any download while still serving a release already
+  staged, and failing with the command that stages it.
+- `vdjmatch.reference`: `mark_valid_junctions`, `functional_genes`,
+  `read_repertoire_source` and `pgen_model_identity`, the four entry points an analysis
+  previously reached through private names. The private names still work.
+- `vdjmatch.provenance`, a receipt naming which build and which catalogue produced a
+  table; the annotation manifest now records the software stack beside the reference
+  digest it already carried.
+- A `Reproducing the paper` page mapping each float to the command behind it, and naming
+  what is not yet reachable from the CLI.
+
+**Fixed.** The documented substitution cost. The supplement stated
+`(4/7)(B_max - BLOSUM62)`; the shipped table is `clip(4 - BLOSUM62, 0, 4)` with zero on
+the diagonal, and the two disagree on 438 of 576 residue pairs. No computed result was
+affected -- only the description -- and the two are now pinned against each other.
+
+**Engineering.** `ruff` on the shipped tree, pinned in CI; a coverage floor at 88% against
+91.5% measured; macOS and Python 3.13 in the matrix; single-threaded numerics pinned in
+every workflow; CI fails when a gated suite would skip silently; a `tests/release/` tier
+that checks the loader against a published release archive.
+
 ## 1.3.3
 
 - Accelerate ranked replay for weighted and fractional geometries and for

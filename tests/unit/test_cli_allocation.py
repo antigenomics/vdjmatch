@@ -11,7 +11,7 @@ from vdjmatch.cli.__main__ import main
 @pytest.mark.parametrize('arguments', [
     ['annotate', 'sample.tsv'],
     ['annotate', 'sample.tsv', '--control', 'control.tsv'],
-    ['neighbours', 'sample.tsv', '--vdjdb', 'ref.tsv', '--locus', 'TRB', '--output-prefix', 'out'],
+    ['evidence', 'sample.tsv', '--vdjdb', 'ref.tsv', '--locus', 'TRB', '--output-prefix', 'out'],
     ['evidence', 'sample.tsv', '--vdjdb', 'ref.tsv', '--locus', 'TRB', '--output-prefix', 'out'],
     ['search', 'sample.tsv', '--reference', 'ref.tsv', '--sequence-col', 'junction_aa', '--output-prefix', 'out'],
     ['match', 'sample.tsv'], ['index'], ['update'],

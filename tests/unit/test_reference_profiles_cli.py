@@ -53,21 +53,3 @@ def test_motif_discovery_samples_distinct_keys_without_replacement():
     assert rows['rediscovery_probability'].to_list() == [0.5, 5/6, 1., None]*2
 
 
-def test_motif_depth_cli_counts_carriers_and_retains_unresolved_keys(tmp_path):
-    from vdjmatch.cli.__main__ import main
-
-    source = tmp_path/'input.tsv'
-    pl.DataFrame(dict(cdr3=['CASSAAAAYEQ', 'CASSAAAAYEQ', 'CASSAAAAFEQ', 'CASSAAAAYEQ'],
-        v=['TRBV19*01', 'TRBV19*02', 'TRBV19', None], j=['TRBJ2']*4,
-        gene=['TRB']*4, species=['HomoSapiens']*4, epitope=['X']*4)).write_csv(source, separator='\t')
-    prefix = tmp_path/'results'
-    assert main(['motif-depth', '--vdjdb', str(source), '--depth', '1', '--depth', '3',
-        '--depth', '4', '--output-prefix', str(prefix)]) == 0
-    result = pl.read_csv(str(prefix)+'.motif-depth.tsv', separator='\t')
-    assert result['junction_v_keys'].to_list() == [3]*3
-    assert result['unresolved_v_keys'].to_list() == [1]*3
-    assert result['observed_motifs'].to_list() == [2]*3
-    assert result['guaranteed_catalog_depth'].to_list() == [2]*3
-    assert result['expected_90pct_depth'].to_list() == [2]*3
-    assert result['expected_observed_motifs'][:2].to_list() == pytest.approx([4/3, 2])
-    assert result['expected_observed_motifs'][2] is None

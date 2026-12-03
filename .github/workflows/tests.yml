@@ -10,13 +10,45 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+# One thread everywhere. Numeric results from a threaded BLAS or a threaded Polars depend
+# on how the work was split, so a test that compares scores can pass on one runner and
+# fail on another. tests/conftest.py pins Polars; nothing pinned the rest.
+env:
+  POLARS_MAX_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  NUMEXPR_NUM_THREADS: "1"
+  VECLIB_MAXIMUM_THREADS: "1"
+
 jobs:
-  unit:
+  lint:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Pinned: an unpinned linter in a required gate fails the day its defaults widen,
+      # on someone else's release note. The selected rules are in pyproject.toml.
+      - uses: astral-sh/ruff-action@v3
+        with:
+          version: 0.15.9
+          args: check --no-cache src tests
+
+  unit:
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12"]
+        # macOS is the development platform and 3.13 is the version the local environment
+        # runs; neither was covered, so a failure on either reached a developer before CI.
+        os: [ubuntu-latest]
+        python-version: ["3.10", "3.12", "3.13"]
+        include:
+          - os: macos-latest
+            python-version: "3.12"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,7 +58,7 @@ jobs:
       - name: Install released dependencies and vdjmatch test deps
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[test,bench,diagnostics]"
+          pip install -e ".[test,diagnostics]"
       - name: Import must not need the precursor extra
         run: python -c "import vdjmatch; print(vdjmatch.__version__)"
       - name: Install the precursor extra (vdjtools carries the recombination model)
@@ -44,7 +76,40 @@ jobs:
           assert 'collapse' in signature(read_mitcr).parameters
           PYTHON
           python -c 'import vdjtools, pytest, sys; raise SystemExit(pytest.main(sys.argv[1:]))' tests/unit/test_classical.py tests/unit/test_fixed_scope.py -q
+      # A capability probe that answers False, or an extra that failed to install, makes
+      # the tests it gates skip and leaves the job green. Assert each one that gates a
+      # test here, so a silent skip is a failure instead of a quieter log.
+      - name: Assert every gated suite can actually run
+        run: |
+          python - <<'PYTHON'
+          import importlib.util, sys
+          from seqtree import Index, gapblock
+          problems = []
+          if importlib.util.find_spec("hypothesis") is None:
+              problems.append("hypothesis is not installed; the property tests would skip")
+          if not hasattr(Index, "alignment_max_batch"):
+              problems.append("seqtree has no alignment_max_batch; test_classical.py would skip")
+          if not hasattr(gapblock, "topk_batch"):
+              problems.append("seqtree has no gapblock.topk_batch; test_ranked.py would skip")
+          sys.path.insert(0, "tests")
+          from conftest import native_per_input_geometry
+          if not native_per_input_geometry():
+              problems.append("seqtree rejects per-query position weights; the per-input "
+                              "geometry tests would skip")
+          if problems:
+              sys.exit("\n".join(problems))
+          PYTHON
+
       - name: Run unit tests
-        run: python -c 'import vdjtools, pytest, sys; raise SystemExit(pytest.main(sys.argv[1:]))' -m "not slow" -ra
+        run: python -c 'import vdjtools, pytest, sys; raise SystemExit(pytest.main(sys.argv[1:]))' -m "not slow"
       - name: Verify cohort CLI/library parallelism and process-tree memory
         run: python -c 'import vdjtools, pytest, sys; raise SystemExit(pytest.main(sys.argv[1:]))' tests/test_annotation_resources.py -q
+
+      # One cell only: coverage takes the suite from about 120 s to about 160 s, and the
+      # number does not differ by interpreter. The floor is in pyproject.toml.
+      - name: Coverage floor
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: |
+          pip install coverage pytest-cov
+          python -c 'import vdjtools, pytest, sys; raise SystemExit(pytest.main(sys.argv[1:]))' \
+            -m "not slow" -q --cov --cov-report=term-missing

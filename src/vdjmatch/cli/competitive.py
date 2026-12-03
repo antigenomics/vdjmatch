@@ -9,36 +9,12 @@ def register(subparsers):
     from .vx_fixed_target import register as register_fixed_target
 
     register_fixed_target(subparsers)
-    motif = subparsers.add_parser("anchored-motif-score", help="Score TRB junctions against a fixed motif catalogue")
-    motif.add_argument("--reference", type=Path, required=True,
-                       help="TSV with target, junction_aa, v_call and j_call")
-    motif.add_argument("--queries", type=Path, required=True, help="TSV with query_id and junction_aa")
-    motif.add_argument("--motif-length", type=int, choices=(3, 4), default=3,
-                       help="Anchored motif length (default: 3)")
-    motif.add_argument("--v-gene-blend", action="store_true",
-                       help="Retrospective fixed-catalogue diagnostic with 12/17 V-gene-tagged evidence; "
-                            "requires --motif-length 4 and query v_call")
-    motif.add_argument("--output", type=Path, required=True)
-    motif.set_defaults(func=motif_main)
-
     assay = subparsers.add_parser("paired-assay-score", help="Rank one annotated paired-chain assay group")
     assay.add_argument("--distances", type=Path, required=True, help="Square NumPy .npy distance matrix")
     assay.add_argument("--queries", type=Path, required=True, help="TSV with query_id in matrix order")
     assay.add_argument("--exact-hits", type=Path, help="Optional aligned boolean .npy mask")
     assay.add_argument("--output", type=Path, required=True)
     assay.set_defaults(func=assay_main)
-
-    paired = subparsers.add_parser("paired-motif-rank", help="Refine paired ranks within a fixed target context")
-    paired.add_argument("--scores", type=Path, required=True,
-                        help="NumPy .npz with base and, without --reference, tra, trb and target_key_counts")
-    paired.add_argument("--queries", type=Path, required=True, help="TSV with query_id in matrix row order")
-    paired.add_argument("--targets", type=Path, required=True, help="TSV with full target ID in matrix column order")
-    paired.add_argument("--reference", type=Path,
-                        help="Fixed paired reference memberships for scoring motifs separately by MHC class")
-    paired.add_argument("--support-weight", type=float, required=True)
-    paired.add_argument("--conflict-weight", type=float, required=True)
-    paired.add_argument("--output", type=Path, required=True)
-    paired.set_defaults(func=paired_main)
 
     mouse = subparsers.add_parser("mouse-paired-rank",
                                   help="Rank paired mouse queries against a fixed VDJdb release")

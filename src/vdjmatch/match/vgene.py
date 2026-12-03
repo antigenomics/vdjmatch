@@ -1,7 +1,7 @@
 """V-gene similarity from germline antigen-contacting loops (CDR1 + CDR2).
 
 A V-gene match is itself a strong specificity prior (same-V CDR3 neighbours share an epitope far more
-often than cross-V ones; see ``bench/vgene_strat.py``). To extend that prior to germline-similar genes
+often than cross-V ones; see ``bench/vgene_strat.py`` (removed; in git history)). To extend that prior to germline-similar genes
 (e.g. ``TRBV5-1`` ≈ ``TRBV5-8``) we compare V genes by their germline CDR1 and CDR2 loops — the two
 principal antigen/MHC-contacting regions outside CDR3 — bundled in ``resources/vgene/human_v_cdr12.tsv``
 (first allele per family, from ``mirpy``'s IMGT region annotation). The DE-loop / "CDR2.5" sits inside

@@ -28,5 +28,5 @@ def test_setup_flags_and_runtime_initialization(tmp_path, flag):
     assert result.returncode == 0, result.stderr
     commands = log.read_text()
     tests = flag is not None
-    assert ('test,control,bench,diagnostics' in commands) == tests
+    assert ('test,control,diagnostics' in commands) == tests
     assert ('import vdjtools' in commands) == tests

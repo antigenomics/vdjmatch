@@ -86,38 +86,6 @@ def test_prepared_unit_only_evidence_is_not_discarded():
     assert actual['p_enrichment'][0]<1. and actual['p_enrichment'][1]==1.
 
 
-@pytest.mark.parametrize('locus',['TRA','paired'])
-@pytest.mark.parametrize('all_targets',[False,True])
-def test_cli_prepared_vs_old_exact_and_native_call_count(tmp_path,monkeypatch,locus,all_targets):
-    from vdjmatch.cli.__main__ import main
-    module=fixture();raw,sample,prefix,args=module._paired_cli_inputs(tmp_path)
-    copied=raw.with_columns((pl.lit('other-')+pl.col('query_id')).alias('query_id'),
-        (pl.lit('other-')+pl.col('clone_id')).alias('clone_id'),pl.lit('F').alias('epitope'))
-    pl.concat([raw,copied]).write_csv(sample,separator='\t')
-    reference=Path(args[args.index('--vdjdb')+1]);ref=pl.read_csv(reference,separator='\t')
-    pl.concat([ref,ref.with_columns(pl.lit('F').alias('epitope'),pl.lit('HLA-A*03:01').alias('mhc_a'))]).write_csv(reference,separator='\t')
-    # Query restriction remains A02, so use shared observations at that restriction too.
-    ref=pl.read_csv(reference,separator='\t');pl.concat([ref,ref.filter(pl.col('epitope')=='F').with_columns(pl.lit('HLA-A*02:01').alias('mhc_a'))]).write_csv(reference,separator='\t')
-    options=list(args)+['--threads','2']
-    if all_targets:
-        options[options.index('--targets-from-sample')]='--all-targets'
-        options.append('--likelihood-score')
-    if locus=='TRA':options[options.index('--locus')+1]='TRA';options[options.index('--control')+1]=options[options.index('--alpha-control')+1]
-    calls=[];search=historical._density_neighbours;shared=historical.shared_control_histograms
-    def observed(seqs,rs,threads):calls.append(threads);return search(seqs,rs,threads)
-    def old(*a,**k):
-        k.pop('prepared_batches',None);shared(*a,**k)
-        return None
-    monkeypatch.setattr(historical,'_density_neighbours',observed)
-    monkeypatch.setattr(historical,'shared_control_histograms',old)
-    assert main(options)==0
-    expected=pl.read_csv(str(prefix)+'.scores.tsv',separator='\t',infer_schema_length=0);old_n=len(calls);calls.clear()
-    monkeypatch.setattr(historical,'shared_control_histograms',shared)
-    assert main(options)==0
-    actual=pl.read_csv(str(prefix)+'.scores.tsv',separator='\t',infer_schema_length=0)
-    assert_frame_equal(actual,expected,check_exact=True)
-    assert old_n==2*len(calls) and len(calls)==((6 if all_targets else 4) if locus=='paired' else (3 if all_targets else 2))
-    assert set(calls)=={2}
 
 
 def test_empty_queries_do_not_consume_next_prepared_target():

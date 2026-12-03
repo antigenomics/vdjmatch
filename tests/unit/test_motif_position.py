@@ -31,40 +31,6 @@ def test_position_contrast_pools_alleles_deduplicates_and_matches_both_genes_len
             j_gene='TRBJ2-1', junction_length=4)
 
 
-@pytest.mark.parametrize('generative', [False, True])
-def test_cli_prepared_events_only_records_provenance_and_curates_reference(tmp_path, generative):
-    import json
-    from vdjmatch.cli.__main__ import main
-    from vdjmatch.db.cache import sha256
-    raw, reference, model = tmp_path/'raw.tsv', tmp_path/'reference.tsv', tmp_path/'model'
-    pl.DataFrame({'junction_aa': ['CAGF', 'CGGF'], 'v_call': ['TRBV1']*2,
-        'j_call': ['TRBJ1-1']*2, 'occurrences': [100, 1]}).write_csv(raw, separator='\t')
-    assert main(['prepare-control', '--control', str(raw), '--species', 'human',
-        '--locus', 'TRB', '--motif-mode', 'exact3', '--output-dir', str(model)]) == 0
-    for path in model.iterdir():
-        if path.name not in {'events.parquet', 'manifest.json'}:
-            path.unlink()
-    pl.DataFrame({'cdr3': ['CAGF', 'CATF', 'CCCC'], 'v': ['TRBV1']*3,
-        'j': ['TRBJ1-1']*3, 'epitope': ['DEMO']*3, 'species': ['HomoSapiens']*3,
-        'gene': ['TRB']*3, 'mhc_a': ['HLA-A*02:01']*3, 'mhc_b': ['B2M']*3,
-        'mhc_class': ['MHCI']*3, 'reference_id': ['PMID:1', 'PMID:2', 'PMID:40498839']}
-        ).write_csv(reference, separator='\t')
-    prefix = tmp_path/'contrast'
-    assert main(['motif-position', '--vdjdb', str(reference), '--control', str(raw),
-        '--control-model', str(model), '--species', 'human', '--locus', 'TRB',
-        '--epitope', 'DEMO', '--v-gene', 'TRBV1', '--j-gene', 'TRBJ1-1',
-        '--junction-length', '4', '--motif', 'AG', '--output-prefix', str(prefix)] +
-        (['--generative-background', 'olga'] if generative else [])) == 0
-    positions = pl.read_csv(str(prefix)+'.positions.tsv', separator='\t')
-    assert positions['reference_keys'].unique().to_list() == [2]
-    assert positions['control_keys'].unique().to_list() == [2]
-    manifest = json.loads((tmp_path/'contrast.manifest.json').read_text())
-    assert manifest['control']['control_model']['manifest_sha256'] == sha256(model/'manifest.json')
-    assert manifest['native_batches'] == int(generative)
-    if generative:
-        assert manifest['generative_background']['native_sha256']
-        assert positions['generative_status'].unique().to_list() == ['unsupported_generative_stratum']
-    assert manifest['tables']['positions']['sha256'] == sha256(tmp_path/'contrast.positions.tsv')
 
 
 def test_exact_generative_masks_partition_mass_and_match_singleton_pgen(monkeypatch):

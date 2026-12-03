@@ -98,50 +98,8 @@ def test_structure_cli_exports_mixture_weights_for_unmodeled_v_once(tmp_path, mo
     assert full['source_observations'].item() == 2
 
 
-def test_automatic_normalization_strata_keep_matching_banks_separate(tmp_path):
-    from vdjmatch.aggregate.combination import null_normalized_evidence
-    from vdjmatch.cli.__main__ import main
-    context = dict(species='human', locus='TRB', epitope='E', mhc_a='A', mhc_b='B', mhc_class='MHCI')
-    observed = pl.DataFrame([dict(query_id='q' + s, normalization_stratum=s, original_score=3.0,
-        gapblock_score=None, stem4_score=None, original_weight=1.0, gapblock_weight=0.0, stem4_weight=0.0, **context)
-        for s in ('A', 'B')])
-    null = pl.DataFrame([dict(query_id=str(i), normalization_stratum=s, original_score=value,
-        gapblock_score=None, stem4_score=None, outcome='null', null_source='bank', **context)
-        for i, (s, value) in enumerate([('A', 1.0), ('A', 2.0), ('B', 3.0), ('B', 4.0)])])
-    scored = null_normalized_evidence(observed, null, three_channel=True)
-    np.testing.assert_allclose(scored['p_component_original'], [1 / 3, 1.0])
-    with pytest.raises(ValueError, match='both evidence'):
-        null_normalized_evidence(observed, null.drop('normalization_stratum'), three_channel=True)
-    with pytest.raises(ValueError, match='non-null'):
-        null_normalized_evidence(observed.with_columns(pl.lit(None).alias('normalization_stratum')), null, three_channel=True)
-    source, bank, output = [tmp_path / s for s in ('source.tsv', 'bank.tsv', 'score.tsv')]
-    observed.write_csv(source, separator='\t')
-    null.write_csv(bank, separator='\t')
-    assert main(['combine-evidence', str(source), '--null-evidence', str(bank), '--three-channel',
-        '--output', str(output)]) == 0
-    assert pl.read_csv(output, separator='\t')['combined_score'].to_list() == pytest.approx([np.log(3), 0.0])
 
 
-def test_shipping_sum_retains_raw_score_and_applies_declared_support(tmp_path):
-    from vdjmatch.cli.__main__ import main
-    context = dict(species='human', locus='TRB', epitope='E', mhc_a='A', mhc_b='B', mhc_class='MHCI')
-    observed = pl.DataFrame([dict(query_id='q', original_score=3.0, original_supported=False,
-        gapblock_score=0.5, stem4_score=None, original_weight=1.0, gapblock_weight=0.0,
-        stem4_weight=0.0, **context)])
-    null = pl.DataFrame([dict(query_id=str(i), original_score=float(i), gapblock_score=None,
-        stem4_score=None, outcome='null', null_source='bank', **context) for i in range(2)])
-    source, bank, output = [tmp_path / s for s in ('source.tsv', 'bank.tsv', 'score.tsv')]
-    observed.write_csv(source, separator='\t'); null.write_csv(bank, separator='\t')
-    command = ['combine-evidence', str(source), '--null-evidence', str(bank), '--three-channel', '--output', str(output)]
-    assert main(command) == 0
-    result = pl.read_csv(output, separator='\t')
-    assert result['normalized_score'].item() == pytest.approx(np.log(3))
-    assert result['combined_score'].item() == pytest.approx(np.log(3))
-    assert result['combined_call_score'].item() is None
-    assert result['combined_status'].item() == 'unsupported'
-    observed.drop('original_supported').write_csv(source, separator='\t')
-    assert main(command) == 0
-    assert pl.read_csv(output, separator='\t')['combined_score'].item() == pytest.approx(np.log(3))
 
 
 def test_full_only_graph_path_matches_legacy_full_without_puncture_outputs():

@@ -214,13 +214,8 @@ Retained methods
 
 ``historical-density`` and ``match`` expose earlier scoring models. Their
 reference-count, density and probability fields have different definitions.
-See :doc:`legacy-explanation` for those interfaces and :doc:`scoring` for the
-current kernel and retained alternative formulas.
-
-.. toctree::
-   :hidden:
-
-   legacy-explanation
+Their field definitions are in ``vdjmatch COMMAND --help``; :doc:`scoring` covers
+the current kernel and the retained alternative formulas.
 
 Benchmark interpretation
 ------------------------
@@ -229,5 +224,3 @@ The earlier curated kernel comparison reported higher equal-task mean average
 precision than each of seven available rivals on that rival's matched task set.
 The vX benchmarks use their own reference inputs, exact-hit policy and matched
 endpoints. See :doc:`vx-formalism` for vX evidence and scope.
-See :doc:`historical-comparisons` for the earlier composition-controlled matrix
-and positional-weighting studies, which use their own evaluation designs.

@@ -1,4 +1,11 @@
-"""Immutable reference cache with bounded, process-coordinated atomic publication."""
+"""Immutable reference inputs, with bounded, process-coordinated atomic publication.
+
+This directory holds DOWNLOADED PUBLISHED ARCHIVES and nothing else. Every file in it is
+verified against the release manifest and SHA256SUMS before it is published into place.
+No computed value is ever written here and none is ever read back into a later run: a
+result is recomputed from the raw inputs every time. The module is named "cache" because
+that is what the directory is to the downloader, not because anything computed is stored.
+"""
 
 from __future__ import annotations
 

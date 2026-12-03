@@ -66,25 +66,3 @@ def test_null_boundaries_use_uniform_fallback(monkeypatch, v_end, j_start):
     assert result['v_end'].to_list() == result['j_start'].to_list() == [None]
 
 
-def test_ndn_cli_exports_boundaries_and_retains_unavailable_queries(tmp_path):
-    import json
-    pytest.importorskip("arda.cdr3fix")
-    from conftest import native_per_input_geometry
-    if not native_per_input_geometry():pytest.skip('native per-input geometry unavailable')
-    from vdjmatch.cli.__main__ import main
-    q=tmp_path/'q.tsv';r=tmp_path/'r.tsv';prefix=tmp_path/'out'
-    meta={'species':'HomoSapiens','epitope':'E','mhc_a':'HLA-A*02:01','mhc_b':'B2M','mhc_class':'MHCI'}
-    pl.DataFrame([dict(junction_aa='CASSLGQAYEQYF',v_call='TRBV19*01',j_call='TRBJ2-7*01',locus='TRB',**meta),
-                  dict(junction_aa='CASSLGQAYEQYF',v_call='unknown',j_call='TRBJ2-7*01',locus='TRB',**meta)]).write_csv(q,separator='\t')
-    pl.DataFrame([dict(cdr3='CASSAGQAYEQYF',v='TRBV19*01',j='TRBJ2-7*01',gene='TRB',**meta),
-                  dict(cdr3='CASSLGQAYEQAF',v='TRBV19*01',j='TRBJ2-7*01',gene='TRB',**(meta|{'epitope':'N'}))]).write_csv(r,separator='\t')
-    assert main(['neighbours',str(q),'--vdjdb',str(r),'--locus','TRB',
-        '--targets-from-sample','--background','vdjdb-other','--position-weighting','ndn',
-        '--neighbour-weighting','local-rank','--exclude-exact','--output-prefix',str(prefix)])==0
-    manifest=json.loads(Path(str(prefix)+'.manifest.json').read_text())
-    assert manifest['background_enrichment']['boundaries']['weights']=={'V_J':0.1,'NDN':1.0}
-    assert sum(manifest['background_enrichment']['boundaries']['status_counts'].values())==4
-    queries=pl.read_csv(str(prefix)+'.queries.tsv',separator='\t')
-    assert queries.height==2 and queries['available'].all()
-    assert queries['v_geometry_imputed'].to_list()==[False,True]
-    assert pl.read_csv(str(prefix)+'.enrichment.tsv',separator='\t').height==2

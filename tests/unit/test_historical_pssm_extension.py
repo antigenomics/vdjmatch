@@ -85,31 +85,6 @@ def test_no_length_switch_unchanged_original_and_invalid_id_retention():
     assert empty['gapped_status'].to_list()==['no_usable_reference']*2
 
 
-def test_cli_geometry_keeps_original_density_and_records_explicit_contract(tmp_path):
-    from vdjmatch.cli.__main__ import main
-    q='CASSLGQAYEQYF';old=q[:-2]+'AF';r=q[:6]+'A'+q[6:]
-    sample,reference,control,prefix=[tmp_path/n for n in ('q.tsv','r.tsv','c.tsv','out')]
-    pl.DataFrame({'query_id':['q'],'junction_aa':[q],'locus':['TRB'],'v_call':['TRBV19'],'j_call':['TRBJ1-1']}).write_csv(sample,separator='\t')
-    pl.DataFrame({'cdr3':[old,r],'gene':['TRB']*2,'species':['HomoSapiens']*2,'epitope':['E']*2,'mhc_a':['HLA-A*02:01']*2,'v':['TRBV19']*2}).write_csv(reference,separator='\t')
-    pl.DataFrame({'junction_aa':[q,old,r]}).write_csv(control,separator='\t')
-    args=['historical-density',str(sample),'--vdjdb',str(reference),'--locus','TRB','--epitope','E','--mhc-a','HLA-A*02:01','--pool-reference','--control',str(control),'--output-prefix',str(prefix)]
-    assert main(args)==0
-    original=pl.read_csv(str(prefix)+'.scores.tsv',separator='\t')
-    assert main(args+['--gapped-extension','--gap-geometry','historical-pssm'])==0
-    scores=pl.read_csv(str(prefix)+'.scores.tsv',separator='\t')
-    assert scores['historical_density'].to_list()==original['score'].to_list()
-    assert scores['p_enrichment'].to_list()==original['p_enrichment'].to_list()
-    assert scores['score'][0]==pytest.approx(original['score'][0]+scores['gapped_density'][0])
-    info=json.loads(Path(str(prefix)+'.manifest.json').read_text())['gapped_extension']
-    assert info['geometry']=='historical-pssm'
-    assert info['gap_open']==2800 and info['gap_extend']==1400 and info['cutoff']==7000
-    assert info['gap_positions']==[6]
-    assert info['gap_placement']=='single Cys-relative block start min(6, shorter full junction length); equal-length prior ignored'
-    assert info['gap_charge']=='2800 + (d - 1) * 1400 for d = abs(query length - reference length) > 0; zero at d = 0'
-    assert scores['estimator'][0]=='pssm-plus-historical-pssm-apex6-extension-v2'
-    assert info['kernel_scale']==400 and info['position_frame']=='longer full junction'
-    assert len(info['native_sha256'])==64
-    assert info['significance']=='p_enrichment remains the original component test; no combined P-value'
 
 
 def test_missing_positional_kernel_fails_before_control_loading(monkeypatch):

@@ -1,6 +1,6 @@
 """Explicit cohort release gate: native budgets, parity and summed process-tree RSS.
 
-Run with test/bench extras: python -m pytest tests/test_annotation_resources.py -q.
+Run with the test extra: python -m pytest tests/test_annotation_resources.py -q.
 Synthetic junctions only; this does not recompute a scientific benchmark.
 """
 import json
@@ -15,7 +15,7 @@ import pytest
 
 
 def _measured(command, report, threads):
-    psutil = pytest.importorskip("psutil", reason="resource gate needs vdjmatch[bench]")
+    psutil = pytest.importorskip("psutil", reason="resource gate needs vdjmatch[test]")
     started = time.monotonic()
     peak = children = 0
     env = dict(os.environ, POLARS_MAX_THREADS=str(threads), OPENBLAS_NUM_THREADS="1",

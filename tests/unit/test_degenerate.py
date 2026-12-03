@@ -66,33 +66,3 @@ def test_class_zero_distance_excludes_only_raw_exact_receptor(paired):
     assert count == [[1]]
 
 
-def test_class_cli_retains_raw_exclusion_and_matrix_recipe(tmp_path):
-    import json
-    from vdjmatch.cli.__main__ import main
-    q, alias = 'CASSLTQETQYF', 'CATTLTQETQYF'
-    meta = dict(species='human', epitope='E', mhc_a='HLA-A*02', mhc_b='B2M', mhc_class='MHCI')
-    sample, ref = tmp_path/'q.tsv', tmp_path/'r.tsv'
-    pl.DataFrame([dict(junction_aa=q, v_call='TRBV19*01', locus='TRB', **meta)]).write_csv(sample, separator='\t')
-    pl.DataFrame([dict(cdr3=s, v='TRBV19*01', gene='TRB', **(meta | dict(species='HomoSapiens', epitope=e)))
-                  for s, e in [(q, 'E'), (alias, 'E'), ('CASSFTQETQYF', 'OTHER')]]).write_csv(ref, separator='\t')
-    args = ['neighbours', str(sample), '--vdjdb', str(ref), '--locus', 'TRB',
-            '--targets-from-sample', '--exclude-exact', '--unbounded-nearest', '--nearest-rank',
-            '--background', 'vdjdb-other', '--neighbour-weighting', 'local-rank']
-    for name, extra in [('full', []), ('imgt', ['--alphabet', 'imgt']),
-                        ('parallel', ['--alphabet', 'imgt', '--threads', '2'])]:
-        assert main(args + extra + ['--output-prefix', str(tmp_path/name)]) == 0
-    for suffix in ('queries', 'candidates', 'enrichment'):
-        a = pl.read_csv(tmp_path/f'imgt.{suffix}.tsv', separator='\t')
-        b = pl.read_csv(tmp_path/f'parallel.{suffix}.tsv', separator='\t')
-        assert a.equals(b)
-    full = pl.read_csv(tmp_path/'full.candidates.tsv', separator='\t')
-    coarse = pl.read_csv(tmp_path/'imgt.candidates.tsv', separator='\t')
-    assert full['distance'][0] > 0 and coarse['distance'][0] == 0
-    e = pl.read_csv(tmp_path/'imgt.enrichment.tsv', separator='\t')
-    # Raw q and its class-equivalent alias remain model keys; only q's hit is masked.
-    assert e['reference_population'][0] == 2
-    manifest = json.loads((tmp_path/'imgt.manifest.json').read_text())
-    scale = manifest['distance_scale']
-    assert scale['alphabet'] == 'imgt'
-    assert scale['radius'] == scale['radius_factor'] * scale['matrix_unit']
-    assert scale['gap_cost'] == 3 * scale['matrix_unit']

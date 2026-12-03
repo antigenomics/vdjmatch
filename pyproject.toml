@@ -29,20 +29,14 @@ dependencies = [
 cli = ["tqdm"]                    # optional progress bars for precursor/legacy scan workflows
 # Optional numerical analysis dependencies for the precursor command.
 precursor = ["numpy"]
-test = ["pytest>=7.4", "hypothesis", "biopython>=1.84"]
-# bench/ is deliberately absent from both the wheel and the sdist, so this extra
-# declares dependencies for code a user never receives. It is kept because it is
-# how the benchmark environment is installed from a checkout:
-#     uv pip install -e '.[bench]'
-bench = ["psutil", "huggingface_hub", "matplotlib", "seaborn", "scikit-learn", "rapidfuzz"]  # HF benchmark; matplotlib/seaborn: boxplots; scikit-learn/rapidfuzz: AUC0.1 + clustering internal metrics
+test = ["pytest>=7.4", "hypothesis", "biopython>=1.84", "psutil"]  # psutil: the process-tree resource gate
 control = ["seqtree[control]", "huggingface_hub"]  # TRA/mouse controls beyond bundled human TRB
 ndn = ["arda-mapper>=2.38.3"]       # opt-in fixed V/J versus NDN geometry
 ods = ["ezodf"]                   # read supplied comparison golden .ods tables in tests
-diagnostics = ["leidenalg>=0.11,<0.13"]  # seeded Leiden; Chao/bootstrap reuse vdjtools
+diagnostics = ["leidenalg>=0.11,<0.13", "scikit-learn"]  # seeded Leiden; scikit-learn for match.chemistry and the neighbours report
 # `marimo edit docs/notebooks/precursor_compendium.py` -- the interactive walkthrough of
 # prediction against measured naive precursor frequency. matplotlib draws its figures.
 notebook = ["marimo", "matplotlib", "huggingface_hub"]
-vdjam = ["biopython>=1.84"]       # bench/gen_vdjam.py: BLOSUM62 baseline (mirpy-lib added for V/J trimming model)
 
 [project.scripts]
 vdjmatch = "vdjmatch.cli.__main__:main"
@@ -54,8 +48,58 @@ Documentation = "https://antigenomics.github.io/vdjmatch/"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# -ra prints the reason for every skip and xfail, so an optional-dependency suite that
+# quietly skips to zero is visible in the CI log rather than reading as a pass.
+# --durations names the slowest tests, which is how the one `slow` test was found.
+addopts = "-ra --durations=25"
 markers = [
     "slow: excluded from the default CI run (`pytest -m 'not slow'`)",
+    # A tier that differs by INPUT, not by speed: it needs a published release archive,
+    # named by VDJMATCH_REFERENCE_ZIP, and skips everywhere that archive is absent.
+    # Run it with `pytest tests/release -q`.
+    "release: needs a published VDJdb release archive (VDJMATCH_REFERENCE_ZIP)",
+]
+
+[tool.coverage.run]
+source = ["src/vdjmatch"]
+branch = true
+
+[tool.coverage.report]
+# Measured 3 December 2026: 91.5% over 19,069 statements. The floor is set below that
+# with headroom so it catches a regression rather than ratcheting on every commit. It is
+# a separate CI step, not part of addopts: the suite runs in about 120 s and coverage
+# takes it to about 160 s, which is over the budget the repository keeps for the default
+# tier. The thin modules are the repertoire CLIs (cli/repertoire_tcrnet.py at 23%,
+# cli/repertoire_enrichment.py at 38%), which are M3 work under a standing author hold.
+fail_under = 88
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+src = ["src"]
+line-length = 120
+
+[tool.ruff.lint]
+# Correctness rules only. The repository writes compact one-line suites and defers heavy
+# imports into function bodies on purpose, so the E4/E7 style families are not selected:
+# enforcing them would rewrite about a thousand lines to no benefit.
+select = ["E9", "F"]
+ignore = [
+    # Three rules are deferred rather than disabled, with what they currently report:
+    #   F401  12 unused imports, several of them deliberate availability probes
+    #         (cli/coverage.py imports igraph and leidenalg only to see whether they
+    #         are installed), which want a `# noqa: F401` and a reason, not a deletion.
+    #   F841   3 unused locals.
+    "F401",
+    "F841",
+    #   F821  14 reports in evalue/combined.py and evalue/compact_combined.py, all of
+    #         them wrong. They name `seen`, `maxima` and `count` inside a closure;
+    #         CPython's own symtable resolves all three as free variables correctly
+    #         bound in the enclosing scope, and minimal reproductions of every obvious
+    #         trigger (a closure in a loop, a comprehension in the loop header, a `del`
+    #         in the enclosing scope) pass under the same ruff build. Selecting it would
+    #         mean fourteen noqa comments asserting something untrue about the code.
+    "F821",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -64,5 +108,5 @@ packages = ["src/vdjmatch"]
 # shipped automatically by hatchling — no force-include needed.
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "skills", "examples", "docs/*.rst", "docs/conf.py", "docs/notebooks", "docs/_static", "docs/_templates", "appendix/*.tex", "pyproject.toml", "README.md", "LICENSE*", "setup.sh"]
+include = ["src", "tests", "skills", "examples", "docs/*.rst", "docs/conf.py", "docs/notebooks", "docs/_static", "docs/_templates", "appendix/score-derivation.tex", "pyproject.toml", "README.md", "LICENSE*", "setup.sh"]
 exclude = ["/attic/", "**/*_local.md", "AGENTS.md", "**/__pycache__", "**/.ipynb_checkpoints"]

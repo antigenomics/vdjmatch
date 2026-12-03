@@ -9,7 +9,7 @@ from vdjmatch.config import Params
 from vdjmatch.cli import __main__ as cli
 
 
-@pytest.mark.parametrize('command', ['motif-evidence', 'fit-evidence', 'combine-evidence'])
+@pytest.mark.parametrize('command', ['paired-score'])
 @pytest.mark.parametrize('threads', [None, 1, 2])
 def test_evidence_cli_caps_table_and_blas_threads_before_import(command, threads):
     import os
@@ -17,11 +17,9 @@ def test_evidence_cli_caps_table_and_blas_threads_before_import(command, threads
     import sys
     env=dict(os.environ, OPENBLAS_NUM_THREADS='8', OMP_NUM_THREADS='8')
     env.pop('POLARS_MAX_THREADS',None)
-    args=([command,'unused','--vdjdb','unused','--locus','TRB','--output-prefix','unused']
-          if command=='motif-evidence' else
-          [command,'unused',*(['--model','unused'] if command=='fit-evidence' else ['--fixed','--output','unused'])])
+    args=[command,'unused','--input-manifest','unused','--output-prefix','unused']
     code=f'''import json,os,sys
-from vdjmatch.cli import motifs,combination
+from vdjmatch.cli import paired_score
 def probe(a):
     assert 'polars' not in sys.modules, 'CLI parser imported Polars before thread budgets'
     import numpy,scipy.linalg,polars as pl
@@ -29,7 +27,7 @@ def probe(a):
     print(json.dumps({{'table':pl.thread_pool_size(),'blas':[p['num_threads'] for p in threadpool_info() if p['user_api']=='blas'],
                       'kernel_env':[os.environ[k] for k in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS','VECLIB_MAXIMUM_THREADS')]}}))
     return 0
-motifs.main=combination.main=probe
+paired_score.main=probe
 from vdjmatch.cli.__main__ import main
 main({args!r}+{(['--threads',str(threads)] if threads is not None else [])!r})
 '''
@@ -207,7 +205,7 @@ def test_raw_airr_control_rejects_bare_cdr3_with_only_j_call(tmp_path):
         raw_background("TRB", "human", path)
 
 
-@pytest.mark.parametrize("command,module", [("historical-density","historical"),("annotate","neighbours")])
+@pytest.mark.parametrize("command,module", [("annotate","neighbours")])
 @pytest.mark.parametrize("limit,expected", [("4", 4), (None, 12), ("99", 12)])
 def test_cli_preserves_parent_table_thread_cap(limit,expected,command,module):
     import os
@@ -243,7 +241,7 @@ with patch('vdjtools.cores.available_cores', return_value=12):
 def test_cli_rejects_invalid_parent_table_thread_cap(monkeypatch,capsys,limit):
     monkeypatch.setenv("POLARS_MAX_THREADS",limit)
     with pytest.raises(SystemExit) as error:
-        cli.main(['historical-density','unused','--vdjdb','unused','--locus','TRB',
+        cli.main(['evidence','unused','--vdjdb','unused','--locus','TRB',
                   '--threads','1','--output-prefix','unused'])
     assert error.value.code==2
     assert 'POLARS_MAX_THREADS must be a positive integer' in capsys.readouterr().err

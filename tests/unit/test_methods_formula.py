@@ -2,7 +2,11 @@
 
 A reader of the paper gets one equation for the rank score,
 
-    s_i = -mu_i + log2[ ((h_i + 1/2)/(N+1)) / ((b_i + 1/2)/(M+1)) ],
+    s_i = -mu_i + log2[ ((h_i + 1/2)/(N+1)) / ((b_i + 1/2)/(C+1)) ],
+
+where N and C are the fixed sizes of the target and compatible other-peptide pools. The
+competing pool was called M until 2 December 2026, which made M both that size and the
+paired marginal evidence of equation (2) two paragraphs later.
 
 averaged over the first max(1, ceil(log N)) eligible ranks with weights 1/i.
 The shipped code computes it with partitions, bincounts and three fast paths

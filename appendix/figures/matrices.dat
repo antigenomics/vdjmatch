@@ -1,9 +1,0 @@
-i name prauc
-0 VDJAM 0.524
-1 VDJAM-region 0.529
-2 unit 0.543
-3 BLOSUM62 0.564
-4 structural 0.564
-5 PAM250 0.572
-6 VDJAMr 0.581
-7 BLOSUM+possig 0.598

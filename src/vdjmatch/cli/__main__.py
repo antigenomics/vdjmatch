@@ -57,7 +57,10 @@ def _flat_table(frame):
 
 def _cmd_update(a: argparse.Namespace) -> int:
     db = __getattr__("db")
-    path = db.fetch_latest(asset=a.asset, pin=a.pin, force=a.force, cache=a.cache)
+    # With no --pin, the pinned reference rather than whatever is newest, so two
+    # unpinned runs a month apart cache the same catalogue. --pin latest opts out.
+    path = db.fetch_latest(asset=a.asset, pin=a.pin or db.reference_tag(),
+                           force=a.force, cache=a.cache)
     print(f"VDJdb {a.asset} cached at {path}")
     _prepare_reference(path, asset=a.asset, threads=a.threads)
     return 0
@@ -78,7 +81,8 @@ def _prepare_reference(path, *, asset="default", species=None, threads=4):
 def _cmd_index(a: argparse.Namespace) -> int:
     path = a.vdjdb
     if path is None:
-        path = __getattr__("db").fetch_latest(asset=a.asset, pin=a.pin, cache=a.cache)
+        path = __getattr__("db").fetch_latest(asset=a.asset, pin=a.pin or __getattr__("db").reference_tag(),
+                                              cache=a.cache)
     _prepare_reference(path, asset=a.asset, species=a.species, threads=a.threads)
     return 0
 
@@ -222,7 +226,7 @@ def _cmd_match(a: argparse.Namespace) -> int:
         raise ValueError("--reference-format labels requires --reference")
     if reference is None:
         reference = db.fetch_latest(
-            asset=a.asset, pin=a.pin, cache=getattr(a, "cache", None)
+            asset=a.asset, pin=a.pin or db.reference_tag(), cache=getattr(a, "cache", None)
         )
     reference_species = None if p.species == "any" else p.species
     control_species = getattr(a, "control_species", None) or reference_species
@@ -295,6 +299,11 @@ def _cmd_match(a: argparse.Namespace) -> int:
     matrix = match.load_vdjam() if p.matrix == "vdjam" else ""
     Path(a.output_prefix).parent.mkdir(parents=True, exist_ok=True)
     p.to_json(f"{a.output_prefix}.params.json")
+    # The scorer settings say what rule was applied; the receipt beside them says by which
+    # build and against which catalogue, which is the question a table raises months later.
+    from .. import provenance
+
+    provenance.stamp(a.output_prefix, reference=reference if isinstance(reference, (str, Path)) else None)
     for sample, name in zip(a.samples, names):
         t0 = time.perf_counter()
         res = annotate_sample(
@@ -555,6 +564,35 @@ notes:
 """
 
 
+class _VersionAction(argparse.Action):
+    """Report the whole stack, not just this package.
+
+    A result produced by vdjmatch depends on the native search core and the ingestion
+    and recombination models as much as on this code, and a reproduction recipe that
+    names only one of the four cannot be replayed. Each line is best effort: a missing
+    optional dependency prints as absent rather than failing the command.
+    """
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        import importlib.metadata as metadata
+
+        from .. import __version__
+
+        print(f"vdjmatch {__version__}")
+        for name in ("seqtree", "vdjtools", "arda-mapper", "polars", "scipy"):
+            try:
+                print(f"  {name} {metadata.version(name)}")
+            except metadata.PackageNotFoundError:
+                print(f"  {name} not installed")
+        try:
+            from ..db.vdjdb import reference_tag
+
+            print(f"  vdjdb reference {reference_tag()}")
+        except Exception as exc:                                  # pragma: no cover - defensive
+            print(f"  vdjdb reference unresolved ({exc.__class__.__name__})")
+        parser.exit()
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The complete command-line parser, with every subcommand registered.
 
@@ -567,6 +605,15 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=_EXAMPLES,
     )
+    # Eager, so `vdjmatch --version` answers before the required subcommand is enforced.
+    # Without it the parser replied "the following arguments are required: cmd", which is
+    # not an answer to the question anyone asks first of an installed tool.
+    # dest and default suppressed, as argparse's own version action does: the annotation
+    # runner forwards the parsed namespace as scorer options, so an extra `version` key
+    # there is rejected as an unknown option by every annotate invocation.
+    p.add_argument("--version", "-V", action=_VersionAction, nargs=0,
+                   dest=argparse.SUPPRESS, default=argparse.SUPPRESS,
+                   help="print vdjmatch, its pinned dependency stack and the reference tag")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     up = sub.add_parser("update", help="fetch/cache the latest VDJdb release")
@@ -900,14 +947,7 @@ def build_parser() -> argparse.ArgumentParser:
     from .search import register as register_search
 
     register_search(sub)
-    from .historical import register as register_historical
-    register_historical(sub)
-    from .motifs import register as register_motifs
-    register_motifs(sub)
-    from .combination import register as register_combination
-    register_combination(sub)
     from .neighbours import register as register_neighbours
-    register_neighbours(sub)
     evidence = register_neighbours(sub, name="evidence")
     annotation = register_neighbours(sub,name="annotate")
     # Reuse annotation's model without changing the calibrated scorer source.
@@ -956,8 +996,6 @@ def build_parser() -> argparse.ArgumentParser:
             annotation._optionals._group_actions.remove(action)
             advanced._group_actions.append(action)
     annotation.set_defaults(func=_cmd_annotate, selection_only=True)
-    from .equal_tail import register as register_equal_tail
-    register_equal_tail(sub)
     from .pgen import register as register_pgen
     register_pgen(sub)
     from .calibration import register as register_calibration
@@ -970,8 +1008,6 @@ def build_parser() -> argparse.ArgumentParser:
     register_reference_confusion(sub)
     from .reference_profiles import register as register_reference_profiles
     register_reference_profiles(sub)
-    from .motif_depth import register as register_motif_depth
-    register_motif_depth(sub)
     from .reference_rule_scores import register as register_reference_rule_scores
     register_reference_rule_scores(sub)
     from .paired_labels import register as register_paired_labels
@@ -994,8 +1030,6 @@ def build_parser() -> argparse.ArgumentParser:
     register_diagnostics(sub)
     from .control_model import register as register_control_model
     register_control_model(sub)
-    from .motif_position import register as register_motif_position
-    register_motif_position(sub)
     from .competitive import register as register_competitive
     register_competitive(sub)
     from .paired_vx_base import register as register_paired_vx_base
@@ -1004,8 +1038,6 @@ def build_parser() -> argparse.ArgumentParser:
     register_paired_vx_evalue(sub)
     from .reference_pairing import register as register_reference_pairing
     register_reference_pairing(sub)
-    from .score_policy import register as register_score_policy
-    register_score_policy(sub)
     from .reference_density import register as register_reference_density
     register_reference_density(sub)
     from .repertoire_enrichment import register as register_repertoire_enrichment
@@ -1016,9 +1048,6 @@ def build_parser() -> argparse.ArgumentParser:
     register_repertoire_exact(sub)
     from .repertoire_report import register as register_repertoire_report
     register_repertoire_report(sub)
-    from .fixed_scope import register as register_fixed_scope
-    register_fixed_scope(sub)
-    register_fixed_scope(sub, trained=True)
 
     return p
 
@@ -1052,7 +1081,7 @@ def main(argv: list[str] | None = None) -> int:
     original_kernels = {key: os.environ.get(key) for key in kernel_env}
     a = p.parse_args(argv)
     native_threads = None
-    evidence_commands = {"equal-tail", "motif-evidence", "fit-evidence", "combine-evidence", "database-evidence"}
+    evidence_commands = {"database-evidence"}
     evidence_commands.add('paired-score')
     evidence_commands.update({'vx-base', 'paired-vx-base', 'mouse-paired-rank'})
     evidence_commands.add('repertoire-exact')

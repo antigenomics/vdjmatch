@@ -85,105 +85,10 @@ def test_anchored_tetramer_uses_longer_windows():
     assert np.isneginf(result[1]).all()
 
 
-def test_anchored_v_gene_blend_cli_replays_fixed_catalogue(tmp_path):
-    from vdjmatch.cli.__main__ import main
-
-    reference = tmp_path / "reference.tsv"
-    reference.write_text(
-        "target\tjunction_aa\tv_call\tj_call\n"
-        "A\tCASAAAAFF\tV1*01\tJ1\nA\tCASAAAAFF\tV1*01\tJ1\n"
-        "A\tCASAAAAFF\tV1*01\t\nB\tCASAAAAFF\tV2*01\tJ1\n"
-    )
-    queries = tmp_path / "queries.tsv"
-    queries.write_text("query_id\tjunction_aa\tv_call\n01\tCASAAAAFF\tV1*02\n02\tCASAAAFF\t\n")
-    output = tmp_path / "scores.tsv"
-    assert main(["anchored-motif-score", "--reference", str(reference), "--queries", str(queries),
-                 "--motif-length", "4", "--v-gene-blend", "--output", str(output)]) == 0
-    calls = pl.read_csv(output, separator="\t", schema_overrides={"query_id": pl.String})
-    sizes = np.array([4, 3])
-    ordinary = np.log((np.array([2, 1]) + 2 * (4 / 5)) / (sizes * (4 / 5)))
-    tagged = np.log((np.array([2, 0]) + 2 * (3 / 5)) / (sizes * (3 / 5)))
-    expected = (5 * ordinary + 12 * tagged) / 17
-    np.testing.assert_array_equal(calls["score"][:2].to_numpy().view("u8"), expected.view("u8"))
-    assert calls.filter(pl.col("winner")).select("query_id", "target").rows() == [("01", "A")]
-    assert np.isneginf(calls["score"][2:].to_numpy()).all()
-    assert not calls["tied_maximum"].any()
 
 
-def test_research_score_cli_keeps_output_identity(tmp_path):
-    from vdjmatch.cli.__main__ import main
-
-    queries = tmp_path / "queries.tsv"
-    queries.write_text("query_id\tjunction_aa\n01\tCASAAAFF\n02\tCASRRRFF\n")
-    reference = tmp_path / "reference.tsv"
-    reference.write_text(
-        "target\tjunction_aa\tv_call\tj_call\nA\tCASAAAFF\tV1\tJ1\n"
-        "A\tCASAAAFF\tV1\tJ1\nB\tCASRRRFF\tV1\tJ1\n"
-    )
-    output = tmp_path / "scores.tsv"
-    assert main(["anchored-motif-score", "--reference", str(reference), "--queries",
-                 str(queries), "--output", str(output)]) == 0
-    calls = pl.read_csv(output, separator="\t", schema_overrides={"query_id": pl.String})
-    assert calls.filter(pl.col("winner")).select("query_id", "target").rows() == [("01", "A"), ("02", "B")]
-    distances = tmp_path / "distances.npy"
-    np.save(distances, [[0, 3], [3, 0]])
-    assert main(["paired-assay-score", "--distances", str(distances), "--queries",
-                 str(queries), "--output", str(output)]) == 0
-    assert output.read_text() == "query_id\tscore\n01\t-3.0\n02\t-3.0\n"
-    targets = tmp_path / "targets.tsv"
-    targets.write_text("target\nA\nB\n")
-    scores = tmp_path / "rank-input.npz"
-    np.savez(scores, base=[[-1, -3], [-1, -1]], tra=[[0, -1], [0, 0]],
-             trb=[[0, -2], [0, 0]], target_key_counts=[5, 6])
-    assert main(["paired-motif-rank", "--scores", str(scores), "--queries", str(queries),
-                 "--targets", str(targets), "--support-weight", "0", "--conflict-weight",
-                 "4", "--output", str(output)]) == 0
-    assert output.read_text() == "query_id\ttarget\tscore\n01\tA\t-1.0\n01\tB\t-11.0\n02\tA\t-1.0\n02\tB\t-1.0\n"
 
 
-def test_paired_motif_cli_rebuilds_fixed_class_memberships(tmp_path):
-    import polars as pl
-
-    from vdjmatch.cli.__main__ import main
-
-    path = {stem: tmp_path / (stem + ".tsv") for stem in ("queries", "targets", "reference", "output")}
-    junctions = ("junction_aa_alpha", "junction_aa_beta")
-    queries = pl.DataFrame({"query_id": ["01", "02"], junctions[0]: ["CASAAAFF", "CASRRRFF"],
-                            junctions[1]: ["CASRRRFF", "CAS"]})
-    targets = pl.DataFrame({"target": ["B", "C", "A"], "mhc_class": ["MHCI", "MHCII", "MHCI"]})
-    members = pl.DataFrame([
-        ("p1", "A", "CASAAAFF", "CASRRRFF"),
-        ("p1", "B", "CASAAAFF", "CASRRRFF"),
-        ("p2", "A", "CASAAAFF", "CASAAAFF"),
-        ("p3", "A", "CASAAAFF", "CASAAAFF"),
-        ("p1", "C", "CASAAAFF", "CASRRRFF"),
-        ("p5", "C", "CASAAAFF", "CASAAAFF"),
-        ("p6", "C", "CASAAAFF", "CASAAAFF"),
-    ], schema=["reference_key", "target", *junctions], orient="row")
-    for name, frame in (
-        ("queries", queries), ("targets", targets),
-        ("reference", pl.concat([members, members.head(1)])),
-    ):
-        frame.write_csv(path[name], separator="\t")
-    base = np.array([[-1, -3, -2], [-1, -1, -2]])
-    archive = tmp_path / "base.npz"
-    np.savez(archive, base=base)
-    assert main(["paired-motif-rank", "--scores", str(archive), "--queries", str(path["queries"]),
-                 "--targets", str(path["targets"]), "--reference", str(path["reference"]),
-                 "--support-weight", "0", "--conflict-weight", "4", "--output", str(path["output"])]) == 0
-    expected = []
-    for chain in junctions:
-        pairs = list(members.select("target", chain).iter_rows())
-        class_i = anchored_motif_scores([pair for pair in pairs if pair[0] != "C"], queries[chain], ["B", "A"])
-        class_ii = anchored_motif_scores([pair for pair in pairs if pair[0] == "C"], queries[chain], ["C"])
-        expected.append(np.column_stack((class_i[:, 0], class_ii[:, 0], class_i[:, 1])))
-    scores = paired_motif_ranking_scores(base, *expected, [1, 3, 3], support_weight=0, conflict_weight=4)
-    actual = pl.read_csv(path["output"], separator="\t", schema_overrides={"query_id": pl.String})
-    assert actual.select("query_id", "target").rows() == [
-        (query, target) for query in queries["query_id"] for target in targets["target"]
-    ]
-    assert np.any(scores != base)
-    np.testing.assert_array_equal(actual["score"].to_numpy().reshape(base.shape), scores)
 
 
 def test_frozen_paired_base_masks_hits_in_both_lists_and_preserves_unsupported_rows(monkeypatch):

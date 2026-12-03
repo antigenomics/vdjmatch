@@ -534,7 +534,7 @@ def stem_penalty(queries, references, *, depth=STEM_DEPTH_DEFAULT, weight=1.0, c
     Returns an integer ``(len(queries), len(references))`` matrix in native cost units,
     ready to add to :func:`distance_matrix` output.
 
-    Naming: ``bench/holdout_stem_apex.py`` uses "stem" for a different object -- the
+    Naming: ``bench/holdout_stem_apex.py`` (removed; in git history) uses "stem" for a different object -- the
     k-mers touching the first/last three residues, contrasted there against the loop
     "apex". The two are not the same construction, but they do cover the same germline
     frame, and that benchmark's finding is consistent with this term's behaviour: the

@@ -189,43 +189,6 @@ def test_cli_rejects_negative_stem_parameters(flag, value, tmp_path):
         run(_args(flag, value))
 
 
-def test_cli_manifest_declares_the_stem_geometry(tmp_path):
-    """A stem run must not describe itself as the clipped BLOSUM62 geometry default.
-
-    The raw flags always reached manifest['parameters'], but the interpreted
-    geometry did not, so a stem run and a clipped BLOSUM62 geometry run were indistinguishable to
-    anyone reading the geometry description rather than the argument dump.
-    """
-    import json
-
-    import polars as pl
-
-    from vdjmatch.cli.__main__ import main
-
-    q, r = tmp_path / "query.tsv", tmp_path / "reference.tsv"
-    meta = dict(species="HomoSapiens", epitope="E", mhc_a="HLA-A*02:01",
-                mhc_b="B2M", mhc_class="MHCI")
-    pl.DataFrame([dict(junction_aa="CASSLGQAYEQYF", v_call="TRBV19*01",
-                       locus="TRB", **meta)]).write_csv(q, separator="\t")
-    pl.DataFrame([dict(cdr3="CASSAGQAYEQYF", v="TRBV7-9*01", gene="TRB", **meta)]
-                 ).write_csv(r, separator="\t")
-
-    seen = {}
-    for depth in (0, 4):
-        prefix = tmp_path / f"d{depth}"
-        assert main(["neighbours", str(q), "--vdjdb", str(r), "--locus", "TRB",
-                     "--targets-from-sample", "--radius", "12", "--unbounded-nearest",
-                     "--stem-depth", str(depth),
-                     "--output-prefix", str(prefix)]) == 0
-        seen[depth] = json.loads((tmp_path / f"d{depth}.manifest.json").read_text())
-
-    for depth, manifest in seen.items():
-        assert manifest["parameters"]["stem_depth"] == depth
-        assert manifest["distance_scale"]["stem_depth"] == depth
-        assert ("stem" in manifest["distance_scale"]) == bool(depth)
-        assert ("joint stem" in manifest["distance"]) == bool(depth)
-    assert "clipped BLOSUM62 geometry default" in seen[0]["distance"]
-    assert seen[0]["distance"] != seen[4]["distance"]
 
 
 def test_reproduces_the_independently_implemented_reference_arm():

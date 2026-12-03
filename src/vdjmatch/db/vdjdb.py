@@ -29,6 +29,80 @@ _HF_REPO = "isalgo/airr_benchmark"
 _HF_TAG = "2026-06-11-ZENODO"
 _HF_REVISION = "ebf0885fbaf76610eca450d361d9ee5499834733"
 
+# The reference release an unpinned run resolves to. Deliberately NOT __version__: the
+# catalogue and the code are released on different days, and tying the data tag to the
+# package version makes every cold install fail for however long the two are out of step.
+#
+# It is a pin rather than "latest" so that two runs a month apart annotate against the
+# same catalogue unless the caller says otherwise. "latest" was the previous default and
+# stays available: set VDJMATCH_REFERENCE_TAG=latest, or pass --pin latest.
+#
+# Applied where a run resolves its reference -- the `update` and `annotate` commands and
+# the annotation fallback -- and not inside fetch_latest(), whose pin=None has always
+# meant "newest" and whose callers and tests rely on that.
+_REFERENCE_TAG = "2026-11-06"
+
+# Set to refuse any network fetch, for an air-gapped host or a cluster job that must run
+# against a staged cache. The error names the command that stages it rather than failing
+# with a connection error several frames down.
+_NO_AUTO_FETCH = "VDJMATCH_NO_AUTO_FETCH"
+
+
+def reference_tag() -> str:
+    """The release tag an unpinned fetch will use, after the environment override."""
+    return os.environ.get("VDJMATCH_REFERENCE_TAG", _REFERENCE_TAG)
+
+
+def _cached_release(tag: str | None, asset: str, cache) -> dict | None:
+    """A published cache entry for this tag and role, found without touching the network.
+
+    The cache is keyed by the asset URL, which normally comes from the release JSON, so
+    resolving it offline means reading the ``release.json`` each published folder carries.
+    """
+    root = cache_dir(cache) / "github"
+    if not root.is_dir():
+        return None
+    for folder in sorted(root.iterdir()):
+        record = folder / "release.json"
+        if not record.is_file() or not (folder / "release.zip").is_file():
+            continue
+        try:
+            meta = json.loads(record.read_text())
+        except ValueError:
+            continue
+        if tag is not None and meta.get("tag") != tag:
+            continue
+        role = meta.get("bundle")
+        if asset == "default":
+            if role not in {"primary", "historical"}:
+                continue
+        elif role != asset and role != "historical":
+            continue
+        return meta
+    return None
+
+
+def _offline_release(tag: str | None, asset: str, cache) -> tuple[dict, dict, dict | None]:
+    """Reconstruct just enough of the release metadata to serve a staged cache entry.
+
+    Raises when nothing is staged, naming the command that stages it rather than failing
+    with a connection error several frames further down.
+    """
+    meta = _cached_release(tag, asset, cache)
+    if meta is None:
+        raise RuntimeError(
+            f"VDJdb release {tag or 'latest'} ({asset}) is not in the cache and fetching "
+            f"is disabled by {_NO_AUTO_FETCH}. Stage it once on a host with network "
+            f"access, with `vdjmatch update --pin {reference_tag()} --cache <dir>`, and "
+            f"point this run at the same --cache (or VDJMATCH_CACHE)."
+        )
+    rel = {"tag_name": meta["tag"], "assets": []}
+    remote = {"name": PurePosixPath(meta["url"]).name,
+              "browser_download_url": meta["url"], "digest": "sha256:" + meta["sha256"]}
+    entry = None if meta["bundle"] == "historical" else {"role": meta["bundle"],
+                                                         "sha256": meta["sha256"]}
+    return rel, remote, entry
+
 
 def _logical_name(name: str) -> str:
     """Resolve compressed text tables without changing their physical paths."""
@@ -142,7 +216,10 @@ def _validate_zip(path: Path, entry: dict | None = None):
         if not names:
             raise ValueError("empty VDJdb archive")
         if entry is not None:
-            if set(entry.get("members", [])) != set(zf.namelist()):
+            # A member list is checked when the manifest recorded one. Offline the entry
+            # is rebuilt from the published release.json, which records the digest and the
+            # role but not the file list, and an absent list is not an empty one.
+            if entry.get("members") is not None and set(entry["members"]) != set(zf.namelist()):
                 raise ValueError("archive members differ from manifest")
             if entry.get("bytes") is not None and path.stat().st_size != entry["bytes"]:
                 raise ValueError("archive size differs from manifest")
@@ -174,11 +251,21 @@ def fetch_latest(
     ``primary``/``airr`` return a ZIP suitable for :func:`load`; historical and explicit
     ``legacy``/``slim``/``full`` requests return an extracted table. Downloads stream into
     unique staging files and are checksummed and published under an OS process lock.
+
+    ``pin=None`` resolves the newest release, which is this function's long-standing
+    contract. A *run* does not default to it: the CLI and the annotation path pass
+    :func:`reference_tag` so that two unpinned runs a month apart read one catalogue.
+    ``pin='latest'`` is accepted as an explicit spelling of the newest release.
     """
-    rel = _release_json(pin)
-    if pin is not None and rel.get("tag_name") != pin:
-        raise ValueError("GitHub release tag does not match requested pin")
-    remote, entry = _select_asset(rel, asset)
+    if pin == "latest":
+        pin = None
+    if os.environ.get(_NO_AUTO_FETCH):
+        rel, remote, entry = _offline_release(pin, asset, cache)
+    else:
+        rel = _release_json(pin)
+        if pin is not None and rel.get("tag_name") != pin:
+            raise ValueError("GitHub release tag does not match requested pin")
+        remote, entry = _select_asset(rel, asset)
     # URL identity separates assets/tags and avoids untrusted names becoming filesystem paths.
     import hashlib
 
@@ -191,7 +278,10 @@ def fetch_latest(
         expected = expected[7:]
     if expected and _is_sha256(expected):
         expected = expected.lower()
-    sums = _release_checksum(rel, remote)
+    # SHA256SUMS is an asset of the release, so reading it is a network fetch. Offline the
+    # digest comes from the published release.json, which was written after that same
+    # comparison passed when the archive was first fetched.
+    sums = None if os.environ.get(_NO_AUTO_FETCH) else _release_checksum(rel, remote)
     if sums and expected and sums != expected:
         raise ValueError("release checksum declarations disagree")
     expected = expected or sums or None

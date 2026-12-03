@@ -14,7 +14,7 @@ if [ ! -x .venv/bin/python ]; then
 fi
 extras='.[test,control]'
 if [ "$DO_TESTS" -eq 1 ]; then
-    extras='.[test,control,bench,diagnostics]'
+    extras='.[test,control,diagnostics]'
 fi
 uv pip install --python .venv/bin/python -e "$extras"
 if [ "$DO_TESTS" -eq 1 ]; then

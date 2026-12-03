@@ -10,46 +10,75 @@ are separate from the inputs. For example, keep ``queries.tsv`` as the input and
 ``--output-prefix results/sample``. The command rejects a collision such as an
 input at ``results/sample.queries.tsv`` with that prefix.
 
-vdjmatch equal-tail
--------------------
+.. _cli-provenance:
 
-Rank a single-chain or linked receptor against one or more candidate pMHCs.
-Supply ``epitope``, ``mhc_a``, ``mhc_b`` and ``mhc_class`` on each query row,
-alongside the anchored junction, locus and V call. For linked receptors, give
-the TRA and TRB rows the same pair ID. To test a second candidate, repeat the
-receptor with that candidate's pMHC and a distinct pair ID.
+Which version, which catalogue
+------------------------------
+
+``vdjmatch --version`` reports the whole stack a result depends on, not just this
+package: the native search core, the ingestion and recombination models, and the VDJdb
+release an unpinned run resolves.
+
+.. code-block:: text
+
+   $ vdjmatch --version
+   vdjmatch 1.3.3
+     seqtree 1.5.0
+     vdjtools 5.9.3
+     arda-mapper 2.38.8
+     polars 1.41.2
+     scipy 1.18.0
+     vdjdb reference 2026-11-06
+
+**An unpinned run resolves a fixed release, not the newest one.** ``vdjmatch update``
+and ``vdjmatch annotate`` default to the tag the installed version was built against, so
+the same command a month later reads the same catalogue. Three ways to change that:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 66
+
+   * - Setting
+     - Meaning
+   * - ``--pin TAG``
+     - Resolve that release. ``--pin latest`` opts back into the newest release.
+   * - ``VDJMATCH_REFERENCE_TAG``
+     - The default tag for a run that passes no ``--pin``. ``latest`` is accepted.
+   * - ``VDJMATCH_CACHE``
+     - Where immutable reference inputs are kept; ``--cache`` overrides it.
+
+The data tag is deliberately separate from the package version: the catalogue and the
+code are released on different days, and tying one to the other makes every cold install
+fail for as long as the two are out of step.
+
+Running without network access
+------------------------------
+
+.. important::
+
+   The reference directory holds **downloaded release archives and nothing else**. Every
+   file in it is an immutable published input, verified against the release
+   ``manifest.json`` and ``SHA256SUMS`` before it is published into place. No score, no
+   intermediate and no reduction is ever written there, and none is ever read back from
+   there into a later run: a computed result is recomputed, every time, from the raw
+   inputs. The word "cache" in the option names refers only to the downloaded inputs.
+
+Set ``VDJMATCH_NO_AUTO_FETCH=1`` to refuse any fetch. A release already staged in the
+cache is still served -- the switch refuses a download, not a cache -- so an air-gapped
+host or a cluster job runs normally once the cache has been staged:
 
 .. code-block:: bash
 
-   vdjmatch equal-tail candidates.tsv --vdjdb reference.zip --species human \
-       --locus paired --output-prefix results/paired
+   # once, on a host with network access
+   vdjmatch update --pin 2026-11-06 --asset primary --cache /shared/vdjmatch-cache
 
-The command writes ``results/paired.scores.tsv`` and a provenance manifest.
-Use ``--locus TRA`` or ``--locus TRB`` for single chains.
-``--background-scope compatible-hla`` restricts the other-peptide calibration
-population by MHC. For an exact-excluded benchmark, pass ``--exclude-exact``.
-See :doc:`scoring` for the score definition and units.
+   # thereafter, anywhere
+   VDJMATCH_NO_AUTO_FETCH=1 VDJMATCH_CACHE=/shared/vdjmatch-cache \
+     vdjmatch annotate sample.tsv -o annotation
 
-The ``native`` geometry reproduced the comparison workflow's nearest distances
-for all 2,636 paired queries in the November benchmark, using the same target
-references and exact-hit exclusion. This equivalence applies to the distance
-component. The equal-tail command combines it with kernel evidence.
+With nothing staged the command names that staging step rather than failing with a
+connection error several frames down.
 
-To use full BLOSUM62 with twice the aligned CDR1 and CDR2 costs in the
-distance component, run::
-
-   vdjmatch equal-tail candidates.tsv --vdjdb reference.zip --species human \
-       --locus paired --distance-geometry blosum62-double-cdr12 \
-       --exclude-exact --background-scope all-hla --output-prefix results/paired-double
-
-The distance tail compares each query with other-peptide reference keys under
-the same geometry. Each chain contributes three times its trimmed junction
-distance, twice its CDR1 and CDR2 distances, and one CDR2.5 distance. Paired
-scoring minimizes the linked sum over observed reference pairs. Both distance
-presets use the same stem4 kernel. The Python API
-``vdjmatch.evalue.equal_tail.equal_tail_scores`` accepts
-``distance_geometry="blosum62-double-cdr12"``. Its default, ``"native"``, uses
-clipped BLOSUM62 and counts each aligned V region once.
 
 One axis from the deployed score to exact matching
 --------------------------------------------------
@@ -153,84 +182,6 @@ keys. Otherwise, the score and tail counts are null. When calibration is
 available, a query with missing distance and zero kernel has a continuous
 score of zero, ``has_evidence=false`` and ``status=no_evidence``.
 
-Database-wide equal-tail calls
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Use ``--all-targets`` to search the reference's complete human or mouse pMHC
-catalogue. Supply ordinary receptor input without a candidate pMHC. The result
-has one row per query. Paired queries search three axes: the genuine linked
-pair and the full TRA and TRB reference populations. The best supported score
-across axes and pMHCs determines the any-call event. An exact tie across
-distinct pMHCs retains the any-call score and leaves the assigned pMHC empty.
-A query without supported, calibrated candidates has a null score.
-
-For a candidate with :math:`M` background keys, each plus-one tail is at
-least :math:`1/(M+1)`. Its largest possible score is therefore
-:math:`2\log(M+1)`. If the fitted cutoff exceeds this bound, that candidate
-cannot trigger an any-call on that axis. Background size varies by candidate
-and axis. A caller using paired inputs should assess reachable candidates and
-observed recall alongside the pooled null false-call rate.
-
-Fit a calibration from the raw reference and an existing pinned generated-null
-receptor sample. For paired use, supply independently generated alpha and beta
-chains linked by their control pair IDs. This command treats the supplied
-sample as generated controls; its provenance must establish that sampling
-design. It does not generate controls. A second null source uses distinct
-reference junction/V/J/peptide observations. For each such query, its annotated
-peptide is withheld from winner selection at every restriction on every axis.
-The complete reference remains fixed for geometry, kernel counts and component
-tails. The default minimum of 30 source records defines which peptides supply
-withheld queries; eligibility on either locus suffices for genuine pairs.
-
-.. code-block:: bash
-
-   vdjmatch equal-tail generated-pairs.tsv --vdjdb reference.zip --species human \
-       --locus paired --all-targets --distance-geometry blosum62-double-cdr12 \
-       --background-scope all-hla --fit-any-call 0.01 --output-prefix results/nulls
-   vdjmatch equal-tail sample.airr.tsv --vdjdb reference.zip --species human \
-       --locus paired --all-targets --distance-geometry blosum62-double-cdr12 \
-       --background-scope all-hla --apply-any-call results/nulls.calibration.json \
-       --output-prefix results/queries
-
-The optional ``--kernel-score-budget-bytes`` controls how many target columns
-share a full kernel traversal. It applies to declared scoring, database-wide
-selection, fitting and application. The default is 134217728 bytes (128 MiB).
-One target column requires eight bytes per combined reference and query row;
-at least one target is processed per batch. The native count buffer and
-other working arrays require additional memory. Use a larger budget when
-sufficient RAM is available, for example ``--kernel-score-budget-bytes
-9663676416`` for 9 GiB. The budget is recorded as execution provenance and
-may differ between fit and application. The Python keyword is
-``kernel_score_budget_bytes``.
-
-Keep the recipe and its sibling ``.null-cases.tsv`` together. Fitting writes
-the cutoff and per-source operating points. Application verifies the recipe's
-reference, model, scoring code, locus, exact-hit policy, HLA scope and selection
-event. For an exact-excluded benchmark, include ``--exclude-exact`` in both
-commands. For ordinary annotation, retain exact hits in both commands.
-For a supported query, let :math:`k_b` count null queries from source :math:`b`
-with a score at least as high as the selected score, and let :math:`N_b` be
-the total number of null queries in that source, including those without
-support. The selection table reports ``E_null`` as :math:`\max_b k_b/N_b`
-and ``p_null`` as :math:`\max_b (1+k_b)/(1+N_b)`. A query without support
-has ``E_null=0`` and ``p_null=1`` and receives no call.
-
-``E_null`` estimates the number of false any-calls per null query at that
-score in the supplied calibration populations. Each query contributes at most
-one any-call, including when the leading pMHCs tie. The event therefore
-measures whether the search made a call and does not assess whether it assigned
-the correct pMHC. Source-specific counts and tails are in ``.null-tails.tsv``.
-For :math:`Q` null queries from a represented population evaluated at a common
-cutoff, the corresponding empirical any-call rate times :math:`Q` estimates
-the expected false-call count. With known counts :math:`Q_b` from represented
-null populations, sum :math:`Q_b k_b/N_b` using each source's rate at the
-common cutoff. If only the total :math:`Q` is known, the largest source rate
-gives the worst-source estimate :math:`Q\max_b k_b/N_b` for that all-null
-batch. Use the rates at the selected cutoff for this calculation. A query's
-reported tail is evaluated at its own observed score. The fitted cutoff uses the empirical rate at
-the observed tied score levels. The per-query plus-one rank uses a different
-finite-sample rule and requires exchangeability with its null source.
-A recipe fitted to fixture data is only a software check.
 
 vdjmatch update
 ---------------
@@ -996,179 +947,6 @@ not implement germline-loop calibration or establish improvements over existing
 results. Use their labelled output tables to evaluate both geometries on the
 same observations before developing a combined score.
 
-Historical PSSM density baseline
---------------------------------
-
-``vdjmatch historical-density SAMPLE --vdjdb REFERENCE --locus TRB
---epitope NLVPMVATV --mhc-a 'HLA-A*02:01' --threads 4 --output-prefix OUT``
-recomputes the historical single-chain density component from raw controls.
-Use ``--control TABLE`` for a supplied control (required for nonbundled loci).
-It uses positional BLOSUM62 penalties within five substitutions, soft V-loop
-weights, temperature 400 and the historical control-density floor of 0.01.
-The original unit-distance significance calculation is reported separately.
-Exact junction matches are excluded on both sides. Query identities remain
-separate even when their sequences coincide. For reproduction only, the first
-source-order V representative is used within each pMHC/junction group.
-
-``--legacy-components --reference-population all-valid --germline-background RAW
---control RAW`` exports the original held-out calculation: NED with the raw
-control CDF, separate V/J/length log odds and the union-level first-hit gate.
-Omit peptide selectors to preserve the full reference union; an explicit MHC
-selector is supported. This mode requires single-chain TRA or TRB input and
-keeps fixed model populations. Empirical P-values, four-channel Sidak fusion
-and cohort ROC summaries consume these flat outputs separately.
-
-Benchmark exact exclusion is a hit-list filter only. Never remove a query
-junction from the reference model, population counts, germline priors, motifs
-or graph weights. Build each real or mock reference model once. Earlier
-population-puncture experiments are withdrawn; their recorded results are
-historical diagnostics and do not define benchmark eligibility.
-
-``--mhc-match compatible --pool-reference`` pools intersecting family and allele
-restrictions before counting unique reference junctions. Source restriction
-labels remain intact in the reference. ``--targets-from-sample`` instead selects
-each row's declared peptide, both MHC chains and class; it preserves observation
-identity and reports unavailable targets explicitly.
-
-The original BLOSUM kernel already represents likelihood evidence. Summed BLOSUM62
-entries are log odds in half-bit units. With the actual quantised positional weights,
-let A(q,r) be their weighted similarity sum. The native penalty is
-P = 100 [A(q,q) + A(r,r) - 2 A(q,r)], so the existing exp(-P/400) equals
-exp([A(q,r) - (A(q,q)+A(r,r))/2]/2). This restates the existing tempered,
-self-normalised likelihood ratio without changing scores. Its reference aggregation
-and empirical background correction stay intact. The radius-one enrichment P-value
-remains a count test; optional final-call filtering uses ``calibrate-calls`` and
-``apply-call-calibration`` with nulls from the matching complete scorer.
-
-``historical-density --gzip-scores`` writes ``scores.tsv.gz`` using native gzip
-level1; decompressed contents match the default plain ``scores.tsv``.
-
-``--likelihood-score`` also exports ``likelihood_score`` while preserving every
-historical score/status field. Single-chain output is log(density + 1e-6), plus
-the same original germline term for sparse references. Paired output adds alpha
-and beta log densities and the original combined germline term. It uses the same
-reference/control searches, V weights and prior counts; it introduces no extra
-sequence search. The paired log score is independent of the other queries in a
-cohort. It is opt-in original-model evidence; its task regressions and missing
-linked-pair evidence still prevent promotion.
-
-``--all-targets --likelihood-score`` instead emits one original-model evidence
-row per query and full pMHC in the selected species reference. Input epitope,
-MHC and binder labels are ignored. Single TRA/TRB and paired inputs are supported;
-paired scoring requires the same alpha control and raw germline background as
-above. Missing or invalid queries and empty references retain explicit dispositions.
-It uses the existing original components, including independent same-target
-marginal references when linked pairs are unavailable. This is exhaustive evidence
-for benchmark/calibration workflows, not an accepted winning-label call or a new
-annotation default. The original kernel still excludes exact chain junctions.
-
-``neighbours --all-targets --unbounded-nearest --nearest-rank
---background vdjdb-other --neighbour-weighting local-rank`` exports the matched
-conditional-rank component for every full pMHC, with the usual radius, matrix,
-V-loop and exact-exclusion options. Paired distances still refer to the same
-linked reference pair. Nearest evidence is joined by query plus full pMHC, so
-one target cannot supply another target's nearest rank.
-
-Both commands accept repeated ``--withhold-epitope PEPTIDE`` arguments in
-all-target or sample-declared target mode. The latter also supports null
-normalization of compatible coarse-MHC hypothesis unions.
-A withholding fold hides that peptide from candidate hits across every MHC
-restriction. The full database remains the model: other target priors, complement
-background populations, raw controls and reference geometry parameters stay fixed.
-Thus each remaining candidate retains its original score. This differs from
-physically deleting source records and refitting the model. Invoke human and mouse separately.
-The existing source/reference/native recipes record all options and withheld
-source-chain record counts; component P-values do not calibrate final selection.
-
-For the prior-activation audit, ``--likelihood-score`` also exports
-``likelihood_density_only`` and ``likelihood_full_prior``: the same log density
-without the germline term, and with the complete original germline term at every
-reference size. These diagnostic formulas have no 500-key switch and use identical
-hits, controls and model counts. Paired cohort output also exports both columns
-with ``_alpha`` and ``_beta`` suffixes for separate chain evaluation. They do not
-replace the historical/default score or establish an optimal activation rule.
-
-``--germline-background RAW_TABLE`` adds the original sparse-reference unpaired
-formula: log(density + 1e-6) plus the V/J/length log likelihood ratio when the
-reference has fewer than 500 unique junctions. Background multiplicity is retained
-for these priors; control search counts unique productive junctions. These are
-different populations. Alpha priors omit junction length. The manifest names
-omitted components; a density-only run is not the complete historical scorer.
-
-``--locus paired --targets-from-sample --germline-background RAW_TABLE
---alpha-control RAW_ALPHA_TABLE`` reproduces the original per-task cohort rank
-sum of alpha density, beta density and the combined germline prior. ``--control``
-selects the beta search background. For exact historical reproduction, the alpha
-V/J prior uses the supplied beta prior table. This command uses independent
-chain reference pools and excludes exact junctions per chain. It reports separate
-chain P-values; it does not invent a combined P-value. Missing partners and
-invalid inputs retain their original pair/chain IDs and explicit statuses.
-
-``--gapped-extension`` is an experimental single-chain ranking candidate for pooled
-or sample-declared targets. It preserves the original density and adds reference
-edges outside the equal-length five-substitution ball, at every supported length.
-Each additional edge contributes w(V) exp(-total distance / tau) divided by the
-empirical CDR3 background mass, with the original 0.01 denominator floor. Here
-w(V) is 1 for the same allele-stripped V gene and 0.25 for different genes. This
-is a categorical gene prior: different genes retain the 0.25 factor even when
-their native loop templates are identical. Total distance already includes
-continuous V CDR1/CDR2/CDR2.5 differences; no additional loop-similarity multiplier
-is applied. Background counts use CDR3 distance alone.
-``--gap-radius`` defaults to 90 and ``--gap-temperature`` to 12. The output retains
-``historical_density`` and, when priors are supplied, ``historical_score``.
-Flat diagnostics report the pre-prior, pre-V-weight same-gene and cross-gene
-kernel sums and accepted-edge counts. ``gapped_density`` equals the same-gene
-sum plus 0.25 times the cross-gene sum. ``gapped_floor_density`` is the weighted
-contribution of edges whose empirical denominator is strictly below 0.01. Best
-accepted-edge total, weighted CDR3 and V-loop distances retain native distance units
-units, with the first source-order reference chosen on total-distance ties.
-Empty or unavailable extension outputs have zero sums/counts and null best-edge
-distances; rows that never enter scoring keep null diagnostics and their status.
-``p_enrichment`` remains the original component test; the combined ranking has
-no calibrated P-value. This option does not change production annotation defaults.
-
-``--gapped-extension --gap-geometry historical-pssm`` instead extends the original
-full-junction positional BLOSUM Gram kernel. Integer positional weights use the
-longer junction as a symmetric frame; equal-length penalties reproduce the
-original kernel exactly. The sole gap start is Cys-relative column6: six
-matched prefix residues, with the conserved Cys at index0. On junctions shorter
-than six residues the native rule uses ``min(6, shorter length)``.
-Equal-length pairs have no gap and ignore the gap prior. For length difference
-``d > 0``, the gap charge is ``2800 + (d - 1) * 1400``; at ``d = 0`` it is zero.
-The ball cutoff
-is7000, and the exponential kernel scale remains400. The estimator is
-``pssm-plus-historical-pssm-apex6-extension-v2``.
-These fixed choices apply across the length range; there is no length switch or
-hit cap. This mode retains original raw V-gene weights, including their historical
-alias handling. Controls count the same weighted full-junction geometry, with
-full exact identities excluded. Highest-contribution reference junction/V,
-penalty, control count, contribution and gap length are exported. Block placement
-is explicitly unavailable from the native scalar output. The original density,
-score and P-value remain separate; this experimental addition has no combined
-P-value. It requires positional gap-block support in the installed seqtree binary
-and rejects older implementations before loading controls. Clipped-geometry
-radius/temperature options do not apply.
-
-``--gapped-extension --gap-geometry matched-pssm`` uses the same positional
-geometry for every accepted nonexact reference neighbour, including original
-substitution-ball edges within the weighted cutoff of 7000. It computes each contribution as
-``V_weight * exp(-penalty / 400) / max(N * control_count(penalty) / M, .01)``.
-``N`` is the number of unique reference junction representatives, ``M`` the
-number of unique full control junctions, and ``control_count(penalty)`` counts
-nonexact controls under that identical weighted predicate. The same legacy
-expected-count floor is retained; this is not a finite-sample P-value.
-The score is this matched-kernel sum, rather than original density plus an
-extension. ``historical_density`` remains the unchanged original comparator;
-``gapped_density`` reports the whole matched sum in this mode. The estimator is
-``matched-positional-kernel-apex6-v1``. Original germline-prior fusion, if requested,
-remains explicit. Neither this mode nor an additive extension assigns a new
-confidence or changes the original component significance gate.
-
-``--pssm-kernel-scale`` sets the positional decay scale (default 400); it must
-be finite and positive. It changes kernel weighting, not the 7000 retrieval
-cutoff, control counts, original comparator or component significance.
-See :doc:`scoring` for the equations, statistical interpretation and limits.
-
 
 Native junction/V-loop distances
 --------------------------------
@@ -1267,7 +1045,7 @@ exclusion and V-loop distances; paired distances use the same option on both
 linked chains. The manifest records the trim and distinguishes the experimental
 geometry from the native default. No confidence calibration is added.
 
-``vdjmatch neighbours SAMPLE --vdjdb REFERENCE --locus TRB --threads 4
+``vdjmatch evidence SAMPLE --vdjdb REFERENCE --locus TRB --threads 4
 --radius 90 --exclude-exact --output-prefix OUT`` exports minimum distance and
 neighbour counts per pMHC, plus a separate query-availability table. It reproduces
 the default clipped BLOSUM62 geometry distance: three times the trimmed, restricted-gap CDR3
@@ -1361,7 +1139,7 @@ comparator ranking; the command does not assign a specificity probability.
 
 For full BLOSUM62 with twice the aligned CDR1 and CDR2 costs, use::
 
-   vdjmatch neighbours queries.airr.tsv --vdjdb vdjdb.zip --locus paired \
+   vdjmatch evidence queries.airr.tsv --vdjdb vdjdb.zip --locus paired \
      --targets-from-sample --resolved-v-nearest --distance-matrix blosum62 \
      --v-regions double-cdr12 --exclude-exact --output-prefix paired-nearest
 
@@ -1839,228 +1617,10 @@ comparisons. The default retains source allele identities. Missing receptor
 fields do not establish replicated support. The output JSON records reference
 identity, source/valid record counts, retained keys, table hash and elapsed time.
 This is an evaluation subset tool; it never filters the searchable reference.
-V-conditioned motif evidence
-----------------------------
 
-``vdjmatch motif-evidence SAMPLE --vdjdb REFERENCE --locus TRA|TRB
---species human|mouse --output-prefix RESULT`` computes experimental masked-motif
-MF×IKF evidence for the sample's declared full pMHC. It uses the union of compatible
-reference restrictions for target motif counts and all valid same-species/locus
-references for global motif frequency. Full junctions, all four wildcard positions,
-IMGT amino-acid classes and the original 2/3/5 motif support gates are retained.
-``--exclude-exact`` is benchmark-only and filters exact junction hit contributions.
-Motif support gates and global frequencies remain fixed. Repeated query identities remain separate.
-Zero supported motifs, invalid queries and absent references have explicit statuses.
-This command supplies a candidate component, not a switched scorer, joint paired
-likelihood, P-value or specificity probability. Pairing remains in the output IDs;
-run both loci and join by the original linkage to compare genuine paired queries.
-``--threads`` defaults to ``0`` (all allocated physical cores); BLAS stays
-serial. Output tables and the manifest must not overlap inputs or lie inside
-the reference directory.
 
-Global evidence combination
----------------------------
 
-Both commands default to ``--threads 0`` (all allocated physical cores),
-respect a smaller parent table cap, and keep numerical BLAS work serial.
 
-``fit-evidence TABLE --model MODEL`` fits one experimental logistic formula from
-``likelihood_score``, ``conditional_rank_score``, ``reference_coverage``,
-``knee_shape``, ``knee_radius_ratio``, ``original_support`` and ``paired`` columns. Labels default to
-``label``; ``--weight-column`` supplies explicit population weights. Shared
-nonnegative evidence coefficients preserve monotonicity at fixed structure.
-Missing evidence receives an indicator; unsupported training rows require an
-explicit disposition before fitting. Model JSON records coefficients, scaling,
-training groups and input hash.
-
-The two scores are the preserved original log score and log conditional rank.
-For reference coverage ``c``, normalized bend ``k``, radius ratio ``e`` and
-original chain support ``u``, the shared sparsity gate is
-``s = 1-u*c*(1-(1-k)*e)``. Single-chain support is zero or one; paired support
-is the fraction of chains with positive original density. The GLM fits four
-nonnegative dense/sparse score coefficients, plus mode and missing indicators.
-Standalone masked-motif motifs remain a separate comparator.
-
-``combine-evidence TABLE --model MODEL --output SCORES`` preserves every row and
-exports a linear ranking margin with an unsupported status when all components
-are absent. ``--require-heldout`` rejects overlap with training epitope groups
-for benchmark evaluation. This experimental margin has no transferred component
-P-value and is not a calibrated probability of binding.
-
-``combine-evidence TABLE --fixed --output SCORES`` applies the unfitted formula
-``likelihood_score+s*log(conditional_rank_score)``. If only one component
-is available it uses that component; if neither is available it retains an
-unsupported row. Fitted applications also export this formula as ``fixed_score``
-for matched comparisons. Both require calibration of the complete selected score.
-
-``combine-evidence TABLE --null-evidence NULL_TABLE --output SCORES`` puts
-the original and conditional-rank components on matched empirical null-tail
-scales before choosing the stronger component. Both tables require ``query_id``,
-``species``, ``locus``, all four pMHC fields, ``likelihood_score`` and
-``conditional_rank_score``. Null rows additionally require ``outcome=null`` and
-``null_source``. Query IDs must be unique within each species/locus/full-pMHC
-population. Query outcome labels are not read.
-
-For each component and null source, its tail is ``(k+1)/(N+1)``, where ``k``
-counts null scores at least as large as the query score, including exact ties,
-and ``N`` includes every null query, including no-hits. The most conservative
-source tail is retained. Output ``normalized_score`` (also ``combined_score``)
-is ``-log(min(p_component_likelihood,p_component_rank))``. Missing components
-have tail one; two missing components remain unsupported. This avoids blending
-raw component scales and uses no fitted class coefficients or epitope exceptions.
-Empirical steps can introduce ties; accuracy improvement is not assumed.
-
-Add ``--structure-conditioned`` to use the reference-only gate
-``s=1-reference_coverage*(1-(1-knee_shape)*knee_radius_ratio)``, with
-``normalized_score = max(-log(p_L), -log(p_R)+log(s))``. Query-local
-``original_support`` is not required and does not switch routes.
-Here ``p_L`` and ``p_R`` are the component null tails above. This retains the
-original normalized evidence and discounts rank evidence for dense structure;
-``s=0`` disables the alternative route. A missing original score uses the
-available rank tail without discount. This option also requires the four
-structure/support columns used by the fixed formula. It uses no query labels,
-fit or epitope-name switch; it is experimental, with accuracy and leave-query-out
-stability requiring validation.
-
-This maximum is a ranking statistic, not a combined P-value. Freeze the matching
-scorer/reference/null recipe, apply the same complete selection to null queries,
-reduce all candidate labels with the same tie/ambiguity rule, then calibrate that
-selected statistic with ``calibrate-calls``. Both input hashes and exact grouping
-keys are recorded. Earlier prediction tables are not inputs to a fresh benchmark.
-
-Three-channel normalization (experimental)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-``combine-evidence TABLE --null-evidence NULL_TABLE --three-channel --output SCORES``
-normalizes ``original_score``, ``gapblock_score`` and ``stem4_score`` with the
-same conservative null-tail rule. Both tables use the population keys above;
-all three components must have the same reference, exclusion and null-query
-identities. The evidence table additionally supplies ``original_weight``,
-``gapblock_weight`` and ``stem4_weight``. Each row's weights must be finite,
-nonnegative and sum to one.
-
-The output retains inputs and weights, adds ``p_component_original``,
-``p_component_gapblock`` and ``p_component_stem4``, each channel's
-``log_evidence_*`` in nats and its weighted ``contribution_*``, and reports
-``combined_score = sum(weight * -log(component_tail))``. Higher scores rank
-stronger evidence. A missing component has tail one and contributes zero;
-its weight is retained. If every positively weighted component is missing,
-``combined_status`` is ``unsupported`` and the score is unavailable.
-When ``original_supported`` is declared, a finite zero-density prior still
-contributes to continuous ``combined_score``. The separate
-``combined_call_score`` requires supported original evidence or a positive
-kernel with positive weight; ``combined_status`` describes this call support.
-Use ``combined_score`` for continuous ranking diagnostics, retaining all rows.
-A finite rank does not authorize a recognition call.
-
-This command applies explicit weights; automatic weights from graph, length and
-V usage remain under investigation. It fits no coefficients and does not read
-assay labels. The component tails describe their declared null populations;
-the sum requires its own complete selected-label and paired-axis calibration
-before reporting a match P-value.
-
-``reference-radius --targets-from-sample SAMPLE`` profiles the compatible pMHC
-reference unions declared by a sample. Its output also includes neighbour
-coverage and normalized convex bend. ``--coverage-radius-factor`` defaults to
-22.5 times the shared substitution-matrix scale; the bend uses unit-square
-normalization. These describe the reference without changing search radii.
-The radius ratio is regularized epsilon divided by epsilon plus the
-matrix-relative coverage radius; no knee is encoded as zero with its status retained.
-
-vdjmatch fixed-scope
-----------------------------
-
-Compare naive unit-edit search against declared peptide–MHC targets:
-
-.. code-block:: sh
-
-   vdjmatch fixed-scope assays.tsv --vdjdb reference.zip --scope 1,0,0,1 \
-     --exclude-exact --reference-population curated-benchmark --threads 4 \
-     --output-prefix fixed
-
-The sample contains junction/V/J/locus fields and the assayed ``epitope``,
-``mhc_a``, ``mhc_b`` and ``mhc_class`` columns. Compatible reference restrictions
-are pooled for each declared target. ``--paired`` uses supplied ``pair_id``
-links and retains incomplete pairs with their available chain evidence.
-
-The four scope entries bound substitutions, insertions, deletions and total
-operations. The default admits one substitution and no indels. These are
-operation budgets; a rule based only on unrestricted Levenshtein distance and
-net length difference can admit a different set of matches.
-
-``.scores.tsv`` preserves every case. Nearest negative unit-edit distance and
-neighbor counts are separate scores. Marginal counts distinguish unique full
-junctions, joint junction/V/J clonotypes and source observations; linked counts
-distinguish full junction pairs, paired clonotypes and complexes. Linked and
-TRA/TRB marginal rankings remain separate. ``any_hit`` is their support union;
-missing linked references cannot veto marginal support. No-hit counts are zero
-and nearest distances are unavailable. No V/J similarity, abundance, background
-or fitted probability weights affect these naive scores.
-
-PSSM-density remains available through ``historical-density`` with its declared
-model assets. It is a separate scoring option from fixed-scope distance/counts,
-NED-v1, kernel scores and reference-weighted combinations. Comparisons must
-preserve the same observations, target definitions and exact-exclusion policy.
-
-vdjmatch trained-score
-----------------------------
-
-Score declared peptide--MHC targets with the bundled frozen alignment model:
-
-This command requires native ``seqtree.Index.alignment_max_batch`` and histogram
-aggregate-indel support. Older native builds fail explicitly before scoring.
-
-.. code-block:: sh
-
-   vdjmatch trained-score assays.tsv --vdjdb reference.zip --scope 4,2,2,6 \
-     --max-indels 2 --exclude-exact --reference-population curated-benchmark \
-     --threads 4 --output-prefix trained
-
-Inputs use the same source-preserving boundary as ``fixed-scope``. The four
-scope entries retain their substitution/insertion/deletion/total meaning;
-``--max-indels`` additionally bounds the sum of insertions and deletions.
-The defaults therefore admit four substitutions and two aggregate indels.
-This candidate predicate is separate from the subsequent alignment optimization.
-Matching uses full junctions including conserved anchors; bare AIRR ``cdr3_aa``
-does not supply those anchors.
-
-For each candidate, global Needleman--Wunsch maximizes raw VDJAM similarity
-with linear gap charge :math:`\lambda=\max_{a,b}|M(a,b)|`. Let :math:`U` be
-the selected alignment's residue-pair similarity sum without gap charges,
-:math:`g` its gap-residue count, and :math:`H(q),H(r)` the full-junction diagonal
-self sums. The CDR3 term is :math:`C_3=U-\max(H(q),H(r))`. The frozen model is
-
-.. math::
-
-   \eta=b+\beta_V S_V+\beta_1 S_1+\beta_2 S_2+\beta_J S_J
-          +\beta_3 C_3+\gamma g,
-   \qquad P_{\mathrm{fit}}=-\operatorname{expm1}(-\exp\eta).
-
-The bundled V/CDR1/CDR2/J terms :math:`S_V,S_1,S_2,S_J` are already
-self-normalized. The fitted coefficient :math:`\gamma` is applied after
-alignment selection; it does not replace :math:`\lambda` in the NW search.
-All coefficients and similarities retain their bundled precision. No model
-file or fitting step is supplied by the user.
-
-The target ranking is the best hit's :math:`P_{\mathrm{fit}} I`, with
-:math:`I=-\log_{10}((k+1)/N)`. Within each species/chain, :math:`N` counts
-distinct full-junction/epitope roles and :math:`k` counts distinct junctions
-carrying another epitope within the same candidate scope. Cross-reactive
-junctions retain every epitope role. Benchmark exclusion deletes the complete
-query junction from every role and adjusts both counts before scoring.
-
-Unknown or ambiguous V/J calls remain explicit unscored rows; the command
-does not invent an allele or use an unspecified missing-gene fallback.
-Rows with missing or other-species metadata remain ``unselected_species``;
-``--species`` selects the population scored in this invocation.
-``--paired`` retains source pairing and both trained marginal rows, including
-incomplete pairs. A trained joint probability is unavailable: no paired model
-is fabricated from the single-chain coefficients.
-
-Outputs are ``.scores.tsv`` and flat ``.provenance.tsv``, retaining source
-identities, no-hits, model/native hashes and the exact budgets. These are
-ranking/model scores, not calibrated match P-values or binding posteriors.
-Calibration from another scorer cannot be transferred to them.
 
 vdjmatch reference-structure
 ----------------------------
@@ -2560,61 +2120,6 @@ and unavailable memberships. Pairing fractions report source-record and
 clonotype denominators separately; missing linked evidence leaves marginal
 support intact. Compatible-MHC union tables are rejected.
 
-
-vdjmatch motif-position
------------------------
-
-Export a descriptive positional amino-acid contrast against an existing prepared
-control within one explicitly chosen species/chain/epitope/V-gene/J-gene/junction-length
-stratum. MHC contexts are pooled; reference source records retain their metadata.
-This prepared rearrangement control is empirical: its frequencies include the
-biology and ascertainment of the observed repertoire, rather than representing
-a pure V(D)J generation law.
-
-.. code-block:: sh
-
-   vdjmatch motif-position --vdjdb reference.zip --species human --locus TRB \
-     --epitope GLCTLVAML --v-gene TRBV6-1 --j-gene TRBJ2-1 --junction-length 17 \
-     --control raw-events.tsv.gz --control-model prepared-control --motif GIV \
-     --threads 0 --output-prefix motif-position
-
-Add ``--generative-background olga`` to append a separately labelled exact
-generation contrast. The immutable bundled human OLGA model is loaded without
-allele collapsing; every allele pair belonging to the selected genes contributes
-its joint Pgen. One native masked transfer-matrix batch evaluates the all-wildcard
-length denominator, every position/residue numerator, and each optional exact
-motif start. ``generative_fraction`` is numerator Pgen divided by the common
-V/J/length Pgen; ``generative_difference`` is reference fraction minus that
-conditional probability. The model sums generation-event probability mass;
-it does not assign equal weight to all possible junction strings. No simulation,
-refitting or model regeneration occurs. The bundled OLGA source currently
-supports human; other organisms fail explicitly.
-
-The optional motif's anywhere union has no generative estimate (null,
-``unsupported_anywhere_union``), because overlapping starts cannot be added as
-disjoint events. Each start has its own exact conditional estimate. A zero
-generation denominator produces ``unsupported_generative_stratum`` with null
-conditional probabilities and differences. Model files, allele lists, native
-vdjtools binary, DP wrapper and loader identities are pinned in the manifest.
-
-The existing prepared-model loader validates the original raw-control identity,
-manifest, population and event table. Nothing is generated or fitted. Both
-populations count unique full-junction/V-gene/J-gene keys with equal weight;
-read abundance and prepared event weights are ignored. Alleles are pooled by
-the shared gene normalizer (uppercase unambiguous locus-matching calls, allele
-suffix removed); ambiguous calls cannot enter the selected stratum. The default
-``curated-benchmark`` population retains existing curation exclusions.
-
-``.positions.tsv`` contains all 20 canonical residues at every 1-based full-junction
-position, including conserved anchors, with observed and control counts,
-denominators, proportions and their signed difference (observed minus control).
-No pseudocounts or log ratios are used. A zero control denominator produces
-``unsupported_control_stratum`` and null control fractions/differences; an empty
-reference stratum fails explicitly. Optional ``.motifs.tsv`` reports an exact
-motif at every possible start and at position zero for presence anywhere, counting
-each key once. ``.manifest.json`` records input/output hashes, arguments, counting
-rules and software/native identities. These are background frequency contrasts,
-not fitted ALICE selection coefficients, calibrated significance or binding claims.
 
 
 vdjmatch reference-diagnostics
@@ -3460,27 +2965,12 @@ Neighbourhood evidence
 ~~~~~~~~~~~~~~~~~~~~~~
 
 ``vdjmatch evidence`` is the current neighbourhood-evidence command;
-``vdjmatch neighbours`` is its retained legacy name and is documented above.
+``vdjmatch evidence`` is its retained legacy name and is documented above.
 
 ``vdjmatch vx-fixed-target`` scores declared target rectangles produced by a
 native comparator, for comparisons that fix the candidate set in advance.
 
-Motif components
-~~~~~~~~~~~~~~~~
 
-``vdjmatch anchored-motif-score`` scores TRB junctions against a fixed motif
-catalogue, and ``vdjmatch paired-motif-rank`` refines paired ranks inside a
-fixed target context. Neither changes the deployed annotation score; both exist
-so the motif component of a reported comparison can be reproduced on its own.
-
-Frozen formulas and policies
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-``vdjmatch fit-evidence`` and ``vdjmatch combine-evidence`` fit or apply a
-frozen global evidence formula with explicit training groups. ``vdjmatch
-score-policy`` applies a frozen reference-only class policy to continuous
-component scores. These carry historical comparators; the shipped annotation
-default does not use them.
 
 Control preparation
 ~~~~~~~~~~~~~~~~~~~

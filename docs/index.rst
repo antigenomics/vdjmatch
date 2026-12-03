@@ -108,6 +108,7 @@ ingestion uses `vdjtools <https://github.com/antigenomics/vdjtools>`_.
 
    Command line <cli>
    Python API <api>
+   Reproducing the paper <reproducing>
    releases
 
 .. toctree::
@@ -123,7 +124,6 @@ ingestion uses `vdjtools <https://github.com/antigenomics/vdjtools>`_.
    Frozen vX formalism <vx-formalism>
    Junction matching and repertoire structure <vx-structure>
    Rearrangement-origin models <rearrangement-origin>
-   Historical scoring comparisons <historical-comparisons>
    Selection and information <selection-information>
    pgen
    compendium

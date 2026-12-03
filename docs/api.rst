@@ -110,6 +110,16 @@ by ``annotate_paired``.
        score_scale=400.0, return_hits=True, threads=0,
    )
 
+vdjmatch.reference
+------------------
+
+Building a reference population, and recording which one it was. Each of these was
+reachable only as a private function until 3 December 2026; the private names still work.
+
+.. automodule:: vdjmatch.reference
+   :members:
+   :show-inheritance:
+
 vdjmatch.db
 -----------
 

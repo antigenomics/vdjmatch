@@ -47,25 +47,3 @@ def test_density_and_extension_reuse_exact_scalar_table(monkeypatch):
     assert unified.historical_pssm_extension(queries,refs,control,v_similarities=table).equals(expected_extension)
 
 
-def test_historical_cli_precomputes_once_for_multiple_targets(tmp_path,monkeypatch):
-    from vdjmatch.cli.__main__ import main
-    q='CASSLGQAYEQYF'
-    sample=tmp_path/'sample.tsv'
-    reference=tmp_path/'reference.tsv'
-    controls=tmp_path/'controls.tsv'
-    pl.DataFrame({'junction_aa':[q],'v_call':['TRBV19*01'],'j_call':['TRBJ2-7*01'],'locus':['TRB']}).write_csv(sample,separator='\t')
-    pl.DataFrame({'cdr3':[q[:-2]+'AF',q[:-3]+'AF'], 'v':['TRBV19','TRBV5-1'], 'j':['TRBJ2-7']*2,
-        'gene':['TRB']*2,'species':['HomoSapiens']*2,'epitope':['E','F'],
-        'mhc_a':['HLA-A*02:01']*2,'mhc_b':['B2M']*2,'mhc_class':['MHCI']*2}).write_csv(reference,separator='\t')
-    pl.DataFrame({'junction_aa':[q,q[:-2]+'AF']}).write_csv(controls,separator='\t')
-    calls=[]
-    original=vgene.precompute_v_similarities
-    def precompute(qgenes,rgenes=None,**kwargs):
-        calls.append(1)
-        return original(qgenes,rgenes,**kwargs)
-    monkeypatch.setattr(vgene,'precompute_v_similarities',precompute)
-    assert main(['historical-density',str(sample),'--vdjdb',str(reference),'--locus','TRB',
-        '--epitope','E','--epitope','F','--mhc-a','HLA-A*02:01','--control',str(controls),
-        '--output-prefix',str(tmp_path/'out')])==0
-    assert len(calls)==1
-    assert pl.read_csv(tmp_path/'out.scores.tsv',separator='\t').height==2

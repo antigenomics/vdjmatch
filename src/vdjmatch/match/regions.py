@@ -52,7 +52,7 @@ def position_weights(length: int, v: str | None, j: str | None, chain: str,
 
 def load_significance(path=None) -> tuple[list[float], list[float]]:
     """End-anchored positional informativeness profiles ``(p_same_V, p_same_J)`` indexed by offset
-    from the V- and J-anchors, from ``bench/scoring_analysis.py``. ``p_same[d]`` = P(neighbour shares
+    from the V- and J-anchors, from ``bench/scoring_analysis.py`` (removed; in git history). ``p_same[d]`` = P(neighbour shares
     epitope | a single substitution at offset ``d`` from that anchor), Beta-Binomial-smoothed; offsets
     ``>=`` the last index are pooled (the NDN core). High near the conserved anchors, low in the core."""
     src = path or (resources.files("vdjmatch.resources") / "trimming" / "position_significance.tsv")
