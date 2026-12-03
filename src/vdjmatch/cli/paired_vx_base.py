@@ -434,7 +434,25 @@ def _search_target_indices(path, targets):
     return selected
 
 
+def _column_calibration(evidence, peptide, record_path):
+    """Bind one target's own calibrated curve for a scoring column.
+
+    :class:`~vdjmatch.evalue.calibration.DistanceEvidence` falls back to the *pooled*
+    curve when called without a target, and the module's own measurement says the
+    pooled curve under-charges distance by several bits. So the target is bound here,
+    per column, and a target the calibration never saw is recorded rather than
+    silently pooled.
+    """
+    if evidence is None:
+        return None
+    if peptide in evidence.targets:
+        return lambda distances, _e=evidence, _p=peptide: _e.bits(distances, _p)
+    record_path("calibration:pooled-fallback")
+    return lambda distances, _e=evidence: _e.bits(distances)
+
+
 def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, *,
+                         calibration=None,
                          arm, threads, exclude_exact, locus, columns, source_masks=None, distance_options=None,
                          target_indices=None, pool_weights=None, parallel_reduction=False):
     from concurrent.futures import ThreadPoolExecutor
@@ -529,7 +547,9 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                 aggregates = reduce_part(part)
                 for column, (members, control) in enumerate(zip(groups, controls, strict=True)):
                     ranks = aggregates[:, offsets[column]:offsets[column + 1]]
-                    scores[part, column] = _ranked_neighborhood_score(ranks, len(members), len(control), arm)
+                    scores[part, column] = _ranked_neighborhood_score(
+                        ranks, len(members), len(control), arm,
+                        calibration=_column_calibration(calibration, peptides[column], record_path))
             yield rows, scores
             continue
         aggregates = None
@@ -555,6 +575,7 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                 if ranks is not None and weights is None and arm != "inverse-rank-taper":
                     scores[:, column] = _ranked_neighborhood_score(
                         ranks, len(members), len(control), arm, target=own,
+                        calibration=_column_calibration(calibration, peptides[column], record_path),
                     )
                     continue
                 use_bins = weighted_bins and len(rows) * len(control) <= result_budget
@@ -568,8 +589,10 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                     if source_masks is not None:
                         other[np.equal.outer(query_ids[rows], ref_ids[control]) & masks[column][1]] = np.inf
                 settings = {} if weights is None else weights[column]
-                scores[:, column] = _neighborhood_score(own, other, arm=arm, ranked=ranks,
-                                                         control_bins=use_bins, **settings)
+                scores[:, column] = _neighborhood_score(
+                    own, other, arm=arm, ranked=ranks, control_bins=use_bins,
+                    calibration=_column_calibration(calibration, peptides[column], record_path),
+                    **settings)
 
         if workers > 1:
             # Native distances are already complete. Share the plane and write disjoint score columns.

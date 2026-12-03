@@ -331,8 +331,14 @@ def _combine_inverse_rank(rows, width, other_width, unit, diagnostics, limit, sh
     )
 
 
-def _ranked_neighborhood_score(aggregates, width, other_width, arm, *, target=None):
-    """Combine native inclusive ball aggregates using the existing rank score."""
+def _ranked_neighborhood_score(aggregates, width, other_width, arm, *, target=None,
+                               calibration=None):
+    """Combine native inclusive ball aggregates using the existing rank score.
+
+    ``calibration`` maps a ball's mean distance to bits, exactly as on the dense path.
+    Both paths funnel through :func:`_combine_inverse_rank`, so the calibrated score does
+    not depend on which reduction the run happened to take.
+    """
     import numpy as np
 
     visible = np.isfinite(target) if target is not None else None
@@ -348,7 +354,7 @@ def _ranked_neighborhood_score(aggregates, width, other_width, arm, *, target=No
             yield valid, radius, own, distance_sum / np.maximum(1, count), other
 
     return _combine_inverse_rank(len(aggregates), width, other_width, 1.0, False, None,
-                                 arm == "inverse-rank-shell", aggregate_rows())
+                                 arm == "inverse-rank-shell", aggregate_rows(), calibration)
 
 
 def _neighborhood(target, control, distance_unit, control_weights, arm, *, distinct_radii=False,
