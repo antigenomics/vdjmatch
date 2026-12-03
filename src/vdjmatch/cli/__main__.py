@@ -996,6 +996,8 @@ def build_parser() -> argparse.ArgumentParser:
             annotation._optionals._group_actions.remove(action)
             advanced._group_actions.append(action)
     annotation.set_defaults(func=_cmd_annotate, selection_only=True)
+    from .matrix_scale import register as register_matrix_scale
+    register_matrix_scale(sub)
     from .pgen import register as register_pgen
     register_pgen(sub)
     from .calibration import register as register_calibration

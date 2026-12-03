@@ -1,0 +1,113 @@
+r"""The scale that decides whether a score matrix is evidence, and in what units.
+
+Karlin and Altschul's :math:`\sum p_a p_b e^{\lambda S(a,b)} = 1` has a positive root exactly
+when some score is positive and the expected score under independence is negative. These
+tests pin the solver against a case solvable by hand, pin the defining property of the
+rearrangement table -- that it is already in bits against its own marginal -- and pin that
+the deployed clipped table has no root, which is why the paper may not call its totals bits.
+"""
+import numpy as np
+import pytest
+
+from vdjmatch.match.geometry import REARRANGEMENT_MODELS, _substitution_costs, amino_acids
+from vdjmatch.match.rearrangement import STANDARD, karlin_altschul_scale, log_odds
+
+
+def _model(bundled):
+    from vdjtools.model import load_bundled
+
+    return load_bundled(bundled)
+
+
+def test_the_scale_solves_the_equation_it_claims_to_solve():
+    scores = np.array([[1.0, -2.0], [-2.0, 1.0]])
+    p = np.array([0.5, 0.5])
+    scale = karlin_altschul_scale(scores, p)
+    assert scale > 0
+    assert float((np.outer(p, p) * np.exp(scale * scores)).sum()) == pytest.approx(1.0)
+    # A composition is normalised, so an unnormalised one gives the same scale.
+    assert karlin_altschul_scale(scores, [2.0, 2.0]) == pytest.approx(scale)
+
+
+@pytest.mark.parametrize("scores,why", [
+    (np.array([[0.0, -1.0], [-1.0, 0.0]]), "no positive score"),
+    (np.array([[1.0, 1.0], [1.0, 1.0]]), "expected score is positive"),
+    (np.array([[1.0, -1.0], [-1.0, 1.0]]), "expected score is exactly zero"),
+])
+def test_a_matrix_without_a_root_returns_none_rather_than_a_number(scores, why):
+    assert karlin_altschul_scale(scores, [1.0, 1.0]) is None, why
+
+
+@pytest.mark.parametrize("bundled", sorted(set(REARRANGEMENT_MODELS.values())))
+def test_the_rearrangement_table_is_in_bits_against_its_own_marginal(bundled):
+    """The defining property: a log-odds matrix scores one bit per stated bit."""
+    scores, _, marginal = log_odds(_model(bundled))
+    scale = karlin_altschul_scale(scores, marginal)
+    assert scale / np.log(2) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_the_deployed_clipped_table_has_no_scale_either_way():
+    """Neither orientation admits a root, which is why its totals are not bits."""
+    symbols = amino_acids()
+    keep = [symbols.index(a) for a in STANDARD]
+    cost = _substitution_costs("full", "clipped").astype(float)[np.ix_(keep, keep)]
+    composition = np.ones(len(STANDARD))
+    # As the cost itself: every score is at best zero, so no positive score exists.
+    assert karlin_altschul_scale(-cost, composition) is None
+    # As the similarity it implies, B* - delta: a random pair scores favourably on average.
+    implied = cost.max() - cost
+    assert float((np.outer(composition, composition) * implied).sum()) > 0
+    assert karlin_altschul_scale(implied, composition) is None
+
+
+def test_a_malformed_call_is_refused():
+    with pytest.raises(ValueError, match="square"):
+        karlin_altschul_scale(np.zeros((2, 3)), [1.0, 1.0])
+    with pytest.raises(ValueError, match="one composition entry"):
+        karlin_altschul_scale(np.zeros((2, 2)), [1.0])
+    with pytest.raises(ValueError, match="carry mass"):
+        karlin_altschul_scale(np.eye(2), [0.0, 0.0])
+    with pytest.raises(ValueError, match="finite and nonnegative"):
+        karlin_altschul_scale(np.eye(2), [1.0, -1.0])
+
+
+def test_the_cli_reports_the_scale_against_the_junctions_it_is_given(tmp_path):
+    """The number the paper quotes must come out of the published command."""
+    import polars as pl
+
+    from vdjmatch.cli.matrix_scale import main
+
+    junctions = tmp_path / "j.tsv"
+    junctions.write_text("cdr3\n" + "\n".join(
+        ["CASSIRSSYEQYF", "CASSLGQAYEQYF", "CAVRDSNYQLIW", "CASSPGQGAETQYF"] * 40) + "\n")
+
+    class Options:
+        matrix = ["clipped", "blosum62", "vdjam", "rearrangement-human-TRB"]
+        junction_column = "cdr3"
+        cys_trim, anchor_trim = 3, 1
+        output_prefix = str(tmp_path / "out")
+
+    Options.junctions = str(junctions)
+    assert main(Options) == 0
+    out = pl.read_csv(f"{Options.output_prefix}.matrix-scale.tsv", separator="\t")
+    by = {r["matrix"]: r for r in out.to_dicts()}
+
+    # The deployed table is not a log-odds matrix and the command must say so, not guess.
+    assert by["clipped"]["is_log_odds_matrix"] is False
+    assert by["clipped"]["lambda_nats_per_unit"] is None
+    assert by["clipped"]["expected_score_under_independence"] > 0
+    # The tables the score may be read in bits from.
+    for name in ("blosum62", "vdjam", "rearrangement-human-TRB"):
+        assert by[name]["is_log_odds_matrix"] is True
+        assert by[name]["lambda_nats_per_unit"] > 0
+        assert by[name]["expected_score_under_independence"] < 0
+        # lambda is a scale, so lambda * S is scale-free and comparable across tables.
+        assert 0 < by[name]["max_score_bits"] < 10
+    assert by["clipped"]["residues_scored"] == 160 * 9 + 0  # trims applied to every junction
+
+
+def test_the_cli_refuses_an_unknown_rearrangement_model(tmp_path):
+    from vdjmatch.cli.matrix_scale import _scores
+
+    with pytest.raises(ValueError, match="unknown rearrangement model"):
+        _scores("rearrangement-human-IGH", STANDARD)

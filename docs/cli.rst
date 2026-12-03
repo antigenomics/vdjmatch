@@ -952,7 +952,7 @@ Native junction/V-loop distances
 --------------------------------
 
 Experimental background enrichment
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 For single-chain declared-target comparisons, add ``--targets-from-sample
 --background real --control RAW_TABLE`` to ``neighbours``. The same
@@ -2941,6 +2941,42 @@ workflow needs. The parser registers more than that, because every calculation
 behind a published table is reproducible through this CLI rather than through a
 private script. The commands below are the remainder: replay, calibration and
 reference-diagnostic entry points. Each takes ``--help``.
+
+Substitution tables and their units
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``vdjmatch matrix-scale`` reports whether a substitution table is a log-odds
+matrix against the junctions it will actually score, and in what units. The
+junction term is a sum of residue scores, so whether that sum is *evidence*
+depends on the Karlin--Altschul scale :math:`\lambda` solving
+:math:`\sum_{a,b} p_a p_b e^{\lambda S(a,b)} = 1`. A positive root exists only
+when some score is positive and the expected score under independence is
+negative; a table that scores a random residue pair favourably on average has no
+scale, and its totals are not evidence for anything.
+
+The composition :math:`p` is read off the supplied junctions rather than assumed,
+because a table published against one composition need not be a log-odds matrix
+against another --- junction composition is glycine- and serine-rich and is not
+the composition BLOSUM62 was published against.
+
+.. code-block:: console
+
+   $ vdjmatch matrix-scale --matrix clipped --matrix vdjam \
+       --matrix rearrangement-human-TRB \
+       --junctions vdjdb.txt --junction-column cdr3 \
+       --output-prefix tables
+
+``--matrix`` is repeatable and accepts ``blosum62``, ``pam250``, ``mj``,
+``vdjam``, ``rearrangement-<species>-<locus>``, a cost-table path, or a named
+cost family such as ``clipped``. A cost table has no intrinsic zero, so it is
+reported in the similarity orientation it implies, which is the orientation in
+which a positive expected score is the defect. ``--cys-trim`` and
+``--anchor-trim`` default to the trims the junction term itself applies, so the
+composition is taken over the residues actually scored.
+
+The output column ``max_score_bits`` is :math:`\lambda S_{\max}/\ln 2`. Because
+:math:`\lambda` is a scale, that product is scale-free and is the one column
+comparable between tables whose entries are in different units.
 
 Single-chain and paired replay
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

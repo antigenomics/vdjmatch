@@ -262,3 +262,54 @@ def write_cost_table(path, model, *, scale=HALF_BITS):
     with open(path, "w") as handle:
         handle.write("\n".join(lines) + "\n")
     return costs
+
+
+def karlin_altschul_scale(scores, composition):
+    r"""The scale :math:`\lambda` that puts a score matrix in nats, or ``None``.
+
+    Karlin and Altschul's equation is
+
+    .. math::
+
+       \sum_{a,b} p_a\,p_b\,e^{\lambda S(a,b)} = 1 ,
+
+    with :math:`S` the score matrix and :math:`p` the residue composition the scores will be
+    seen against. A positive root exists exactly when some score is positive and the expected
+    score under independence is negative -- a matrix that scores a random pair favourably on
+    average has no scale and its totals are not evidence for anything.
+
+    When the root exists, :math:`\lambda S` is in nats and :math:`\lambda S/\ln 2` in bits, so
+    the junction term becomes a log-likelihood ratio and the E-value tail is the BLAST one.
+    ``None`` says the matrix is not a log-odds matrix against this composition; it is a
+    statement about the pair, not about the matrix alone.
+    """
+    from scipy.optimize import brentq
+
+    scores = np.asarray(scores, dtype=float)
+    composition = np.asarray(composition, dtype=float)
+    if scores.ndim != 2 or scores.shape[0] != scores.shape[1]:
+        raise ValueError("scores must be a square matrix")
+    if composition.shape != (len(scores),):
+        raise ValueError("one composition entry per score row is required")
+    if np.any(composition < 0) or not np.isfinite(composition).all():
+        raise ValueError("a composition must be finite and nonnegative")
+    total = composition.sum()
+    if total <= 0:
+        raise ValueError("a composition must carry mass")
+    p = np.outer(composition / total, composition / total)
+    if not np.isfinite(scores).all():
+        raise ValueError("scores must be finite")
+    if scores.max() <= 0:
+        return None
+    if float((p * scores).sum()) >= 0:
+        return None
+
+    def gap(scale):
+        return float((p * np.exp(scale * scores)).sum()) - 1.0
+
+    upper = 1e-3
+    while gap(upper) < 0 and upper < 1e3:
+        upper *= 2
+    if gap(upper) < 0:
+        return None
+    return float(brentq(gap, 1e-12, upper))
