@@ -3039,3 +3039,50 @@ Control preparation
 ``vdjmatch prepare-control`` prepares and validates explicitly stored
 observed-control diagnostic models. Control preparation is computed once and
 stored, and its cost sits outside the downstream rebuild budget.
+
+Scoring with the de-novo geometry
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``vdjmatch annotate`` scores with the deployed vX geometry unless asked
+otherwise. Two options select the de-novo alternatives, and both are unset by
+default, so an ordinary run is unchanged:
+
+``--vx-matrix``
+   The substitution table. The deployed ``clipped`` table is not a log-odds
+   matrix -- its expected score under independence is positive, so it admits no
+   Karlin--Altschul scale and its scores are not in bits. ``vdjam``, the
+   rearrangement-derived table, does admit one. Run ``vdjmatch matrix-scale`` to
+   measure the scale of any table on your own reference.
+
+``--vx-v-regions``
+   The germline regions the score covers. ``cdr12-fmu`` is the IMGT
+   decomposition with no CDR2.5 pseudo-loop: CDR1, CDR2 and :math:`F_\mu`, the
+   framework positions the structural atlas measures against MHC.
+
+These options change the distance unit. One maximal substitution costs four
+units in the deployed table and 1885 in ``vdjam``; the scoring rule's margins,
+caps and bonuses are written as multiples of one maximal substitution and are
+resolved against whichever table is in use, so they keep their meaning. Cutoffs
+and E-values published against the deployed table do not transfer to another
+one and must be recalibrated.
+
+Calibrated distance
+~~~~~~~~~~~~~~~~~~~
+
+``--calibrated-distance`` replaces the raw negative distance in the
+neighbourhood score with the log2 odds that a pair at that distance shares its
+target, so that term and the enrichment term are both log-odds and the
+coefficient between them has nothing to convert.
+
+The map is estimated separately for each target on the fixed reference
+catalogue -- never on an assay, so it does not consume the benchmark -- and
+shrunk toward the pooled curve by the empirical-Bayes weight each target's own
+uncertainty warrants. Pooling alone is not conservative but wrong: the pooled
+curve under-charges distance by several bits and represents none of its parts.
+
+Bin width is not a chosen parameter. Bins are one distance unit wide, the
+resolution of an integer cost table, up to the first distance no catalogue pair
+falls into; everything beyond that is absorbed into a single closing bin, so no
+bin reports a value that is only its pseudocount. The run writes
+``calibration.tsv`` beside its output, recording each target's curve, the pooled
+curve, the shrinkage weight and the catalogue pairs behind every bin.
