@@ -4,9 +4,18 @@ from collections import Counter
 
 import numpy as np
 
-# The midpoint cap is two maximum-cost junction edits per chain.
-# One edit costs four clipped units at junction weight three.
-MAX_MIDPOINT_GAP_PER_CHAIN = 2 * (3 * 4)
+# The midpoint cap is two maximum-cost junction edits per chain: two edits at junction
+# weight three, in maximal substitutions. Multiplying by the geometry's own unit keeps the
+# cap meaning two edits under a graded table as well as under the deployed clipped one,
+# where a maximal substitution is four.
+MIDPOINT_GAP_SUBSTITUTIONS = 2 * 3
+DEPLOYED_UNIT = 4
+MAX_MIDPOINT_GAP_PER_CHAIN = MIDPOINT_GAP_SUBSTITUTIONS * DEPLOYED_UNIT
+
+
+def midpoint_cap(unit=DEPLOYED_UNIT):
+    """The midpoint-gap cap per chain, in the units the geometry actually produces."""
+    return MIDPOINT_GAP_SUBSTITUTIONS * unit
 ASSIGNMENT_SIZE_SLOPE = 1 / 400
 
 

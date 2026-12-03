@@ -6,18 +6,47 @@ from ..config import NEIGHBORHOOD_ARMS
 
 
 REGION_WEIGHTS = {"cdr1": 1 + 1 / 256, "cdr2": 3 / 4 + 1 / 256, "cdr25": 3 / 2 + 1 / 256}
-RULES = {
-    "paired": {"margin_per_chain": 6, "margin_penalty": 1 / 40, "second_hit_gap_weight": -1 / 10,
+
+#: One maximal substitution in the deployed clipped table. A graded table such as
+#: ``vdjam`` puts the same substitution at 1885, so a constant written as a bare number
+#: here means something different under a different table.
+DEPLOYED_UNIT = 4
+
+#: The lane constants that carry distance, in *maximal substitutions* rather than in raw
+#: units, so the scoring rule means the same thing whatever substitution table the
+#: geometry uses. ``margin_per_chain`` is a distance; ``source_bonus`` multiplies a count
+#: in bits and is subtracted from a distance, so it is a distance per bit. The other three
+#: are dimensionless (a ratio, a ratio, a rank) and do not scale.
+DISTANCE_SCALED = ("margin_per_chain", "source_bonus")
+LANE_CONSTANTS = {
+    "paired": {"margin_per_chain": 3 / 2, "margin_penalty": 1 / 40, "second_hit_gap_weight": -1 / 10,
                "background_rank": 1, "source_bonus": 0},
-    "TRA": {"margin_per_chain": 12, "margin_penalty": 1 / 10, "second_hit_gap_weight": -1 / 10,
+    "TRA": {"margin_per_chain": 3, "margin_penalty": 1 / 10, "second_hit_gap_weight": -1 / 10,
             "background_rank": 8, "source_bonus": 0},
-    "TRB": {"margin_per_chain": 17 / 4, "margin_penalty": 1 / 4, "second_hit_gap_weight": 1 / 160,
-            "background_rank": 1, "source_bonus": 9 / 32},
+    "TRB": {"margin_per_chain": 17 / 16, "margin_penalty": 1 / 4, "second_hit_gap_weight": 1 / 160,
+            "background_rank": 1, "source_bonus": 9 / 128},
 }
+
+
+def lane_rules(locus, unit=DEPLOYED_UNIT):
+    """Resolve a lane's constants against the geometry's own maximal substitution."""
+    rule = dict(LANE_CONSTANTS[locus])
+    for key in DISTANCE_SCALED:
+        rule[key] = rule[key] * unit
+    return rule
+
+
+def literal_min_score(unit=DEPLOYED_UNIT):
+    """One maximum-cost weighted junction edit per chain in the paired score."""
+    return -(2 * 3) * unit
+
+
+#: The deployed resolution, kept as a module constant because the frozen replays and the
+#: published cutoffs are written in it.
+RULES = {locus: lane_rules(locus) for locus in LANE_CONSTANTS}
 CHAINS = {"paired": "ab", "TRA": "a", "TRB": "b"}
 JUNCTION_COLUMNS = {"a": "junction_aa_alpha", "b": "junction_aa_beta"}
-# One maximum-cost weighted junction edit per chain in the paired score.
-LITERAL_MIN_SCORE = -(2 * 3 * 4)
+LITERAL_MIN_SCORE = literal_min_score()
 
 
 def register(subparsers):
