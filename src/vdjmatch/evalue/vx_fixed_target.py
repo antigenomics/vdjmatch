@@ -48,6 +48,11 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
     fixed-target rectangle carries junctions and V calls but no J call, so the J-side
     retention falls back to flat and the V-side still shapes the profile.
 
+    ``"auto"`` applies that shaping per chain, where the locus recombines through a D
+    segment and the junction therefore carries two independent non-templated inserts rather
+    than one. :func:`regions.shapes_the_junction` owns the rule and reads it off the
+    recombination model, so on a paired rectangle beta is shaped and alpha is not.
+
     ``interface_weight`` adds the measured alpha--beta contact term, which exists only
     when both chains are scored together and is therefore silently absent on a
     single-chain rectangle rather than approximated there.
@@ -70,14 +75,20 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
     scale = 4 / candidate["distance_units"][0]
     reference = [[r_seq[i, column] for i in cols] for column in range(len(chains))]
     reference_v = [[indices[1][column][i] for i in cols] for column in range(len(chains))]
-    if position_weighting not in ("uniform", "ndn"):
-        raise ValueError("target position weighting must be uniform or ndn")
+    if position_weighting not in ("uniform", "ndn", "auto"):
+        raise ValueError("target position weighting must be uniform, ndn or auto")
     loci = ["TRA" if chain == "a" else "TRB" for chain in chains]
-    weighted = position_weighting == "ndn"
+    if position_weighting == "auto":
+        from ..match.regions import shapes_the_junction
+        shaped = [shapes_the_junction(locus, species) for locus in loci]
+    else:
+        shaped = [position_weighting == "ndn"] * len(loci)
+    weighted = any(shaped)
     extra = {}
     if len(chains) == 2 and interface_weight:
         extra["interface_weight"] = interface_weight
     reference_profiles = ([_ndn_profiles(reference[c], reference_v[c], loci[c])
+                           if shaped[c] else [None] * len(cols)
                            for c in range(len(chains))] if weighted else None)
     if weighted:
         names = (["query_profiles"], ["query_profiles_alpha", "query_profiles_beta"])[len(chains) - 1]
@@ -94,7 +105,8 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
         query_v = [[indices[0][column][i] for i in block_rows] for column in range(len(chains))]
         if weighted:
             for name, c in zip(names, range(len(chains))):
-                extra[name] = _ndn_profiles(query[c], query_v[c], loci[c])
+                extra[name] = (_ndn_profiles(query[c], query_v[c], loci[c]) if shaped[c]
+                               else [None] * len(block_rows))
         block = np.asarray(geometry(*query, *reference, *query_v, *reference_v,
                                     species=species, matrix=matrix,
                                     v_loop_distances=candidate, allow_short=True, **extra),

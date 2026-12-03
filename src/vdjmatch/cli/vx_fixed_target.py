@@ -36,17 +36,27 @@ def register(subparsers):
                              "radii and margins are read unchanged. Coordinates whose V call or "
                              "junction the model cannot resolve keep the supplied distance.")
     parser.add_argument("--target-position-weighting", default="uniform",
-                        choices=("uniform", "ndn"),
+                        choices=("uniform", "ndn", "auto"),
                         help="Shape the recomputed junction term by the non-templated share "
                              "of each position times its informativeness, at mean one over "
                              "the trimmed core, so the junction weight keeps the meaning it "
-                             "has under uniform weights. Requires --target-matrix.")
+                             "has under uniform weights. 'auto' applies that per chain, "
+                             "where the locus recombines through a D segment and the "
+                             "junction therefore carries two independent non-templated "
+                             "inserts rather than one. Requires --target-matrix.")
     parser.add_argument("--target-interface-weight", type=float, default=0.0,
                         help="Weight of the measured alpha-beta contact term, in the same "
                              "units as the aligned-loop term. The term is a property of the "
                              "two chains together, so it applies to a paired rectangle only "
                              "and is absent, not approximated, on a single chain. "
                              "Zero, the default, omits it. Requires --target-matrix.")
+    parser.add_argument("--second-hit-gap-weight", type=float, default=None,
+                        help="Override the lane's frozen second-hit gap weight. The deployed "
+                             "rule carries three hand-set values with the sign flipping on "
+                             "TRB (-1/10, -1/10, +1/160), which the audit grades as tuned and "
+                             "cherry-picked. Zero deletes the term, which is the measurement "
+                             "that says whether the three constants buy anything. Unset, the "
+                             "frozen value applies and the score is bitwise the deployed one.")
     parser.add_argument("--output-prefix", type=Path, required=True)
     parser.set_defaults(func=main)
 
@@ -128,8 +138,11 @@ def main(args):
     if args.exclude_exact:
         for column in range(len(chains)):
             exact &= np.equal.outer(q_seq[:, column], r_seq[:, column])
+    rules = RULES[args.locus]
+    if args.second_hit_gap_weight is not None:
+        rules = dict(rules, second_hit_gap_weight=args.second_hit_gap_weight)
     native_scores, vx_scores = fixed_target_scores(
-        native, correction, exact, background, source, RULES[args.locus], len(chains),
+        native, correction, exact, background, source, rules, len(chains),
         target=target)
     if sha256(inputs) != digest:
         raise ValueError("fixed target rectangle changed during scoring")
@@ -147,6 +160,7 @@ def main(args):
         "contact_partner": args.contact_partner,
         "contact_statistic": args.contact_statistic if args.contact_partner else None,
         "target_matrix": args.target_matrix,
+        "second_hit_gap_weight": rules["second_hit_gap_weight"],
         "target_position_weighting": args.target_position_weighting if args.target_matrix else None,
         "target_interface_weight": (args.target_interface_weight
                                     if args.target_matrix and args.locus == "paired" else None),

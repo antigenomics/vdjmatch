@@ -368,3 +368,53 @@ def position_profile_summary(profile) -> dict:
                               core=dict(cys=sides['cys'][-1], fw=sides['fw'][-1]),
                               min=min(values), max=max(values), mean=sum(values)/len(values))
     return summary
+
+
+#: Loci whose recombination the bundled model describes, by ``(organism, locus)``. Read
+#: once per process from the owning model rather than listed here: the model is what knows
+#: whether a locus recombines through a D segment, and it says so in ``chain_type``.
+_CHAIN_TYPE: dict[tuple[str, str], str] = {}
+
+
+def chain_type(chain: str, species: str = "human") -> str:
+    """``"VDJ"`` or ``"VJ"`` for this locus, read off the bundled recombination model.
+
+    This is a property of the receptor's recombination and of nothing else -- not of a
+    cohort, an assay or a benchmark outcome. It is the fact the junction weighting has to
+    be decided on, so it is read from the model that owns it.
+    """
+    key = (species, chain)
+    if key not in _CHAIN_TYPE:
+        from vdjtools.model import load_bundled
+
+        name = chain if species == "human" else f"{species}_{chain}"
+        model = load_bundled(name)
+        if model.chain_type not in ("VDJ", "VJ"):
+            raise ValueError(f"unexpected chain type {model.chain_type!r} for {name}")
+        _CHAIN_TYPE[key] = model.chain_type
+    return _CHAIN_TYPE[key]
+
+
+def has_d_segment(chain: str, species: str = "human") -> bool:
+    """Whether this locus recombines through a D segment."""
+    return chain_type(chain, species) == "VDJ"
+
+
+def shapes_the_junction(chain: str, species: str = "human") -> bool:
+    r"""Whether position weighting has structure to exploit on this locus.
+
+    A **VJ** junction carries one contiguous non-templated insert between a single V trim
+    and a single J trim, so the V- and J-anchored retention profile is very nearly the whole
+    description of it: reweighting by that profile mostly rescales a junction whose
+    variability is already one block, and the mean-one renormalisation then moves weight
+    between positions that do not differ in kind.
+
+    A **VDJ** junction carries *two* independent inserts, VD and DJ, flanking a templated D
+    segment. Position-to-position variability is genuinely structured there -- templated in
+    the middle, non-templated on either side of it -- so :func:`ndn_weights` has real shape
+    to find and the weighting is worth paying for.
+
+    The rule is therefore :func:`has_d_segment`, decided from the recombination model before
+    any comparison, never from which lane happened to win one.
+    """
+    return has_d_segment(chain, species)
