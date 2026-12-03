@@ -91,7 +91,21 @@ def load_cost_table(path: str | os.PathLike) -> "list[list[int]]":
     if any(cost.get((a, a), 0) for a, _ in cost):
         raise ValueError("a substitution cost table must be zero on the diagonal")
 
-    standard = "ACDEFGHIKLMNPQRSTVWY"
+    return pad_cost_table(cost)
+
+
+STANDARD_RESIDUES = "ACDEFGHIKLMNPQRSTVWY"
+
+
+def pad_cost_table(cost: "dict[tuple[str, str], int]") -> "list[list[int]]":
+    """Extend standard-residue costs to the full ``amino_acids()`` grid, padding included.
+
+    ``cost`` carries the twenty standard residues. The non-standard symbols are taken from
+    BLOSUM62's own Gram penalties rescaled to this table's range, for the reason given in
+    :func:`load_cost_table`: the V-loop templates are padded with them, so a comparison
+    between two candidate matrices must vary only the twenty that are being compared.
+    """
+    standard = STANDARD_RESIDUES
     missing = [(a, b) for i, a in enumerate(standard) for b in standard[i + 1:]
                if (a, b) not in cost]
     if missing:

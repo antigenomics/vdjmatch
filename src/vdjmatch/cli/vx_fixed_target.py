@@ -5,6 +5,13 @@ from pathlib import Path
 
 CANONICAL = frozenset("ACDEFGHIKLMNPQRSTVWY")
 
+#: Substitution tables an alternate-geometry arm may be run with. The rearrangement tables
+#: are log-odds read off one locus's own recombination model, so they name their locus and a
+#: paired rectangle has to be scored one chain at a time rather than with a single name.
+TARGET_MATRICES = ("minmax", "blosum62", "pam250", "mj", "vdjam",
+                   "rearrangement-human-TRA", "rearrangement-human-TRB",
+                   "rearrangement-mouse-TRA", "rearrangement-mouse-TRB")
+
 
 def register(subparsers):
     parser = subparsers.add_parser("vx-fixed-target", help=__doc__)
@@ -13,6 +20,33 @@ def register(subparsers):
     parser.add_argument("--species", default="human", choices=("human", "mouse"))
     parser.add_argument("--exclude-exact", action="store_true",
                         help="Mask exact junction hits, requiring both junctions for paired cases")
+    parser.add_argument("--contact-partner", choices=("peptide", "mhc", "opposite_chain"),
+                        help="Weight each aligned V-loop column by how often its IMGT position "
+                             "is measured in contact with this partner, in place of the "
+                             "deployed per-region weights")
+    parser.add_argument("--contact-statistic", default="prevalence", choices=("prevalence", "mass"),
+                        help="Contact statistic: the fraction of structures showing a contact "
+                             "at that position, or the total contact count there")
+    parser.add_argument("--target-matrix", choices=TARGET_MATRICES,
+                        help="Recompute the target side of the rectangle with this substitution "
+                             "table and our own junction and V-loop geometry, in place of the "
+                             "supplied comparator distances. The comparator score, query support "
+                             "and competing background stay on the supplied rectangle, and the "
+                             "recomputed distance is rescaled to the deployed table's unit so "
+                             "radii and margins are read unchanged. Coordinates whose V call or "
+                             "junction the model cannot resolve keep the supplied distance.")
+    parser.add_argument("--target-position-weighting", default="uniform",
+                        choices=("uniform", "ndn"),
+                        help="Shape the recomputed junction term by the non-templated share "
+                             "of each position times its informativeness, at mean one over "
+                             "the trimmed core, so the junction weight keeps the meaning it "
+                             "has under uniform weights. Requires --target-matrix.")
+    parser.add_argument("--target-interface-weight", type=float, default=0.0,
+                        help="Weight of the measured alpha-beta contact term, in the same "
+                             "units as the aligned-loop term. The term is a property of the "
+                             "two chains together, so it applies to a paired rectangle only "
+                             "and is absent, not approximated, on a single chain. "
+                             "Zero, the default, omits it. Requires --target-matrix.")
     parser.add_argument("--output-prefix", type=Path, required=True)
     parser.set_defaults(func=main)
 
@@ -23,7 +57,7 @@ def main(args):
 
     from .paired_vx_base import CHAINS, RULES, _regional_corrections
     from ..db.cache import sha256
-    from ..evalue.vx_fixed_target import fixed_target_scores
+    from ..evalue.vx_fixed_target import fixed_target_scores, recomputed_target
     from ..match.geometry import precompute_v_loop_distances, resolve_v_alleles
     from ..runner.annotation import _validate_output_paths
 
@@ -58,7 +92,9 @@ def main(args):
             np.any(native < 0) or np.any(background < 0) or np.any(source < 0)):
         raise ValueError("invalid native distances, background or source support")
 
-    context = precompute_v_loop_distances(species=args.species)
+    context = precompute_v_loop_distances(species=args.species,
+                                          contact_partner=args.contact_partner,
+                                          contact_statistic=args.contact_statistic)
     valid = []
     indices = []
     for junctions, genes in ((q_seq, q_v), (r_seq, r_v)):
@@ -79,12 +115,22 @@ def main(args):
                   for a, rows in zip(indices, valid, strict=True))
         correction[np.ix_(*valid)] += region_cost[np.ix_(qi, ri)]
 
+    target = None
+    if args.target_matrix:
+        target = recomputed_target(args.species, args.target_matrix, chains, q_seq, r_seq,
+                                   indices, valid, native, correction,
+                                   contact_partner=args.contact_partner,
+                                   contact_statistic=args.contact_statistic,
+                                   position_weighting=args.target_position_weighting,
+                                   interface_weight=args.target_interface_weight)
+
     exact = np.full(native.shape, args.exclude_exact, dtype=bool)
     if args.exclude_exact:
         for column in range(len(chains)):
             exact &= np.equal.outer(q_seq[:, column], r_seq[:, column])
     native_scores, vx_scores = fixed_target_scores(
-        native, correction, exact, background, source, RULES[args.locus], len(chains))
+        native, correction, exact, background, source, RULES[args.locus], len(chains),
+        target=target)
     if sha256(inputs) != digest:
         raise ValueError("fixed target rectangle changed during scoring")
 
@@ -98,5 +144,13 @@ def main(args):
         "score_model": "vx", "locus": args.locus, "species": args.species, "rectangle_sha256": digest,
         "queries": queries, "target_keys": references, "score_sha256": sha256(scores_path),
         "exact_hits_excluded": args.exclude_exact,
+        "contact_partner": args.contact_partner,
+        "contact_statistic": args.contact_statistic if args.contact_partner else None,
+        "target_matrix": args.target_matrix,
+        "target_position_weighting": args.target_position_weighting if args.target_matrix else None,
+        "target_interface_weight": (args.target_interface_weight
+                                    if args.target_matrix and args.locus == "paired" else None),
+        "target_coordinates": int(native.size),
+        "recomputed_coordinates": int(len(valid[0]) * len(valid[1])) if args.target_matrix else 0,
     }, indent=2) + "\n")
     return 0

@@ -233,6 +233,37 @@ Experimental V-conditioned motif evidence
 
 .. autofunction:: vdjmatch.match.motifs.masked_motif_scores
 
+Measured V-loop contact weights
+-------------------------------
+
+Candidate, not deployed: the V-loop term still sums every aligned column at unit weight.
+:mod:`vdjmatch.match.contacts` reads a structural atlas of how often each IMGT position of
+the V domain is in contact with the peptide, the MHC, or the receptor's opposite chain, and
+turns it into per-column weights for that sum. Request one through ``contact_partner=`` on
+:func:`vdjmatch.match.geometry.precompute_v_loop_distances` and pass the prepared context to
+the scoring batch as usual.
+
+.. automodule:: vdjmatch.match.contacts
+   :members: contact_counts, loop_columns, column_weights, load_atlas, atlas_path
+   :undoc-members:
+   :show-inheritance:
+
+Calibrated distance evidence
+----------------------------
+
+Candidate, not deployed: the rank score still adds the raw negative mean distance.
+:mod:`vdjmatch.evalue.calibration` measures what a distance is evidence *for* on the
+reference catalogue, so that both terms of the rank score are log-odds in bits and the
+declared distance unit has nothing to convert. Per-target curves are shrunk toward the
+pooled curve by the empirical-Bayes weight, because the pooled curve alone is measurably
+misleading. Supply one through ``calibration=`` on
+:func:`vdjmatch.evalue.neighborhood.neighborhood_score`.
+
+.. automodule:: vdjmatch.evalue.calibration
+   :members: log_odds, log_odds_variance, shrink, DistanceEvidence, calibrate_catalogue
+   :undoc-members:
+   :show-inheritance:
+
 Targeted kernel evidence
 ------------------------
 

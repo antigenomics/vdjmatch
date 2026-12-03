@@ -90,3 +90,62 @@ def test_mock_panel_shortlist_preserves_inclusive_cutoff_and_empty_panel():
     np.testing.assert_array_equal(calls, [
         [True, False, False], [False, True, False], [False, False, False],
     ])
+
+
+def _arm_rectangle(path):
+    """Two TRB queries against three reference keys, all resolvable by the model."""
+    np.savez(path, query_id=["q1", "q2"], reference_key=["r1", "r2", "r3"],
+             native=[[9.0, 21.0, 30.0], [24.0, 6.0, 33.0]],
+             query_junction=[["CASSIRSSYEQYF"], ["CASSPGQGAYEQYF"]],
+             reference_junction=[["CASSIRWSYEQYF"], ["CASSLGQGAHEQYF"], ["CASSQDTGELFF"]],
+             query_v=[["TRBV19*01"], ["TRBV7-9*01"]],
+             reference_v=[["TRBV19*01"], ["TRBV7-9*01"], ["TRBV5-1*01"]],
+             background=[40.0, 40.0], source_log2=[0, 0, 0])
+
+
+def _scores(tmp_path, name, *extra):
+    rectangle = tmp_path / "arm.npz"
+    if not rectangle.exists():
+        _arm_rectangle(rectangle)
+    prefix = tmp_path / name
+    assert main(["vx-fixed-target", str(rectangle), "--locus", "TRB",
+                 "--output-prefix", str(prefix), *extra]) == 0
+    rows = pl.read_csv(prefix.with_suffix(".scores.tsv"), separator="\t")
+    import json
+    return rows, json.loads(prefix.with_suffix(".manifest.json").read_text())
+
+
+def test_the_target_matrix_arm_replaces_the_target_side_and_leaves_the_comparator_alone(tmp_path):
+    """The point of the arm: our geometry scores the targets, theirs still says what a hit is."""
+    base, base_manifest = _scores(tmp_path, "base")
+    arm, arm_manifest = _scores(tmp_path, "arm", "--target-matrix", "minmax")
+    # The comparator's own score is read off the supplied rectangle either way.
+    assert arm["native_score"].to_list() == base["native_score"].to_list()
+    # The candidate score is not, because the target distance is now ours.
+    assert arm["score"].to_list() != base["score"].to_list()
+    assert base_manifest["target_matrix"] is None and base_manifest["recomputed_coordinates"] == 0
+    assert arm_manifest["target_matrix"] == "minmax"
+    # Every coordinate here resolves, so the comparator fallback is not used.
+    assert arm_manifest["recomputed_coordinates"] == arm_manifest["target_coordinates"] == 6
+
+
+def test_an_unresolvable_coordinate_keeps_the_supplied_distance(tmp_path):
+    """A fallback that silently scored zero would look like a very good hit."""
+    rectangle = tmp_path / "fallback.npz"
+    np.savez(rectangle, query_id=["q"], reference_key=["r"],
+             native=[[9.0]], query_junction=[["CASSIRSSYEQYF"]],
+             reference_junction=[["CASSIRWSYEQYF"]],
+             query_v=[["TRBV19*01"]], reference_v=[["not-a-gene"]],
+             background=[40.0], source_log2=[0])
+    prefix = tmp_path / "result"
+    assert main(["vx-fixed-target", str(rectangle), "--locus", "TRB", "--target-matrix", "minmax",
+                 "--output-prefix", str(prefix)]) == 0
+    import json
+    manifest = json.loads(prefix.with_suffix(".manifest.json").read_text())
+    assert manifest["recomputed_coordinates"] == 0 and manifest["target_coordinates"] == 1
+    rows = pl.read_csv(prefix.with_suffix(".scores.tsv"), separator="\t")
+    plain = pl.read_csv(
+        (lambda p: (main(["vx-fixed-target", str(rectangle), "--locus", "TRB",
+                          "--output-prefix", str(p)]), p)[1])(tmp_path / "plain")
+        .with_suffix(".scores.tsv"), separator="\t")
+    assert rows["score"].to_list() == plain["score"].to_list()

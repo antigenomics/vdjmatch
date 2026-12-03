@@ -1,0 +1,109 @@
+{
+  "built": "2026-12-03",
+  "builder": "scripts/build_imgt_contact_atlas.py",
+  "command": [
+    "/Users/mikesh/vcs/code/tcren/.venv/bin/python",
+    "scripts/build_imgt_contact_atlas.py",
+    "--structures",
+    "data/contact-observations-20261018-a/native.txt",
+    "--out",
+    "data/imgt-contact-atlas-20261203",
+    "--threads",
+    "0"
+  ],
+  "organism_requested": "human",
+  "organism_resolved": "per structure, from classify_chains species autodetection",
+  "contact_cutoff_angstrom": 5.0,
+  "structures_listed": 370,
+  "structures_parsed": 370,
+  "structure_manifest": "data/contact-observations-20261018-a/native.txt",
+  "structure_manifest_sha256": "36445c2702c7466839b69f61b74973677a638b812ad8c9ec61fff1628eb31f5e",
+  "imgt_reference": "data/imgt/reference/IMGT_V-QUEST_reference_directory",
+  "imgt_reference_sha256": {
+    "human/TRA": "9dd31b879e4356eada73bbbd1f350d22ff1a38353e9caae6aaa4a07e25082adb",
+    "human/TRB": "b1c3ffaf59977c063608666852f4d73c8417b5a5a5652778b7087125ce3efe2a",
+    "mouse/TRA": "aa65e66c0e1fa764443ea7a8dd00033a8dd84b6e5c7e7d50d2288421da1b9324",
+    "mouse/TRB": "593f742e79beff3d7db9bd80297a7c56a07a4291512dbf3bf73541db3c2c9c7d"
+  },
+  "imgt_v_alleles": {
+    "human": 323,
+    "mouse": 348
+  },
+  "numbering": "IMGT unique numbering, V-REGION positions 1-104",
+  "regions": {
+    "FR1": [
+      1,
+      26
+    ],
+    "CDR1": [
+      27,
+      38
+    ],
+    "FR2": [
+      39,
+      55
+    ],
+    "CDR2": [
+      56,
+      65
+    ],
+    "FR3": [
+      66,
+      104
+    ]
+  },
+  "partners": {
+    "peptide": "tcr_peptide",
+    "mhc": "tcr_mhc",
+    "opposite_chain": "tcr_tcr"
+  },
+  "provenance": {
+    "contacts": "measured (heavy-atom distance in the deposited structures)",
+    "imgt_position": "derived (gapped V-QUEST reference, codon index = IMGT position)",
+    "v_call": "derived (arda annotation of the chain's observed sequence)",
+    "mhc_class": "derived (tcren MHC chain annotation)"
+  },
+  "versions": {
+    "tcren": "4.10.0",
+    "polars": "1.44.2",
+    "python": "3.12.13"
+  },
+  "rows": {
+    "imgt-contact-positions.tsv": 521,
+    "imgt-contact-pairs.tsv": 366,
+    "imgt-contact-coverage.tsv": 7,
+    "imgt-aligned-v.tsv": 671
+  },
+  "origin": {
+    "repository": "tcren",
+    "path": "data/imgt-contact-atlas-20261203",
+    "commit": "c4df509d00b9db2ea09857df36d4467eeca3bd79",
+    "builder": "scripts/build_imgt_contact_atlas.py",
+    "note": "regenerate there, never edit here; tcren owns the structures and the numbering"
+  },
+  "files": {
+    "imgt-contact-coverage.tsv": "041a3b8b26bbc7a7ad09b2e7a25c20d3275e012d9643e39a4cd28b7ca6c2c909",
+    "imgt-contact-pairs.tsv": "e634ecfdb17f8d8b698c1ee049cef9411a403d7a2c5ec713ee0d1ff34ccf5093",
+    "imgt-contact-positions.tsv": "68806449b800624e5c66bd962c2838fd82af449f164130329b1d831a609bee24",
+    "imgt-aligned-v.tsv": "4bb97471e48368a148f5c2ce2216994d39222ac8740984d5864d17bfade3b48a"
+  },
+  "aligned_v": {
+    "built": "2026-12-03",
+    "builder": "scripts/build_imgt_aligned_v.py",
+    "why": "the loop fields carry CDR1/CDR2/CDR2.5 only; the measured TRA-TRB contact pairs sit at FR1/FR2/FR3 positions, so the alpha:beta interface term needs the aligned residue at an arbitrary IMGT position",
+    "source": "the same IMGT V-QUEST release this atlas is numbered on",
+    "source_path": "tcren data/imgt/reference/IMGT_V-QUEST_reference_directory",
+    "columns": "species, locus, allele, aligned_v (IMGT-gapped amino acids, positions 1-104)",
+    "provenance": {
+      "aligned_v": "derived (gapped V-QUEST nucleotide V-REGION translated by IMGT codon)"
+    },
+    "offset_rule": "the release's records do not all begin at IMGT position one, so the per-species-and-locus offset is read off the shipped vloops loop fields rather than assumed: human TRA 0, human TRB 0, mouse TRA +1, mouse TRB 0",
+    "validation": "reproduces 547 of the 553 shipped loop fields exactly; the six exceptions are mouse TRAV near-duplicates the release orders differently, and 40 mouse alleles in vloops are absent from this release",
+    "alleles": {
+      "human TRA": 130,
+      "human TRB": 193,
+      "mouse TRA": 296,
+      "mouse TRB": 52
+    }
+  }
+}

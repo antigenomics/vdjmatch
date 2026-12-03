@@ -1,0 +1,191 @@
+"""What each candidate substitution table claims about itself.
+
+Three tables, three claims. ``clipped`` is the deployed one and is pinned here so that a
+change to the shared construction cannot move it silently. ``minmax`` claims to be the same
+affine map with the ceiling removed. ``rearrangement-<species>-<locus>`` claims to be a
+log-odds matrix read off the recombination model, which is a testable property: the
+expected score is positive under the joint it was derived from and negative under
+independence, which is exactly the condition that gives Karlin--Altschul a positive root.
+"""
+import numpy as np
+import pytest
+from seqtree import SubstitutionMatrix, amino_acids
+
+from vdjmatch.match.geometry import (
+    REARRANGEMENT_MODELS, _substitution_costs, distance_units, graded_costs,
+)
+from vdjmatch.match.rearrangement import (
+    STANDARD, codon_distribution, codon_transition, cost_table, log_odds,
+    neighbour_operator, nucleotide_composition,
+)
+
+SYMBOLS = amino_acids()
+OFF_DIAGONAL = ~np.eye(len(SYMBOLS), dtype=bool)
+
+
+def _blosum():
+    matrix = SubstitutionMatrix.blosum62()
+    return np.asarray([[matrix.similarity(a, b) for b in SYMBOLS] for a in SYMBOLS])
+
+
+def _model(bundled):
+    return pytest.importorskip("vdjtools.model").load_bundled(bundled)
+
+
+def test_the_deployed_table_is_the_clipped_blosum_map_it_has_always_been():
+    similarity = _blosum()
+    offset = similarity[OFF_DIAGONAL].max()
+    expected = np.where(np.eye(len(SYMBOLS), dtype=bool), 0,
+                        np.clip(offset - similarity, 0, offset))
+    assert np.array_equal(_substitution_costs(), expected)
+    assert distance_units(_substitution_costs()) == (4, 1)
+
+
+def test_minmax_is_the_same_map_without_the_ceiling():
+    similarity = _blosum()
+    offset = similarity[OFF_DIAGONAL].max()
+    table = _substitution_costs(matrix="minmax")
+    expected = np.where(np.eye(len(SYMBOLS), dtype=bool), 0, offset - similarity)
+    assert np.array_equal(table, expected)
+    # Below the ceiling the two tables agree exactly, so nothing BLOSUM62 already separates
+    # is reordered; above it, the pairs the deployed table pins are spread apart again.
+    deployed = _substitution_costs()
+    below = deployed < offset
+    assert np.array_equal(table[below], deployed[below])
+    assert (deployed[OFF_DIAGONAL] == offset).sum() == 494
+    assert (table[OFF_DIAGONAL] == table[OFF_DIAGONAL].max()).sum() == 66
+
+
+@pytest.mark.parametrize("matrix", ["clipped", "minmax"])
+def test_the_discreteness_axis_survives_a_change_of_table(matrix):
+    """Exact and one-mismatch matching stay the two ends whatever the graded table is."""
+    graded = _substitution_costs(matrix=matrix)
+    assert np.array_equal(graded_costs(0, matrix=matrix), graded)
+    discrete = graded_costs(1, matrix=matrix)
+    assert np.array_equal(np.diag(discrete), np.zeros(len(SYMBOLS)))
+    assert set(discrete[OFF_DIAGONAL].tolist()) == {int(graded.max())}
+    for fraction in (0.25, 0.5, 0.75):
+        table = graded_costs(fraction, matrix=matrix)
+        assert table.dtype == np.int32 and table.min() >= 0
+        assert table.max() <= graded.max()
+
+
+@pytest.mark.parametrize("bundled", sorted(set(REARRANGEMENT_MODELS.values())))
+def test_the_rearrangement_table_is_a_log_odds_matrix(bundled):
+    scores, joint, marginal = log_odds(_model(bundled))
+    assert joint.shape == (len(STANDARD), len(STANDARD))
+    assert joint.sum() == pytest.approx(1.0)
+    assert np.allclose(joint, joint.T)
+    assert np.allclose(marginal, joint.sum(axis=1))
+    # The defining pair of inequalities. Positive under the joint means related receptors
+    # score above chance; negative under independence means the score has a positive
+    # Karlin-Altschul root and is therefore in bits. The deployed clipped table has no
+    # such root, which is why its units are not bits.
+    assert float((joint * scores).sum()) > 0
+    assert float((np.outer(marginal, marginal) * scores).sum()) < 0
+
+
+@pytest.mark.parametrize("bundled", sorted(set(REARRANGEMENT_MODELS.values())))
+def test_rearrangement_costs_are_the_same_affine_map_as_minmax(bundled):
+    scores, _, _ = log_odds(_model(bundled))
+    off = ~np.eye(len(STANDARD), dtype=bool)
+    table = cost_table(_model(bundled))
+    assert np.array_equal(np.diag(table), np.zeros(len(STANDARD), dtype=int))
+    assert table[off].min() == 0 and table.min() >= 0
+    assert np.array_equal(table[off], np.rint(2 * (scores[off].max() - scores[off])))
+
+
+def test_the_substitution_prior_is_specific_to_the_locus_and_the_species():
+    """If the matrix were not read off the model, these would all be the same table."""
+    compositions = {name: nucleotide_composition(_model(name))
+                    for name in sorted(set(REARRANGEMENT_MODELS.values()))}
+    for composition in compositions.values():
+        assert composition.sum() == pytest.approx(1.0)
+    human, mouse = compositions["TRA"], compositions["mouse_TRA"]
+    assert not np.allclose(human, mouse, atol=1e-3)
+    assert not np.allclose(compositions["TRA"], compositions["TRB"], atol=1e-3)
+    tables = [cost_table(_model(name)) for name in sorted(set(REARRANGEMENT_MODELS.values()))]
+    assert not any(np.array_equal(tables[0], other) for other in tables[1:])
+
+
+def test_a_vanishing_substitution_rate_lands_on_the_single_change_neighbourhood():
+    model = _model("TRB")
+    codons = set(codon_distribution(model))
+    neighbours = neighbour_operator(codons)
+    transfer = codon_transition(codons, nucleotide_composition(model), mutations=1e-4)
+    for codon in sorted(codons)[:8]:
+        away = {target: p for target, p in transfer[codon].items() if target != codon}
+        single = {target: p for target, p in away.items()
+                  if sum(a != b for a, b in zip(codon, target)) == 1}
+        assert set(single) == set(neighbours[codon])
+        assert sum(single.values()) / sum(away.values()) > 0.999
+
+
+def test_every_residue_pair_is_reachable_so_no_cost_is_infinite():
+    """Why the process is continuous rather than one discrete substitution.
+
+    One single-nucleotide change reaches at most nine of the sixty-one sense codons, so
+    most ordered residue pairs carry no mass at all under the discrete operator and their
+    log-odds is minus infinity -- an unusable cost. Letting the nucleotides follow the
+    model's own substitution process for a declared amount of time gives every pair mass.
+    """
+    model = _model("TRB")
+    pi = codon_distribution(model)
+    index = {residue: i for i, residue in enumerate(STANDARD)}
+    from vdjtools.model import translate
+
+    discrete = np.zeros((len(STANDARD), len(STANDARD)))
+    for codon, transfer in neighbour_operator(set(pi)).items():
+        for target, p in transfer.items():
+            discrete[index[translate(codon)], index[translate(target)]] += pi[codon] * p
+    unreachable = int((discrete + discrete.T == 0).sum())
+    assert unreachable > 0, "the discrete operator is expected to leave residue pairs empty"
+    assert np.isfinite(cost_table(model)).all()
+
+
+@pytest.mark.parametrize("name", ["rearrangement-human-TRG", "rearrangement-rhesus-TRA",
+                                  "rearrangement-human", "rearrangement-"])
+def test_an_unmodelled_locus_is_refused_rather_than_silently_substituted(name):
+    with pytest.raises(ValueError, match="must name one of"):
+        _substitution_costs(matrix=name)
+
+
+@pytest.mark.parametrize("species,locus", sorted(REARRANGEMENT_MODELS))
+def test_the_named_matrix_reaches_the_native_geometry(species, locus):
+    table = _substitution_costs(matrix=f"rearrangement-{species}-{locus}")
+    assert table.shape == (len(SYMBOLS), len(SYMBOLS))
+    assert np.array_equal(np.diag(table), np.zeros(len(SYMBOLS)))
+    scale, quantum = distance_units(table)
+    assert scale > 0 and quantum >= 1
+
+
+def test_the_uncapped_table_is_reachable_as_an_equal_tail_geometry():
+    """The arm must be runnable through the published CLI, not only from the library.
+
+    `equal-tail` is the command the LLL-LLW-ELA mini-assignment runs, and it is the only
+    benchmark lane where VDJmatch computes its own junction distance -- the TCRvdb and
+    measured-NLV lanes score a rectangle of distances supplied by the native comparator,
+    so a substitution table cannot reach them. The choice and the context it resolves to
+    are pinned together.
+    """
+    import argparse
+
+    from vdjmatch.cli.equal_tail import register
+    from vdjmatch.match.geometry import precompute_v_loop_distances
+
+    parser = argparse.ArgumentParser()
+    register(parser.add_subparsers())
+    choices = next(a.choices for a in parser._subparsers._group_actions[0].choices['equal-tail']._actions
+                   if a.dest == 'distance_geometry')
+    assert 'minmax' in choices
+
+    deployed = precompute_v_loop_distances()
+    arm = precompute_v_loop_distances(matrix='minmax')
+    assert arm['matrix'] == 'minmax'
+    # Twice the scale, because the cap removed was at half the widest BLOSUM62 spread.
+    assert arm['distance_units'][0] == 2 * deployed['distance_units'][0]
+    # Shape, not scale: no constant takes one aligned V-loop table to the other.
+    a, b = deployed['tables']['TRB'][1].astype(float), arm['tables']['TRB'][1].astype(float)
+    nonzero = a > 0
+    ratio = b[nonzero] / a[nonzero]
+    assert ratio.min() < ratio.max()

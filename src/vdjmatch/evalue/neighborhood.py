@@ -4,6 +4,27 @@ from __future__ import annotations
 
 from ..config import NEIGHBORHOOD_ARMS
 
+#: Base of the logarithm in the rank budget ``k = max(1, ceil(log_base N))``.
+#:
+#: The deployed value is ``e``, which is the one place the rank score still counts in nats
+#: while everything it sums is in bits (audit item B3). ``2`` is the candidate: with a
+#: calibrated distance both terms of the score are log-odds, and a budget of one rank per
+#: bit of target-pool size is the matching statement. It is not a free parameter either way
+#: -- it is a declared choice between two bases, and changing it changes how many ranks the
+#: ladder averages, so it is measured rather than rebased silently.
+RANK_BUDGET_BASE = {"nats": 2.718281828459045, "bits": 2.0}
+_RANK_BUDGET = "nats"
+
+
+def rank_budget(width, *, base=None):
+    """How many ranks the inverse-rank ladder visits for a target pool of ``width`` keys."""
+    import numpy as np
+
+    if not width:
+        return 0
+    base = RANK_BUDGET_BASE[_RANK_BUDGET if base is None else base]
+    return max(1, int(np.ceil(np.log(width) / np.log(base))))
+
 
 def _mass(contributions, weights):
     width = contributions.shape[1]
@@ -65,7 +86,7 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
 
 
 def neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weights=None,
-                       target_weights=None):
+                       target_weights=None, calibration=None):
     """Return one combined score without calculating other arms or diagnostics.
 
     The inverse-rank taper preserves hard-ball similarity and tapers target
@@ -73,19 +94,26 @@ def neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weigh
     each occupied radius.
     For inverse-rank, target weights change enrichment mass only. They
     leave the similarity term, radii, and fixed pool size unchanged.
+
+    A calibration, when supplied, maps each ball's mean distance to bits of evidence
+    that the query shares the target, replacing the raw negative distance. See
+    :mod:`vdjmatch.evalue.calibration`. It applies only to the inverse-rank arms and
+    fixes the distance unit at one, since both terms are then log-odds.
     """
     return _neighborhood_score(target, control, arm=arm, distance_unit=distance_unit,
-                               control_weights=control_weights, target_weights=target_weights)
+                               control_weights=control_weights, target_weights=target_weights,
+                               calibration=calibration)
 
 
 def _neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weights=None,
-                        target_weights=None, ranked=None, control_bins=False):
+                        target_weights=None, ranked=None, control_bins=False, calibration=None):
     if arm not in NEIGHBORHOOD_ARMS:
         raise ValueError(f"neighborhood score arm must be one of {', '.join(NEIGHBORHOOD_ARMS)}")
     distinct = arm == "inverse-rank-distinct"
     return _neighborhood(target, control, distance_unit, control_weights,
                          "inverse-rank" if distinct else arm, distinct_radii=distinct,
-                         target_weights=target_weights, ranked=ranked, control_bins=control_bins)
+                         target_weights=target_weights, ranked=ranked, control_bins=control_bins,
+                         calibration=calibration)
 
 
 def inverse_rank_neighborhood(target, control, *, distance_unit=1.0, control_weights=None, distinct_radii=False):
@@ -178,11 +206,12 @@ def _tapered_count(distances, radius, unit, weights=None):
 
 
 def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, distinct_radii, *,
-                  shell=False, taper=False, target_weights=None, ranked=None, control_bins=False):
+                  shell=False, taper=False, target_weights=None, ranked=None, control_bins=False,
+                  calibration=None):
     import numpy as np
 
     width, other_width = target.shape[1], control.shape[1]
-    k = max(1, int(np.ceil(np.log(width)))) if width else 0
+    k = rank_budget(width)
     limit = None if ranked is not None else np.minimum(eligible_counts, k)
     ranks = np.arange(min(k, width))
     if ranked is not None:
@@ -247,11 +276,17 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, 
             yield valid, boundaries[:, i], hits, mean, competitors
 
     return _combine_inverse_rank(len(target), width, other_width, unit, diagnostics, limit, shell,
-                                 aggregate_rows())
+                                 aggregate_rows(), calibration)
 
 
-def _combine_inverse_rank(rows, width, other_width, unit, diagnostics, limit, shell, aggregate_rows):
+def _combine_inverse_rank(rows, width, other_width, unit, diagnostics, limit, shell, aggregate_rows,
+                          calibration=None):
     import numpy as np
+
+    # Without a calibration the similarity term is the raw negative mean distance, in
+    # substitution-cost units, added to an enrichment in bits through the declared
+    # coefficient. With one, both terms are log-odds and nothing converts between them.
+    proximity = (lambda mean: -mean) if calibration is None else calibration
 
     total = np.zeros(rows)
     mass = np.zeros(rows)
@@ -280,10 +315,11 @@ def _combine_inverse_rank(rows, width, other_width, unit, diagnostics, limit, sh
                 evidence = np.log2((hits + .5) / (width + 1)) - np.log2((competitors + .5) / (other_width + 1))
         else:
             evidence = np.zeros(rows)
-        total[valid] += (-mean[valid] + unit * evidence[valid]) / rank
+        close = proximity(mean[valid])
+        total[valid] += (close + unit * evidence[valid]) / rank
         mass[valid] += 1 / rank
         if diagnostics:
-            similarity[valid] -= mean[valid] / rank
+            similarity[valid] += close / rank
             enrichment[valid] += evidence[valid] / rank
     score = np.divide(total, mass, out=np.full(rows, -np.inf), where=mass > 0)
     if not diagnostics:
@@ -316,7 +352,7 @@ def _ranked_neighborhood_score(aggregates, width, other_width, arm, *, target=No
 
 
 def _neighborhood(target, control, distance_unit, control_weights, arm, *, distinct_radii=False,
-                  target_weights=None, ranked=None, control_bins=False):
+                  target_weights=None, ranked=None, control_bins=False, calibration=None):
     import numpy as np
 
     target = np.asarray(target, dtype=float)
@@ -328,6 +364,14 @@ def _neighborhood(target, control, distance_unit, control_weights, arm, *, disti
         raise ValueError("distances must be nonnegative or positive infinity")
     if not np.isfinite(distance_unit) or distance_unit <= 0:
         raise ValueError("distance unit must be finite and positive")
+    if calibration is not None:
+        if not arm or not arm.startswith("inverse-rank"):
+            raise ValueError("a calibrated distance requires an inverse-rank arm")
+        if distance_unit != 1.0:
+            # Both terms are already in bits, so there is nothing for the coefficient to
+            # convert; a value other than one would silently reweight one log-odds
+            # against the other.
+            raise ValueError("a calibrated distance fixes the distance unit at one")
 
     n, m = target.shape[1], control.shape[1]
     if target_weights is not None:
@@ -355,7 +399,8 @@ def _neighborhood(target, control, distance_unit, control_weights, arm, *, disti
         return _inverse_rank(target, control, eligible_counts, distance_unit, weights,
                              arm == "inverse-rank-evidence", distinct_radii,
                              shell=arm == "inverse-rank-shell", taper=arm == "inverse-rank-taper",
-                             target_weights=target_weights, ranked=ranked, control_bins=control_bins)
+                             target_weights=target_weights, ranked=ranked, control_bins=control_bins,
+                             calibration=calibration)
     supported = eligible_counts > 0
     # The hard and early arms take a single kth-distance cutoff rather than the
     # rank ladder, so they never reach the integer-radius counter.
@@ -379,7 +424,7 @@ def _neighborhood(target, control, distance_unit, control_weights, arm, *, disti
         return result if diagnostics else result[f"{arm}_score"]
 
     own = target[supported]
-    order = np.minimum(eligible_counts[supported], max(1, int(np.ceil(np.log(n))))) - 1
+    order = np.minimum(eligible_counts[supported], rank_budget(n)) - 1
     ranks = np.unique(np.r_[order, 0, min(1, n - 1)])
     partitioned = np.partition(own, ranks, axis=1)
     kth = partitioned[np.arange(len(order)), order]

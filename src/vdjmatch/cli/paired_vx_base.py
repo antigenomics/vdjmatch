@@ -180,9 +180,28 @@ def _withheld_scores(queries, fixed, targets, groups, backgrounds, context, *, f
 
 
 def _regional_corrections(context, locus):
+    """How much the scored V-loop term differs from the native unit-weighted sum.
+
+    The native engine sums every aligned V-loop column at unit weight; this is the
+    correction laid on top of it. Deployed, that correction is the three hand-set
+    ``REGION_WEIGHTS``. When the context was built with a ``contact_partner`` it is instead
+    the measured per-IMGT-position contact table, as one difference over all three loops --
+    so the measured arm can move weight *between* CDR1, CDR2 and CDR2.5 as the region
+    weights do, and not only within each.
+    """
     from ..match.geometry import _v_loop_groups
 
     alleles = context["tables"][locus][0]
+    if context.get("contact_partner"):
+        weights = context["contact_weights"][locus]
+        shaped, indices = _v_loop_groups(alleles.tolist(), context["model"],
+                                         context["costs"], column_weights=weights)
+        flat, flat_indices = _v_loop_groups(alleles.tolist(), context["model"],
+                                            context["costs"])
+        if not (indices == flat_indices).all():
+            raise AssertionError("weighted and unit V-loop tables disagree on allele order")
+        difference = shaped.astype(float) - flat.astype(float)
+        return alleles, difference[indices[:, None], indices]
     correction = 0
     for region, weight in REGION_WEIGHTS.items():
         partial = {gene: {name: entry[name] if name == region else "" for name in REGION_WEIGHTS}

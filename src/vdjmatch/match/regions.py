@@ -50,6 +50,65 @@ def position_weights(length: int, v: str | None, j: str | None, chain: str,
     return w
 
 
+_RETENTION: dict | None = None
+
+
+def germline_retention(chain: str, v: str | None, j: str | None, length: int) -> list[float]:
+    """``r_i``, the probability that junction position ``i`` is still germline-encoded.
+
+    This is the complement of :func:`position_weights`, named for the quantity it is, and
+    reading the shipped profiles once per process. The profiles are an immutable published
+    input, not a computed result carried between runs.
+    """
+    global _RETENTION
+    if _RETENTION is None:
+        _RETENTION = load_retention()
+    return [1.0 - w for w in position_weights(length, v, j, chain, _RETENTION)]
+
+
+def ndn_weights(length: int, v: str | None, j: str | None, chain: str, *,
+                boundary: tuple[int, int] | None = None) -> list[float]:
+    """Per-position junction weight: non-templated share times informativeness.
+
+    .. math::
+
+        \\omega_i \\;\\propto\\; (1 - r_i)\\, I_i, \\qquad \\textstyle\\sum_i \\omega_i = L
+
+    ``r_i`` is the germline retention of :func:`germline_retention`, so ``1 - r_i`` is the
+    probability that position ``i`` carries non-templated sequence: it is near zero at the
+    conserved anchors, rises to one across the N-D-N core and falls again, and it is
+    specific to the called V and J and to the junction's length, because the J-side profile
+    is anchored at the C terminus. ``I_i`` is the empirical informativeness of
+    :func:`significance_weights`, already at mean one.
+
+    The product says a position earns weight when it is both *variable* -- the recombination
+    model did not fix it -- and *discriminating* -- neighbours that differ there tend not to
+    share an epitope. Neither factor is chosen; both are read off existing profiles, and
+    there is no free parameter. Normalising the sum to ``L`` keeps the junction weight
+    ``w_J`` meaning what it meant under uniform weights.
+
+    ``boundary`` is the record's own resolved ARDA markup as a half-open ``(v_end, j_start)``
+    junction interval. Where it is supplied it *measures* what the retention profile only
+    predicts, so positions outside it are germline with certainty and carry no weight of
+    their own; the V genes they encode are already scored by the aligned V-loop term. Where
+    it is absent the model's graded profile stands on its own.
+    """
+    if length < 1:
+        return []
+    retained = germline_retention(chain, v, j, length)
+    if boundary is not None:
+        start, end = boundary
+        if not 0 <= start <= end <= length:
+            raise ValueError("ARDA boundaries must be a half-open junction interval")
+        retained = [1.0 if i < start or i >= end else r for i, r in enumerate(retained)]
+    informative = significance_weights(length)
+    raw = [(1.0 - r) * s for r, s in zip(retained, informative)]
+    total = sum(raw)
+    if total <= 0:
+        return [1.0] * length
+    return [length * x / total for x in raw]
+
+
 def load_significance(path=None) -> tuple[list[float], list[float]]:
     """End-anchored positional informativeness profiles ``(p_same_V, p_same_J)`` indexed by offset
     from the V- and J-anchors, from ``bench/scoring_analysis.py`` (removed; in git history). ``p_same[d]`` = P(neighbour shares

@@ -99,6 +99,7 @@ def equal_tail_scores(queries, reference, *, locus, species, threads, exclude_ex
     Linked queries and references use the same pair in both native geometry terms.
     The native distance uses clipped BLOSUM62. ``blosum62-double-cdr12`` uses full
     BLOSUM62 and doubles CDR1/CDR2 in both query and background distances.
+    ``minmax`` is the deployed map with the ceiling removed, on the same regions.
     The kernel uses the same fixed geometry for either distance choice. Its score
     slab batches targets within kernel_score_budget_bytes, with a minimum of one target.
     Counts retain exact hits in the model. Missing distance/kernel support contributes
@@ -114,6 +115,13 @@ def equal_tail_scores(queries, reference, *, locus, species, threads, exclude_ex
         dctx = precompute_v_loop_distances(species=species)
     elif distance_geometry == 'blosum62-double-cdr12':
         dctx = precompute_v_loop_distances(species=species, matrix='blosum62', v_regions='double-cdr12')
+    elif distance_geometry == 'minmax':
+        # The deployed table caps every substitution at B*, which pins 338 of 380 off-diagonal
+        # pairs to one value. `minmax` is the same affine map of BLOSUM62 with that cap removed.
+        # Its scale is twice the deployed one, and every radius on this path is expressed as a
+        # factor of the table's own maximum, so the arm changes the shape of the junction term
+        # and not the size of the balls it is read in.
+        dctx = precompute_v_loop_distances(species=species, matrix='minmax')
     else:
         raise ValueError('unsupported equal-tail distance geometry')
     kctx = precompute_v_loop_distances(species=species, matrix='blosum62')

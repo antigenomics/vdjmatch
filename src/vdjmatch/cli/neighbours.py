@@ -89,8 +89,8 @@ def register(subparsers, name='neighbours'):
     p.add_argument('--background',choices=['real','generative','vdjdb-other'],
                    help='experimental assayed-target ball enrichment; no P-value')
     p.add_argument('--control',help='raw junction/V control table for real or generative background')
-    p.add_argument('--position-weighting',choices=['uniform','significance','significance-trimmed','ndn'],default='uniform',
-                   help='enrichment geometry; ndn uses fixed0.1V/J flanks and1NDN with verified ARDA boundaries')
+    p.add_argument('--position-weighting',choices=['uniform','significance','significance-trimmed','ndn','retention'],default='uniform',
+                   help='enrichment geometry; ndn uses fixed0.1V/J flanks and1NDN with verified ARDA boundaries; retention weights each position by its non-templated share times its informativeness')
     p.add_argument('--neighbour-weighting',choices=['ball','linear','local-rank','kernel'],default='ball',
                    help='ball/linear enrichment or experimental background-local rank evidence')
     p.add_argument('--kernel-scorer', choices=['v-bounded','all-bounded','vonly-bounded',
@@ -331,7 +331,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         raise ValueError('--shortlist-audit requires uniform single-chain target/nearest mode with V weight1')
     if a.background and not (a.targets_from_sample or a.all_targets or kernel):
         raise ValueError('--background requires --targets-from-sample or --all-targets')
-    if a.locus=='paired' and a.background and (a.background!='vdjdb-other' or a.position_weighting not in ('uniform','ndn','significance-trimmed')):
+    if a.locus=='paired' and a.background and (a.background!='vdjdb-other' or a.position_weighting not in ('uniform','ndn','retention','significance-trimmed')):
         raise ValueError('paired background requires vdjdb-other and uniform or ndn positional weights; generative/real joint controls are not defined')
     if a.neighbour_weighting=='linear' and (not a.background or a.radius<=0):
         raise ValueError('linear neighbour weighting requires a background and positive radius')
@@ -339,7 +339,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         raise ValueError('local-rank requires a background and prior strictly between zero and one')
     if bool(a.control) != (a.background in {'real','generative'}):
         raise ValueError('--control is required only for --background real or generative')
-    if a.position_weighting in ('significance','ndn') and (not a.background or a.junction_ends!='trim32'):
+    if a.position_weighting in ('significance','ndn','retention') and (not a.background or a.junction_ends!='trim32'):
         raise ValueError('full positional weighting requires --background and excludes an additional trim3')
     raw=_read_table(a.sample)
     if 'query_id' not in raw.columns:raw=raw.with_row_index('query_id')
@@ -408,7 +408,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
             for column in ('ja','jb'):
                 q=q.with_columns(pl.col(column).fill_null('').str.split('*').list.first())
             search_keys += ['j_alpha','j_beta']
-        r=r.unique(subset=[*search_keys,*PMHC,*(['j_alpha','j_beta'] if not j_geometry and (a.position_weighting=='ndn' or a.conditional_j) else [])],maintain_order=True)
+        r=r.unique(subset=[*search_keys,*PMHC,*(['j_alpha','j_beta'] if not j_geometry and (a.position_weighting in ('ndn','retention') or a.conditional_j) else [])],maintain_order=True)
     else:
         q=prepare(q.filter(pl.col('locus')==a.locus))
         r=prepare(r.filter(pl.col('reference_valid')))
@@ -417,7 +417,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
             q=q.with_columns(pl.col('j').fill_null('').str.split('*').list.first())
             r=r.with_columns(pl.col('j').fill_null('').str.split('*').list.first())
             search_keys += ['j']
-        r=r.unique(subset=[*search_keys,*PMHC,*(['j'] if not j_geometry and (a.position_weighting=='ndn' or a.conditional_j) else [])],maintain_order=True)
+        r=r.unique(subset=[*search_keys,*PMHC,*(['j'] if not j_geometry and (a.position_weighting in ('ndn','retention') or a.conditional_j) else [])],maintain_order=True)
     if not paired and 'species' in metadata.columns:
         aliases=['human','homosapiens','homo sapiens'] if organism=='human' else ['mouse','musmusculus','mus musculus']
         q=q.join(metadata.filter(pl.col('species').str.strip_chars().str.to_lowercase().is_in(aliases)).select('query_id'),on='query_id',how='semi')
@@ -491,6 +491,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
     background_costs={'control_load':0.0,'native_count_batches':0.0}
     boundary_provenance=None
     boundary_map={}
+    profile_map={}
     if a.background:
         background_start=time.perf_counter()
         groups=list(groups)  # assayed_targets is streamed; the new arm uses it twice
@@ -531,7 +532,9 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         options=dict(species=organism,threads=a.threads,ctrim=ctrim,
                      position_weighting=a.position_weighting,exclude_exact=a.exclude_exact,linear_mass=linear,v_loop_weight=a.v_loop_weight,alphabet=a.alphabet,stem_depth=a.stem_depth,stem_weight=a.stem_weight,matrix=a.distance_matrix,v_loop_distances=v_loop_distances)
         def boundaries(sequences,genes):
-            return [boundary_map[(s,v)] for s,v in zip(sequences,genes)]
+            # geometry reads ARDA intervals for 'ndn' and per-position weights for 'retention'.
+            source=profile_map if a.position_weighting=='retention' else boundary_map
+            return [source[(s,v)] for s,v in zip(sequences,genes)]
         def counts(part,population,thresholds=None,*,same_v_gene=False):
             shared_thresholds=thresholds is None and kernel
             if thresholds is None:
@@ -558,7 +561,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
                         'query_boundaries_beta':boundaries(part['cdr3b'],part['_alleleb']),
                         'reference_boundaries_alpha':boundaries(population['alpha'],population['_allele_alpha']),
                         'reference_boundaries_beta':boundaries(population['beta'],population['_allele_beta'])
-                    } if a.position_weighting=='ndn' else {}))
+                    } if a.position_weighting in ('ndn','retention') else {}))
                 curve=np.asarray(native[0],dtype=np.uint64) if local else None
                 result=[row[-1] for row in native[0]]
                 mass=[row[0]/native_radius for row in native[1]] if linear else result
@@ -568,7 +571,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
                     thresholds,**options,same_v_gene=same_v_gene,shared_thresholds=shared_thresholds,**({
                         'query_boundaries':boundaries(part['cdr3'],part['_allele']),
                         'reference_boundaries':boundaries(population['cdr3'],population['_allele'])
-                    } if a.position_weighting=='ndn' else {}))
+                    } if a.position_weighting in ('ndn','retention') else {}))
                 curve=np.asarray(native,dtype=np.uint64) if local else None
                 result=[row[-1] for row in (native[0] if linear else native)]
                 mass=[row[0]/native_radius for row in native[1]] if linear else result
@@ -581,9 +584,9 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         controls=None
         if a.background!='vdjdb-other':
             load_start=time.perf_counter()
-            controls,background_provenance=raw_gene_background(a.control,a.locus,organism,deduplicate=a.background!='generative',include_j=a.position_weighting=='ndn')
+            controls,background_provenance=raw_gene_background(a.control,a.locus,organism,deduplicate=a.background!='generative',include_j=a.position_weighting in ('ndn','retention'))
             background_costs['control_load']=time.perf_counter()-load_start
-        if a.position_weighting=='ndn':
+        if a.position_weighting in ('ndn','retention'):
             from ..match.regions import annotate_ndn_boundaries
             from arda.cdr3fix import markup_batch
             from arda.paths import vdj_dir
@@ -599,6 +602,13 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
             annotated=annotate_ndn_boundaries(pl.concat(frames,how='vertical_relaxed'),species=organism).unique(['cdr3','_allele'],maintain_order=True)
             boundary_map={(s,v):(ve,js) if status=='annotated' else None for s,v,ve,js,status in
                 annotated.select('cdr3','_allele','v_end','j_start','boundary_status').iter_rows()}
+            if a.position_weighting=='retention':
+                # regions.ndn_weights owns the rule; this only resolves its inputs per key.
+                # The ARDA boundary sharpens the model profile where the record resolved it.
+                from ..match.regions import ndn_weights
+                profile_map={(s,v):ndn_weights(len(s),v,j,'TRA' if v.startswith('TRA') else 'TRB',
+                                               boundary=boundary_map[(s,v)])
+                             for s,v,j in annotated.select('cdr3','_allele','j').iter_rows()}
             boundary_path=Path(str(a.output_prefix)+'.boundaries.tsv');boundary_path.parent.mkdir(parents=True,exist_ok=True)
             annotated.select('cdr3','_allele','v_end','j_start','boundary_status').write_csv(boundary_path,separator='\t')
             boundary_provenance={'producer':'arda.cdr3fix.markup_batch','version':version('arda-mapper'),
@@ -607,7 +617,13 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
                 'anchor_table_sha256':sha256(anchor_path),
                 'coordinate':'0-based half-open unchanged full junction; v_end count, j_start first J residue',
                 'pair_substitution_weight':'max(aligned query weight, aligned reference weight)',
-                'weights':{'V_J':0.1,'NDN':1.0},'fallback':'uniform1 on missing/conflicting/ambiguous/changed/unusable annotation; no row removed',
+                'weights':({'V_J':0.1,'NDN':1.0} if a.position_weighting=='ndn' else
+                           {'rule':'w_i proportional to (1 - germline retention) times informativeness, mean one',
+                            'retention':'resources/trimming/human_vj_retention.tsv, gene- and length-specific',
+                            'informativeness':'resources/trimming/position_significance.tsv',
+                            'boundary':'resolved ARDA markup sets retention to one outside (v_end, j_start)',
+                            'quantum':'max(1, round(100 w)); the floor is the native representation, not the rule'}),
+                'fallback':'uniform1 on missing/conflicting/ambiguous/changed/unusable annotation; no row removed',
                 'status_counts':dict(annotated.group_by('boundary_status').len().iter_rows()),
                 'final_table_sha256':sha256(boundary_path),'annotation_seconds':time.perf_counter()-annotation_start}
             if controls is not None and a.background!='generative':
@@ -1202,7 +1218,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         **({'shortlist_audit':{'stages':shortlist_costs,'scope':'CDR3 radius shortlist then unchanged nonnegative V costs; same eligibility/full-junction puncture. Original exhaustive outputs unchanged; no global K cap, biological confidence or paired claim.'}} if a.shortlist_audit else {}),
         **({'background_enrichment':{'background':background_provenance,'stage_wall_seconds':background_costs,
             'v_loop_weight':a.v_loop_weight,'v_regions':a.v_regions,
-            'geometry':'fixed0.1VJ/1NDN' if a.position_weighting=='ndn' else 'full-profile decay' if a.position_weighting=='significance' else 'trim3 mean-one significance; junction floor before V/stem addition' if a.position_weighting=='significance-trimmed' else f'trim3/{ctrim}',
+            'geometry':'fixed0.1VJ/1NDN' if a.position_weighting=='ndn' else '(1-retention) x informativeness, mean one, ARDA-sharpened' if a.position_weighting=='retention' else 'full-profile decay' if a.position_weighting=='significance' else 'trim3 mean-one significance; junction floor before V/stem addition' if a.position_weighting=='significance-trimmed' else f'trim3/{ctrim}',
             **({'boundaries':boundary_provenance} if boundary_provenance else {}),
             'formula':'reference_weight/[reference_population*(control_weight+0.5)/(control_population+1)]',
             'kernel':'max(0,1-distance/radius)' if a.neighbour_weighting=='linear' else 'distance<=radius',

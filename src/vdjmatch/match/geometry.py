@@ -283,6 +283,41 @@ def _is_cost_table(matrix):
     return isinstance(matrix, (str, Path)) and str(matrix) and Path(matrix).is_file()
 
 
+#: ``rearrangement-<species>-<locus>`` reads the substitution log-odds off the bundled
+#: recombination model of that locus. The table is derived from an immutable bundled model
+#: on every call rather than shipped, so there is nothing on disk to go stale.
+REARRANGEMENT_PREFIX = 'rearrangement-'
+REARRANGEMENT_MODELS = {('human', 'TRA'): 'TRA', ('human', 'TRB'): 'TRB',
+                        ('mouse', 'TRA'): 'mouse_TRA', ('mouse', 'TRB'): 'mouse_TRB'}
+
+
+def _rearrangement_costs(name):
+    """Costs for a ``rearrangement-<species>-<locus>`` matrix name, or None."""
+    if not isinstance(name, str) or not name.startswith(REARRANGEMENT_PREFIX):
+        return None
+    parts = name[len(REARRANGEMENT_PREFIX):].split('-')
+    bundled = REARRANGEMENT_MODELS.get(tuple(parts)) if len(parts) == 2 else None
+    if bundled is None:
+        raise ValueError(f'{name} must name one of '
+                         + ', '.join(f'{REARRANGEMENT_PREFIX}{s}-{l}'
+                                     for s, l in sorted(REARRANGEMENT_MODELS)))
+    from vdjtools.model import load_bundled
+    from .rearrangement import STANDARD, cost_table
+    from .scoring import pad_cost_table
+    table = cost_table(load_bundled(bundled))
+    # The padding comes from BLOSUM62 at this table's scale, so every candidate matrix
+    # treats the V-loop template padding identically and a comparison between two of them
+    # isolates the twenty standard residues that are actually being varied.
+    costs = {(a, b): int(table[i, k])
+             for i, a in enumerate(STANDARD) for k, b in enumerate(STANDARD)}
+    return np.asarray(pad_cost_table(costs), dtype=np.int32)
+
+
+def _residue_cost(shortfall, cap):
+    """A nonnegative substitution cost, capped when the table declares a ceiling."""
+    return max(0, shortfall if cap is None else min(cap, shortfall))
+
+
 def _substitution_costs(alphabet='full', matrix='clipped'):
     """Original costs or their ordered IMGT-class compatibility projection.
 
@@ -291,11 +326,14 @@ def _substitution_costs(alphabet='full', matrix='clipped'):
     """
     if alphabet not in ('full', 'imgt'):
         raise ValueError('alphabet must be full or imgt')
-    named = ('clipped', 'blosum62', 'pam250', 'mj', 'vdjam', 'unit')
-    explicit = matrix not in named and _is_cost_table(matrix)
-    if not explicit and matrix not in named:
-        raise ValueError('matrix must be geometry, blosum62, pam250, mj, vdjam, unit or a cost-table path')
-    if matrix != 'clipped' and alphabet != 'full':
+    named = ('clipped', 'minmax', 'blosum62', 'pam250', 'mj', 'vdjam', 'unit')
+    derived = isinstance(matrix, str) and matrix.startswith(REARRANGEMENT_PREFIX)
+    explicit = not derived and matrix not in named and _is_cost_table(matrix)
+    if not explicit and not derived and matrix not in named:
+        raise ValueError('matrix must be geometry, minmax, blosum62, pam250, mj, vdjam, unit, '
+                         f'{REARRANGEMENT_PREFIX}<species>-<locus> or a cost-table path')
+    blosum_like = matrix in ('clipped', 'minmax')
+    if not blosum_like and alphabet != 'full':
         raise ValueError('unclipped matrix requires the full alphabet')
     symbols=amino_acids()
     if matrix == 'unit':
@@ -305,6 +343,8 @@ def _substitution_costs(alphabet='full', matrix='clipped'):
         # units means the same number of residues on either table.
         scale = int(np.max(_substitution_costs(alphabet)))
         return (scale * (1 - np.eye(len(symbols), dtype=np.int32))).astype(np.int32)
+    if derived:
+        return _rearrangement_costs(matrix)
     if explicit:
         # An explicit table is already a cost matrix; it is NOT put through the Gram transform,
         # which is lossy and would not reproduce the costs it was derived as.
@@ -314,10 +354,18 @@ def _substitution_costs(alphabet='full', matrix='clipped'):
         from .scoring import load_vdjam
         b=load_vdjam()
     else:
-        b=getattr(SubstitutionMatrix, {'clipped':'blosum62', 'mj':'structural'}.get(matrix,matrix))()
-    if matrix != 'clipped':
+        b=getattr(SubstitutionMatrix, {'clipped':'blosum62', 'minmax':'blosum62',
+                                       'mj':'structural'}.get(matrix,matrix))()
+    if not blosum_like:
         return np.asarray([[b.penalty(a,c) for c in symbols] for a in symbols],dtype=np.int32)
-    costs=np.asarray([[0 if a==c else max(0,min(4,4-b.similarity(a,c)))
+    # B* is the largest BLOSUM62 similarity between distinct residues, so the cost of a
+    # substitution is how far BLOSUM62 places that pair below its most interchangeable one,
+    # and the table is integral without rounding. 'clipped' additionally caps the cost at the
+    # offset, which pins every pair BLOSUM62 dislikes by B* or more to one value; 'minmax' is
+    # the same affine map with the cap removed, so nothing sits at the ceiling.
+    offset = max(b.similarity(a,c) for a in symbols for c in symbols if a != c)
+    cap = offset if matrix == 'clipped' else None
+    costs=np.asarray([[0 if a==c else _residue_cost(offset-b.similarity(a,c), cap)
                        for c in symbols] for a in symbols],dtype=np.int32)
     if alphabet=='full':return costs
     from ..evalue.epitope_rules import IMGT_CLASSES
@@ -364,7 +412,10 @@ def graded_costs(discreteness, alphabet='full', matrix='clipped'):
     if not math.isfinite(discreteness) or not 0 <= discreteness <= 1:
         raise ValueError('discreteness must lie between 0 and 1')
     graded = _substitution_costs(alphabet, matrix)
-    discrete = _substitution_costs(alphabet, 'unit')
+    # The discrete endpoint charges every non-identity substitution the maximum of the table
+    # being graded, so the axis stays inside one distance scale whatever that table is. For the
+    # deployed table that maximum is 4 and this is the shared 'unit' table.
+    discrete = (int(np.max(graded))*(1-np.eye(len(graded),dtype=np.int32))).astype(np.int32)
     if discreteness == 0:
         return graded
     if discreteness == 1:
@@ -416,7 +467,9 @@ def _distance_inputs(queries, references, query_v, reference_v, species, threads
     return queries, references, model, genes
 
 
-def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='clipped', v_regions='cdr12plus'):
+def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='clipped',
+                                v_regions='cdr12plus', contact_partner=None,
+                                contact_statistic='prevalence', mhc_class=None):
     """Exact aligned V-loop costs for reuse within one annotation invocation.
 
     The small allele tables are immutable inputs to later population batches;
@@ -424,6 +477,13 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='cli
     TRA/TRB have separate tables because their aligned widths can differ.
     ``v_regions="cdr12"`` omits CDR2.5; the default ``cdr12plus`` retains it.
     ``double-cdr12`` counts CDR1 and CDR2 twice and CDR2.5 once.
+
+    ``contact_partner`` weights each aligned column by how often that IMGT position is
+    measured in contact with ``peptide``, ``mhc`` or the receptor's ``opposite_chain``
+    (:mod:`vdjmatch.match.contacts`). Weights have mean one over the columns, so the block
+    keeps the mass unit weights gave it and only its shape changes, and they are resolved
+    per locus because the two chains face the ligand differently. ``None``, the default,
+    keeps every column at unit weight.
     """
     if v_regions not in ('cdr12plus', 'cdr12', 'double-cdr12'):
         raise ValueError('v_regions must be cdr12plus, cdr12 or double-cdr12')
@@ -440,17 +500,48 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='cli
         if width * int(costs.max()) > np.iinfo(np.int32).max:
             raise ValueError("cost table exceeds the native integer range for V-loop distances")
     tables={}
+    contact_weights={}
     for locus in ('TRA','TRB'):
         alleles=np.asarray(sorted(v for v in model if model[v]['locus']==locus))
-        distances,_=_v_loop_groups(alleles.tolist(),selected_model,costs)
+        def resolved(which):
+            # Weights are per aligned column, so a model that drops CDR2.5 needs its own
+            # vector rather than the full one truncated: the columns are concatenated in
+            # loop order and dropping a field shortens the tail, not the head.
+            #
+            # Mean one over columns does not preserve the block's mass. The positions that
+            # contact the ligand are also the variable ones, so weighting by contact
+            # concentrates weight where the costs already are and the V term would grow
+            # louder against the junction term beside it. The second scale factor is read
+            # off the whole locus here, once, and multiplied into the weights -- so every
+            # later call, on any subset of alleles, charges the same distance for the same
+            # pair of receptors. A locus whose weighted table is all zero has no scale to
+            # preserve and needs none.
+            if contact_partner is None:
+                return None
+            from .contacts import column_weights
+            widths = {field: len(which[alleles[0]][field])
+                      for field in ('cdr1', 'cdr2', 'cdr25')}
+            raw = column_weights(species, locus, contact_partner, widths,
+                                 mhc_class=mhc_class, statistic=contact_statistic)
+            flat, _ = _v_loop_groups(alleles.tolist(), which, costs)
+            shaped, _ = _v_loop_groups(alleles.tolist(), which, costs, column_weights=raw)
+            scale = flat.sum(dtype=np.float64) / shaped.sum(dtype=np.float64) if shaped.sum() else 1.0
+            return [weight * scale for weight in raw]
+
+        weights = resolved(selected_model)
+        distances,_=_v_loop_groups(alleles.tolist(),selected_model,costs,column_weights=weights)
         if v_regions == 'double-cdr12':
-            extra, _ = _v_loop_groups(alleles.tolist(), cdr12_model, costs)
+            extra, _ = _v_loop_groups(alleles.tolist(), cdr12_model, costs,
+                                      column_weights=resolved(cdr12_model))
             distances += extra
+        contact_weights[locus] = weights
         distances.setflags(write=False)
         alleles.setflags(write=False)
         tables[locus]=(alleles,distances)
     costs.setflags(write=False)
     return {'species':species,'alphabet':alphabet,'matrix':matrix,'model':model,'v_regions':v_regions,
+            'contact_partner':contact_partner,'contact_statistic':contact_statistic,
+            'mhc_class':mhc_class,'contact_weights':contact_weights,
             'costs':costs,'tables':tables,'resolved_calls':_v_allele_lookup(model),
             'distance_units':distance_units(costs),
             'count_matrix':SubstitutionMatrix.from_similarity((-3*costs).tolist()),
@@ -477,8 +568,14 @@ def _v_region_context(v_regions, context, species, alphabet, matrix):
                                       matrix=matrix, v_regions=v_regions)
 
 
-def _v_loop_groups(genes, model, d, v_loop_distances=None):
-    """Small aligned-loop table plus per-input group IDs, using modeled alleles."""
+def _v_loop_groups(genes, model, d, v_loop_distances=None, *, column_weights=None):
+    """Small aligned-loop table plus per-input group IDs, using modeled alleles.
+
+    ``column_weights`` scales each aligned column by its measured contact frequency
+    (:mod:`vdjmatch.match.contacts`); ``None`` keeps the deployed unit weight per column.
+    The weighted sum is accumulated in floating point and rounded once, so no column pays a
+    rounding error of its own.
+    """
     if not genes:
         return np.zeros((1,1),dtype=np.int32), np.empty(0,dtype=np.int32)
     if v_loop_distances is not None:
@@ -501,9 +598,22 @@ def _v_loop_groups(genes, model, d, v_loop_distances=None):
     loops=[model[v]['cdr1']+model[v]['cdr2']+model[v]['cdr25'] for v in alleles]
     width=len(loops[0])
     codes=np.frombuffer(''.join(loops).encode('ascii'),dtype=np.uint8).reshape(len(alleles),width)
+    if column_weights is not None and (
+            len(column_weights)!=width
+            or not all(np.isfinite(w) and w>=0 for w in column_weights)):
+        raise ValueError('one finite nonnegative weight per aligned V-loop column required')
     loop_dist=np.zeros((len(alleles),len(alleles)),dtype=np.int32)
     for pos in range(width):loop_dist+=lut[codes[:,None,pos],codes[None,:,pos]]
-    return loop_dist, indices
+    if column_weights is None:
+        return loop_dist, indices
+    weighted=np.zeros((len(alleles),len(alleles)),dtype=np.float64)
+    for pos in range(width):
+        weighted+=column_weights[pos]*lut[codes[:,None,pos],codes[None,:,pos]]
+    # The weights arrive already scaled to preserve the block's mass, and they are scaled on
+    # the whole locus by :func:`precompute_v_loop_distances` rather than here. Rescaling on
+    # whatever allele subset a call happens to see would make the distance between two
+    # receptors depend on which other receptors were in the batch, which is not a distance.
+    return np.rint(weighted).astype(np.int32), indices
 
 
 STEM_DEPTH_DEFAULT = 4
@@ -572,7 +682,42 @@ def stem_penalty(queries, references, *, depth=STEM_DEPTH_DEFAULT, weight=1.0, c
     return result.astype(np.int32)
 
 
-def distance_matrix(queries, references, query_v, reference_v, *, species='human', threads=1, return_cdr3=False, ctrim=2, v_loop_weight=1, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='clipped', v_loop_distances=None, v_regions=None, allow_short=False):
+#: The native per-input weights are nonnegative integers, so a weight of one means one
+#: hundredth. This is a representation limit of the kernel, not a modelling constant:
+#: :func:`regions.ndn_weights` decides the shape and this only quantises it.
+WEIGHT_QUANTUM = 100
+
+
+def _trimmed_weight_rows(sequences, profiles, ctrim):
+    """Quantised per-residue weights over the trimmed core, at mean one.
+
+    ``profiles`` carries one weight per residue of the *full* junction, or ``None`` for a
+    sequence whose profile is unknown, which then falls back to uniform rather than to
+    zero -- an unknown position is not an uninformative one. Renormalising after the trim
+    is what keeps the junction weight ``w_J`` meaning what it means under uniform weights.
+    A zero weight would make a position free and manufacture ties, so one quantum is the
+    floor.
+    """
+    if profiles is None:
+        return [[WEIGHT_QUANTUM]*len(s[3:-ctrim]) for s in sequences]
+    if len(profiles)!=len(sequences):
+        raise ValueError('each junction requires an explicit weight profile or None')
+    rows=[]
+    for sequence,profile in zip(sequences,profiles):
+        core=sequence[3:-ctrim]
+        if profile is None:
+            rows.append([WEIGHT_QUANTUM]*len(core)); continue
+        if len(profile)!=len(sequence) or any(not np.isfinite(w) or w<0 for w in profile):
+            raise ValueError('a weight profile must give one finite nonnegative weight per residue')
+        kept=list(profile[3:len(sequence)-ctrim])
+        total=float(sum(kept))
+        if not kept or total<=0:
+            rows.append([WEIGHT_QUANTUM]*len(core)); continue
+        rows.append([max(1,round(WEIGHT_QUANTUM*len(kept)*w/total)) for w in kept])
+    return rows
+
+
+def distance_matrix(queries, references, query_v, reference_v, *, species='human', threads=1, return_cdr3=False, ctrim=2, v_loop_weight=1, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='clipped', v_loop_distances=None, v_regions=None, allow_short=False, query_profiles=None, reference_profiles=None):
     """Junction and V-loop distances in a bounded native batch, maximum64MiB output.
 
     Exact alleles are used; a missing allele suffix explicitly means *01, as in the
@@ -592,6 +737,14 @@ def distance_matrix(queries, references, query_v, reference_v, *, species='human
     untrimmed junctions; 0 (the default) omits the stem term. The returned
     ``cdr3`` matrix under ``return_cdr3`` stays the junction-only distance and never
     carries the stem, which is a joint V-J term rather than a CDR3 alignment cost.
+
+    ``query_profiles``/``reference_profiles`` give one nonnegative weight per residue of
+    each *full* junction -- :func:`regions.ndn_weights` is what produces them. They are
+    sliced to the same trimmed core the alignment scores and renormalised to mean one
+    there, so the junction weight ``w_J`` keeps the meaning it has under uniform weights
+    and the arm changes the shape of the junction term, not its scale. Uniform profiles
+    reproduce the unweighted distance exactly: substitutions are scaled by the native
+    hundredth-quantum and the gap charges are scaled with them.
     """
     v_loop_distances = _v_region_context(v_regions, v_loop_distances, species, alphabet, matrix)
     if type(v_loop_weight) is not int or v_loop_weight not in (0,1):
@@ -604,10 +757,22 @@ def distance_matrix(queries, references, query_v, reference_v, *, species='human
         out=np.empty((len(queries),len(references)),dtype=np.int32)
         return (out,out.copy()) if return_cdr3 else out
     # Integer similarities -d produce exactly2*d under seqtree's Gram transform.
-    cdr3=np.array(gapblock.score_matrix([s[3:-ctrim] for s in queries],[s[3:-ctrim] for s in references],
-        **_cdr3_options(threads,d,ctrim,v_loop_distances)),copy=True)
-    cdr3//=2
-    cdr3*=3
+    options=_cdr3_options(threads,d,ctrim,v_loop_distances)
+    qt=[s[3:-ctrim] for s in queries]; rt=[s[3:-ctrim] for s in references]
+    if query_profiles is None and reference_profiles is None:
+        cdr3=np.array(gapblock.score_matrix(qt,rt,**options),copy=True)
+        cdr3//=2
+        cdr3*=3
+    else:
+        # Substitutions are scaled by the weight quantum but gap charges are not, so the
+        # gap costs are scaled with them; uniform profiles then return the same integers.
+        options['gap_open']*=WEIGHT_QUANTUM; options['gap_extend']*=WEIGHT_QUANTUM
+        cdr3=np.array(gapblock.score_matrix(
+            qt,rt,query_position_weights=_trimmed_weight_rows(queries,query_profiles,ctrim),
+            reference_position_weights=_trimmed_weight_rows(references,reference_profiles,ctrim),
+            **options),copy=True)
+        cdr3//=2*WEIGHT_QUANTUM
+        cdr3*=3
     if allow_short and ctrim == 3:
         # Overlapping terminal trims turn lengths five and six into the same
         # empty core. Restore the one gap the native alignment cannot see.
@@ -749,9 +914,15 @@ def shortlist_audit_batch(queries,references,query_v,reference_v,*,radius=None,s
 
 def _total_distance_options(queries,references,query_v,reference_v,species,threads,ctrim,position_weighting,
                             query_boundaries=None,reference_boundaries=None,v_loop_weight=1,same_v_gene=False,alphabet='full',stem_depth=0,stem_weight=1.0,matrix='clipped',v_loop_distances=None):
-    """Shared full-coordinate geometry for marginal and linked-pair reductions."""
-    if position_weighting not in ('uniform','significance','ndn'):
-        raise ValueError('position_weighting must be uniform, significance or ndn')
+    """Shared full-coordinate geometry for marginal and linked-pair reductions.
+
+    ``query_boundaries``/``reference_boundaries`` carry the per-sequence positional
+    information the chosen weighting needs: half-open ARDA ``(v_end, j_start)`` intervals
+    for ``ndn``, and per-position weights from :func:`regions.ndn_weights` for
+    ``retention``. ``regions`` owns the weighting rule; this function only quantises it.
+    """
+    if position_weighting not in ('uniform','significance','ndn','retention'):
+        raise ValueError('position_weighting must be uniform, significance, ndn or retention')
     if position_weighting!='uniform' and ctrim!=2:
         raise ValueError('full positional geometry requires ctrim default2')
     if type(v_loop_weight) is not int or v_loop_weight not in (0,1):
@@ -761,11 +932,26 @@ def _total_distance_options(queries,references,query_v,reference_v,species,threa
     costs=_prepared_costs(alphabet,matrix,v_loop_distances)
     loop_dist, indices=_v_loop_groups(genes,model,costs,v_loop_distances)
     lengths={len(s) for s in queries+references}
-    if position_weighting=='ndn':
+    if position_weighting in ('ndn','retention'):
         import inspect
         if ('query_position_weights' not in inspect.signature(gapblock.count_batch).parameters or
             'query_position_weights' not in gapblock._gapblock_count_batch.__doc__):
             raise RuntimeError('NDN geometry requires native per-input positional weights')
+        def graded_rows(sequences,profiles):
+            # A weight of zero would make a position free and manufacture ties, so the
+            # native quantum of 1/100 is the floor. That is a representation limit, not a
+            # modelling constant: regions.ndn_weights decides the shape.
+            if profiles is None or len(profiles)!=len(sequences):
+                raise ValueError('each sequence requires an explicit weight profile')
+            out=[]
+            for sequence,profile in zip(sequences,profiles):
+                if profile is None:
+                    out.append([100]*len(sequence))
+                    continue
+                if len(profile)!=len(sequence) or any(not np.isfinite(w) or w<0 for w in profile):
+                    raise ValueError('a weight profile must give one finite nonnegative weight per residue')
+                out.append([max(1,round(100*w)) for w in profile])
+            return out
         def rows(sequences,boundaries):
             if boundaries is None or len(boundaries)!=len(sequences):
                 raise ValueError('each sequence requires an explicit boundary or None fallback')
@@ -781,8 +967,9 @@ def _total_distance_options(queries,references,query_v,reference_v,species,threa
                     raise ValueError('boundaries must be half-open junction coordinates')
                 out.append([10]*v+[100]*(j-v)+[10]*(len(sequence)-j))
             return out
-        sequence_weights=dict(query_position_weights=rows(queries,query_boundaries),
-                              reference_position_weights=rows(references,reference_boundaries))
+        build=rows if position_weighting=='ndn' else graded_rows
+        sequence_weights=dict(query_position_weights=build(queries,query_boundaries),
+                              reference_position_weights=build(references,reference_boundaries))
         weights={}
     elif position_weighting=='significance':
         from .regions import significance_weights
@@ -822,7 +1009,7 @@ def _total_distance_options(queries,references,query_v,reference_v,species,threa
                     for s in sequences]
         options['feature_offsets'] = gapblock.PairedFeatureOffsets(
             ends(queries), ends(references), costs.tolist(), weight=stem_weight, scale=200)
-    if position_weighting=='ndn':options.update(sequence_weights)
+    if position_weighting in ('ndn','retention'):options.update(sequence_weights)
     return queries,references,options
 
 
@@ -839,7 +1026,7 @@ def _paired_count_geometry(query_alpha,query_beta,reference_alpha,reference_beta
     model=load_v_loops(species) if v_loop_distances is None else v_loop_distances['model']
     keys=('position_weights_by_length','query_group_ids','reference_group_ids','group_distances')
     if stem_depth and stem_weight:keys+=('feature_offsets',)
-    if position_weighting=='ndn':keys+=('query_position_weights','reference_position_weights')
+    if position_weighting in ('ndn','retention'):keys+=('query_position_weights','reference_position_weights')
     boundaries={'alpha':(query_boundaries_alpha,reference_boundaries_alpha),
                 'beta':(query_boundaries_beta,reference_boundaries_beta)}
     for suffix,q,r,qv,rv in [('alpha',query_alpha,reference_alpha,query_v_alpha,reference_v_alpha),
@@ -1100,7 +1287,10 @@ def grouped_total_distance_count_batch(queries, references, thresholds, *, paire
 def paired_distance_matrix(query_alpha, query_beta, reference_alpha, reference_beta,
                            query_v_alpha, query_v_beta, reference_v_alpha, reference_v_beta,
                            *, species='human', threads=1, ctrim=2, v_loop_weight=1, alphabet='full',
-                           stem_depth=0, stem_weight=1.0, matrix='clipped',v_loop_distances=None, v_regions=None, allow_short=False):
+                           stem_depth=0, stem_weight=1.0, matrix='clipped',v_loop_distances=None, v_regions=None, allow_short=False,
+                           query_profiles_alpha=None, query_profiles_beta=None,
+                           reference_profiles_alpha=None, reference_profiles_beta=None,
+                           interface_weight=0.0):
     """Sum alpha/beta distances against the same ordered reference pairs.
 
     Each position identifies one linked receptor pair; independent marginal nearest
@@ -1110,6 +1300,13 @@ def paired_distance_matrix(query_alpha, query_beta, reference_alpha, reference_b
     per-chain benchmark views do not establish true linked-pair accuracy. The alpha and beta
     stems are independent hairpins, so summing them is the same composition the rest of
     the paired distance already uses.
+
+    ``interface_weight`` adds the measured alpha--beta contact term of
+    :func:`contacts.interface_distance`, in the same units as the aligned-loop term. It is
+    **the one term that exists only here**: an alpha--beta interface is a property of the
+    two chains together, so it cannot be written as a sum of per-chain costs and a
+    single-chain query never carries it. It is off by default; a reweighting of each
+    chain's own loops was measured instead and is worse than doing nothing.
     """
     v_loop_distances = _v_region_context(v_regions, v_loop_distances, species, alphabet, matrix)
     parts=list(map(list,(query_alpha,query_beta,reference_alpha,reference_beta,
@@ -1126,6 +1323,13 @@ def paired_distance_matrix(query_alpha, query_beta, reference_alpha, reference_b
         raise ValueError('linked pair V calls must resolve uniquely to their declared alpha/beta locus')
     shared=dict(species=species,threads=threads,ctrim=ctrim,v_loop_weight=v_loop_weight,
                 alphabet=alphabet,stem_depth=stem_depth,stem_weight=stem_weight,matrix=matrix,v_loop_distances=v_loop_distances,allow_short=allow_short)
-    out=distance_matrix(qa,ra,qva,rva,**shared)
-    out+=distance_matrix(qb,rb,qvb,rvb,**shared)
+    out=distance_matrix(qa,ra,qva,rva,query_profiles=query_profiles_alpha,
+                        reference_profiles=reference_profiles_alpha,**shared)
+    out+=distance_matrix(qb,rb,qvb,rvb,query_profiles=query_profiles_beta,
+                         reference_profiles=reference_profiles_beta,**shared)
+    if interface_weight:
+        from .contacts import interface_distance
+        costs=_prepared_costs(alphabet,matrix,v_loop_distances)
+        out=out+np.rint(interface_distance(species,qva,qvb,rva,rvb,costs,
+                                           weight=interface_weight)).astype(out.dtype)
     return out

@@ -36,17 +36,24 @@ exact-hit exclusion masks hits and leaves the reference model fixed.
 Receptor distance
 -----------------
 
-For one chain, let :math:`B(a,b)` be the BLOSUM62 substitution score.
+For one chain, let :math:`B(a,b)` be the BLOSUM62 substitution score and
+:math:`B^\star=\max_{a\neq b} B(a,b)=4` its largest off-diagonal value.
 The native comparison charges zero for identical residues. For distinct
-canonical residues it charges :math:`\delta(a,b)=\min(4,[4-B(a,b)]_+)`,
-with :math:`[x]_+=\max(0,x)`. This is a clipped cost derived from BLOSUM62
-with a four-unit ceiling, which is also the unweighted cost of one gap
-residue. It discards three
+canonical residues it charges
+
+.. math::
+
+   \delta(a,b)=\min\{B^\star,\,[B^\star-B(a,b)]_+\},\qquad [x]_+=\max(0,x),
+
+the shortfall of a substitution against the most conservative one, floored at zero and
+capped at :math:`B^\star`. The cap binds for 338 of the 380 off-diagonal pairs, so most
+distinct residue pairs cost the same. :math:`B^\star` is also the unweighted cost of one gap
+residue. The sum discards three
 junction residues at the N terminus and two at the C terminus from the
 substitution sum. For junctions of different lengths, the native alignment
 places one contiguous gap block and charges four units per gap residue.
-The junction's weight of three makes the maximum cost of one core
-substitution and the cost of one gap residue both 12 native distance units.
+With the junction weight :math:`w_J=3`, one maximal core substitution and one gap residue
+both cost :math:`w_J B^\star=12` native distance units.
 Let :math:`d=|\ell_q-\ell_r|` be the length difference of the full
 junctions, with lengths :math:`\ell_q` and :math:`\ell_r`, and
 :math:`\Pi(q,r)` the permitted alignments of their retained residues.
@@ -55,19 +62,22 @@ cost on supported canonical inputs. At equal lengths there is one
 ungapped alignment. For unequal lengths, the block spans the whole
 length difference. Let :math:`s` be the shorter full junction length
 and :math:`j` the number of its residues before the gap.
-The legal placements are the integer boundaries satisfying
+The legal placements are built, not solved for. Start from the rule that the block begins
+at least five residues from either end of the shorter junction, :math:`[5,\,s-5]`. Where
+that interval is empty — a junction too short to keep five residues on both sides — widen
+it symmetrically until it is not, which gives :math:`[h,\,s-h]` with
+:math:`h=\min\{5,\lfloor s/2\rfloor\}`. Then restrict it to the trimmed core and its two
+ends, :math:`[3,\,s-2]`. The surviving boundaries are
 
 .. math::
 
-   h=\min\{5,\lfloor s/2\rfloor\},\qquad
-   \max(3,h)\leq j\leq\min(s-2,s-h).
+   \max(3,h)\;\leq\; j \;\leq\; \min(s-2,\,s-h).
 
-The first interval :math:`[h,s-h]` is the result of symmetrically
-widening :math:`[5,s-5]` until it is nonempty. The second interval
-:math:`[3,s-2]` limits placements to the trimmed core and its ends.
 For example, :math:`s=13` gives four placements, after residues 5
 through 8. At the minimum supported frozen length :math:`s=5`,
-the trimmed core is empty and only boundary 3 is legal.
+the trimmed core is empty and only boundary 3 is legal. Changing the placement window
+changes which boundaries are eligible, and so changes the observable set; the closed form
+above is a consequence of the construction, not a definition of it.
 A 3-N/3-C research variant trims one more C-terminal residue.
 
 The native comparator also allows a fixed position for the single gap and permits
@@ -1005,3 +1015,85 @@ The competitor pool includes compatible other-peptide keys. Each observed
 panel key uses its distinct source IDs and each mock key has unit support.
 The null bank cutoff sets receptor membership. The existing repertoire
 procedure uses matched mock panels to test library-level enrichment.
+
+The score as one currency
+-------------------------
+
+Everything above describes the **deployed** score, which is what every published number was
+computed with. This section writes the same three terms in the general form the candidate
+arms of ``SCORE_REWRITE`` are instances of, so that the deployed rule is visible as the
+particular case it is and a candidate is visible as a change of one factor rather than a
+different formula. Nothing here is a change to the default.
+
+**Receptor distance is an energy.** One chain contributes a weighted sum over the junction,
+a weighted sum over the aligned germline columns, and a gap:
+
+.. math::
+
+   d(x, y) \;=\; w_J \sum_{i} \omega_i \, \delta_i(x_i, y_i)
+              \;+\; \sum_{p \in \text{IMGT}} c_p \, \delta(v_p, u_p)
+              \;+\; g \, \Delta ,
+
+where :math:`i` runs over the aligned junction positions of the retained core, :math:`p`
+over the IMGT positions of the aligned V-domain templates, :math:`\Delta` is the junction
+length difference and :math:`g` the per-residue gap cost. Each factor is a separate
+question, and each is a separate arm:
+
+:math:`\delta` — *what does one substitution cost?*
+    Deployed: :math:`\delta(a,b) = \min\{B^\star,\,[B^\star - B(a,b)]_+\}` with
+    :math:`B^\star = 4` the largest off-diagonal BLOSUM62 similarity, which is also the
+    per-residue gap cost, so that one maximal core substitution and one gap residue both
+    cost :math:`w_J B^\star = 12` native units. The ceiling binds for 338 of the 380
+    off-diagonal pairs. Candidates: ``minmax``, the same map with the ceiling removed; and
+    ``rearrangement-<species>-<locus>``, a log-odds table from the V(D)J recombination
+    model, whose scale is bits by construction.
+
+:math:`\omega_i` — *which junction positions carry the information?*
+    Deployed: one inside the retained core and zero outside it. Candidate (``retention``):
+    :math:`\omega_i \propto (1 - r_i)\, I_i`, the product of one minus the germline
+    retention at position :math:`i` and that position's measured informativeness,
+    normalised to mean one so :math:`w_J` keeps its meaning.
+
+:math:`c_p` — *which germline positions touch the ligand?*
+    Deployed: one for every aligned column, with three per-region corrections applied
+    afterwards in the paired lane only. Candidate: :math:`c_p` from the measured structural
+    contact frequency at IMGT position :math:`p`, normalised so the block carries the mass
+    unit weights gave it.
+
+**Evidence is a sum of log-odds.** For a query :math:`q` and a target :math:`e`, each rank
+:math:`i` of the neighbourhood ladder contributes how close that ball is and how much target
+mass it holds against competing mass, and both are bits:
+
+.. math::
+
+   s_i \;=\; \Lambda_e(\mu_i) \;+\; \log_2 \frac{\hat\rho_e(q)}{\hat\rho_0(q)},
+   \qquad
+   S(q, e) \;=\; \Big( \sum_i \tfrac{1}{i} \Big)^{-1} \sum_i \frac{s_i}{i} .
+
+:math:`\mu_i` is the mean distance inside the rank-:math:`i` ball and :math:`\Lambda_e` the
+calibrated map from distance to :math:`\log_2` odds of sharing the target
+(:mod:`vdjmatch.evalue.calibration`). The deployed score uses :math:`-\mu_i` in cost units
+in place of :math:`\Lambda_e(\mu_i)`, joined to the bits beside it by a declared coefficient
+of one.
+
+The second term is already a nearest-neighbour density ratio. With
+:math:`\hat\rho(q) = (k/N)\big/V(d_k(q))` evaluated at the *same* radius for the target pool
+and the competing pool, the volume :math:`V` of a ball in the receptor metric cancels
+identically and what is left is
+
+.. math::
+
+   \log_2 \frac{\hat\rho_e(q)}{\hat\rho_0(q)}
+   \;=\; \log_2 \frac{(k_e + \tfrac12)/(N_e + 1)}{(k_0 + \tfrac12)/(N_0 + 1)} ,
+
+which is the deployed expression, with the Jeffreys half-count on each rate. The ladder
+visits :math:`k = \max\{1, \lceil \ln N_e \rceil\}` ranks — the one place the score still
+counts in nats while everything it sums is in bits.
+
+**What the constants are.** The :math:`\tfrac12` is Jeffreys, the :math:`\mathrm{Beta}(\tfrac12,
+\tfrac12)` posterior mean, not a chosen smoothing. The :math:`\tfrac14` of the median offset
+is a per-query constant: it shifts every target of one query equally, so it changes no rank,
+no tie and no winner, and changes every cutoff. The second-hit gap weight has a reach of
+:math:`|w|` times its cap — 4.800 units paired, 2.400 on TRA and 0.150 on TRB, the last
+being 1.25% of one maximal weighted substitution and the only one whose sign charges a
+*closer* second hit.

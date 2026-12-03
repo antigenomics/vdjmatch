@@ -199,20 +199,76 @@ positional weights, a linear gap charge and aligned V loops:
 .. math::
 
    c(a,b)=\begin{cases}0,&a=b,\\
-        \max(0,\min(4,4-s(a,b))),&a\ne b,\end{cases}
+        \min\{B^\star,\,B^\star-s(a,b)\},&a\ne b,\end{cases}
 
    d(q,r)=d_V(q,r)+\min_A\left[
-       3\sum_{(i,j)\in A}w_{L,\max(i,j)}c(q_i,r_j)+12h\right].
+       w_J\sum_{(i,j)\in A}w_{L,\max(i,j)}\,c(q_i,r_j)
+       + w_J c_{\max}\,h\right].
 
-Here :math:`s` is BLOSUM62, :math:`q,r` are full junctions,
-:math:`d_V` sums aligned CDR1/CDR2/CDR2.5 costs, :math:`A` is an allowed
-single-block alignment, :math:`h` is the length difference, :math:`L`
-the longer length and :math:`w` the positional weight. The standard clipped geometry uses unit
+Here :math:`s` is BLOSUM62 and :math:`B^\star=4` is its largest similarity between
+distinct residues, so a substitution costs how far below the most interchangeable
+distinct pair BLOSUM62 places it, and the outer :math:`\min` additionally caps that
+cost at the same :math:`B^\star`. :math:`q,r` are full junctions, :math:`d_V` sums
+aligned CDR1/CDR2/CDR2.5 costs, :math:`A` is an allowed single-block alignment,
+:math:`h` is the length difference, :math:`L` the longer length and :math:`w` the
+positional weight. The junction carries :math:`w_J=3` times the weight of a germline
+loop, and one gap residue costs :math:`w_J c_{\max}` — one maximal substitution, not an
+independent constant. The standard clipped geometry uses unit
 interior weights with three N-terminal and two C-terminal residues excluded.
 The CLI's opt-in ``neighbours --junction-ends trim3`` excludes
 three residues at each end. Exact exclusion still compares full junctions.
 The existing empirical flank/core profile supplies a separate weighting
 alternative; it is not an exact gene-specific NDN boundary annotation.
+
+Candidate substitution tables
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Two tables are selectable alongside the deployed one. Neither is a default and
+neither has been compared on the benchmark; both are available through
+``matrix=`` so that a comparison can isolate the table.
+
+``minmax`` is the same affine map with the cap removed,
+:math:`c(a,b)=B^\star-s(a,b)` for distinct residues. Because off-diagonal
+BLOSUM62 similarity never exceeds :math:`B^\star`, no clamp is required, and the
+table is integral without rounding. The cap pins 494 of the 552 ordered
+off-diagonal pairs of the 24-symbol alphabet to one value; under ``minmax`` the
+top cost holds 66. Below the cap the two tables agree exactly, so no pair that
+BLOSUM62 already separates is reordered. The distance scale becomes 8 rather than
+4; junction weight, gap charge, radius factors and distance bins all derive from
+``distance_units`` and follow automatically.
+
+``rearrangement-<species>-<locus>`` is a log-odds table read off the bundled
+recombination model rather than off an alignment. Writing :math:`\pi(c)` for the
+probability of sense codon :math:`c` in a non-templated insertion, :math:`T(c\to
+d)` for the probability of reaching sense codon :math:`d`, and :math:`C_a` for
+the codons of residue :math:`a`,
+
+.. math::
+
+   \bar q(a,b)=\tfrac12\!\left[\,\sum_{c\in C_a}\pi(c)\!\!\sum_{d\in C_b}\!T(c\to d)
+   \;+\;(a\leftrightarrow b)\right],\qquad
+   p(a)=\sum_b \bar q(a,b),
+
+.. math::
+
+   S(a,b)=\log_2\frac{\bar q(a,b)}{p(a)\,p(b)},\qquad
+   c(a,b)=\big\lfloor 2\,(S^\star-S(a,b))\big\rceil ,\quad c(a,a)=0,
+
+with :math:`S^\star` the largest score between distinct residues, so the cost is
+in half-bits and is formed by the same map as ``minmax``. :math:`\pi` comes from
+the model's own initial nucleotide distribution, dinucleotide transition matrix
+and insertion-length distribution, and :math:`T` is a Felsenstein 1981 process
+whose equilibrium is that insertion's base composition, run for one expected
+nucleotide substitution per codon. A single discrete substitution reaches at most
+nine of the sixty-one sense codons, which leaves most residue pairs without mass,
+and that is why the process is continuous rather than one change.
+
+:math:`\bar q` is a distribution over ordered residue pairs and :math:`p` is its
+own marginal, so :math:`S` has positive expectation under :math:`\bar q` and
+negative expectation under independence, the condition that gives Karlin--Altschul
+a positive root. The deployed clipped table does not meet it. The base composition
+differs by locus and species, so the four shipped models give four different
+tables; rhesus has no bundled model and is refused rather than substituted.
 
 Generative controls measure recombination accessibility, real controls
 measure observed repertoire composition, and VDJdb excluding the target

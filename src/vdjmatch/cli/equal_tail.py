@@ -11,8 +11,11 @@ def register(subparsers):
     p.add_argument('--vdjdb', required=True, help='local raw VDJdb release, directory or table')
     p.add_argument('--locus', required=True, choices=['TRA', 'TRB', 'paired'])
     p.add_argument('--species', default='human', help='human or mouse')
-    p.add_argument('--distance-geometry', choices=['native', 'blosum62-double-cdr12'], default='native',
-                   help='nearest-distance geometry used for both query and calibration distances')
+    p.add_argument('--distance-geometry', choices=['native', 'blosum62-double-cdr12', 'minmax'],
+                   default='native',
+                   help='nearest-distance geometry used for both query and calibration distances; '
+                        'minmax is the deployed BLOSUM62 map with the ceiling removed, so no pair '
+                        'sits at B* and the table keeps its full dynamic range')
     p.add_argument('--background-scope', choices=['all-hla', 'compatible-hla'], default='all-hla',
                    help='other-peptide calibration keys from all restrictions or compatible pMHCs only')
     p.add_argument('--exclude-exact', action='store_true', help='exclude exact full-junction hits from both components')
