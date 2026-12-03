@@ -380,13 +380,23 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     vx_marginal_rows = {}
     vx_service_calls = 0
     from ..match.geometry import precompute_v_loop_distances
-    v_loop_distances = (
-        precompute_v_loop_distances(species=organism) if vx_enabled else
-        precompute_v_loop_distances(species=organism,
+    if vx_enabled:
+        # vX carries its own geometry defaults, which are not the neighbour path's, so the
+        # neighbour path's options must not reach it. The vx_* options are its own, unset
+        # by default; without them the de-novo substitution table and the contact-defined
+        # regions would be reachable only from a benchmark harness, never from ordinary
+        # annotation, which the release gate requires.
+        vx_geometry = dict(alphabet="full", matrix="clipped", v_regions="cdr12plus")
+        for argument, option in (("matrix", "vx_matrix"), ("v_regions", "vx_v_regions")):
+            chosen = options.get(option, getattr(defaults, option, None))
+            if chosen is not None:
+                vx_geometry[argument] = chosen
+        v_loop_distances = precompute_v_loop_distances(species=organism, **vx_geometry)
+    else:
+        v_loop_distances = precompute_v_loop_distances(species=organism,
             alphabet=options.get("alphabet", defaults.alphabet),
             matrix=options.get("distance_matrix", defaults.distance_matrix),
             v_regions=options.get("v_regions", defaults.v_regions))
-    )
     normalized_reference = None
     def reference_loader():
         nonlocal normalized_reference

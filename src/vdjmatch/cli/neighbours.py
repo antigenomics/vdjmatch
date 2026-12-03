@@ -118,6 +118,15 @@ def register(subparsers, name='neighbours'):
     p.add_argument('--chemistry-bandwidth-factor',type=float,default=1.0,help='Gaussian bandwidth / amino-acid-table KF4 standard deviation')
     p.add_argument('--nearest-rank',action='store_true',help='experimental background rank at the exhaustive nearest target distance; uniform geometry only')
     p.add_argument('--shortlist-audit',action='store_true',help='audit actual CDR3-only radius retrieval and unchanged V costs; uniform single-chain only')
+    p.add_argument('--vx-matrix', choices=('clipped', 'blosum62', 'vdjam', 'minmax', 'mj'), default=None,
+                   help='substitution table for the vX score; unset keeps the deployed clipped table. '
+                        '"vdjam" is the rearrangement-derived log-odds table, which admits a '
+                        'Karlin-Altschul scale where the clipped table does not')
+    p.add_argument('--vx-v-regions', choices=('cdr12plus', 'cdr12', 'double-cdr12',
+                                              'cdr12plus-mhc', 'cdr12-fmu'), default=None,
+                   help='germline regions the vX score covers; unset keeps the deployed cdr12plus. '
+                        '"cdr12-fmu" is the IMGT decomposition with no CDR2.5 pseudo-loop: CDR1, '
+                        'CDR2 and F_mu, the measured MHC-contacting framework positions')
     p.add_argument('--output-prefix',required=True)
     p.set_defaults(func=main)
     if name=='annotate':

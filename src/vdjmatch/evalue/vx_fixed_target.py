@@ -6,8 +6,11 @@ from .competitive import reduced_hits
 
 
 def fixed_target_scores(native, correction, exact, background, source_log2, rules, chains,
-                        target=None):
+                        target=None, proximity=None):
     """Return native and vX scores while masking exact hits only.
+
+    ``proximity`` turns the nearest distance into evidence; unset, the deployed negation
+    applies and the score is bitwise the deployed one.
 
     ``target`` replaces ``native + correction`` on the target side only. The comparator's
     own score, which query is supported at all, and the competing-distance background stay
@@ -28,7 +31,8 @@ def fixed_target_scores(native, correction, exact, background, source_log2, rule
     first = hits[:, 0]
     second = first if width == 1 else np.where(np.isfinite(hits[:, 1]), hits[:, 1], first)
     candidate = np.full(len(native), -np.inf)
-    candidate[supported] = reduced_hits(first, second, background[supported], rules, chains)
+    candidate[supported] = reduced_hits(first, second, background[supported], rules, chains,
+                                        proximity=proximity)
     return native_score, candidate
 
 

@@ -54,19 +54,21 @@ def fr3_sw_distance_correction(context, locus):
     return alleles, correction
 
 
-def reduced_hits(first, second, background, rules, chains):
-    """Score the nearest hit, adjusted for competition and second-hit support.
+def reduced_hits(first, second, background, rules, chains, proximity=None):
+    """Reduce the two nearest target hits to one score.
 
-    The margin is in distance units per observed chain. The margin penalty
-    and second-hit gap weight are dimensionless. Callers repeat the first
-    distance when only one finite target hit remains. Infinite background
-    distance removes the competition penalty.
+    ``proximity`` maps the nearest distance to evidence, and defaults to its negation --
+    the deployed rule, where the leading term is a distance in substitution-cost units
+    added to a source term in bits. A calibrated map
+    (:mod:`vdjmatch.evalue.calibration`) puts that leading term in bits instead, so the
+    two are the same currency. The margin and gap terms compare distances with distances
+    and are left in distance units; they are D1's and D2's business, not this one's.
     """
-    # Keep the midpoint before subtraction to preserve the frozen binary64 scores.
     midpoint = (first + second) / 2
     midpoint_gap = np.clip(midpoint - first, 0, MAX_MIDPOINT_GAP_PER_CHAIN * chains)
     margin_shortfall = np.maximum(first + chains * rules["margin_per_chain"] - background, 0)
-    return -first - rules["margin_penalty"] * margin_shortfall + rules["second_hit_gap_weight"] * midpoint_gap
+    close = -first if proximity is None else proximity(first)
+    return close - rules["margin_penalty"] * margin_shortfall + rules["second_hit_gap_weight"] * midpoint_gap
 
 
 def assignment_score(scores, target_key_counts):
