@@ -40,7 +40,7 @@ def test_native_junction_axes_and_boundary_validation():
 
 
 def test_replay_distance_presets_preserve_full_junction_edits_and_native_trim():
-    from vdjmatch.cli.paired_vx_base import _experimental_distances
+    from vdjmatch.cli.score import _experimental_distances
     from vdjmatch.match.alignment import affine_blosum62_distance_matrix, native_affine_cdr3_options
     from vdjmatch.match.geometry import distance_matrix, precompute_v_loop_distances
 

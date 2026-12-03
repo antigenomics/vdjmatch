@@ -1,4 +1,4 @@
-"""Replay vX research scores and fixed-reference rankings."""
+"""Replay VDJmatch research scores and fixed-reference rankings."""
 
 from pathlib import Path
 
@@ -6,7 +6,7 @@ from . import cpu_budget
 
 
 def register(subparsers):
-    from .vx_fixed_target import register as register_fixed_target
+    from .score_targets import register as register_fixed_target
 
     register_fixed_target(subparsers)
     assay = subparsers.add_parser("paired-assay-score", help="Rank one annotated paired-chain assay group")
@@ -32,7 +32,7 @@ def mouse_paired_main(args):
     from tempfile import TemporaryDirectory
     from types import SimpleNamespace
 
-    from .paired_vx_base import main as score_base
+    from .score import main as score_base
     from ..db.cache import sha256
     from ..evalue import competitive as reducer
 

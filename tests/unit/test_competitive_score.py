@@ -94,7 +94,7 @@ def test_anchored_tetramer_uses_longer_windows():
 def test_frozen_paired_base_masks_hits_in_both_lists_and_preserves_unsupported_rows(monkeypatch):
     import polars as pl
 
-    from vdjmatch.cli import paired_vx_base
+    from vdjmatch.cli import score
     from vdjmatch.evalue import equal_tail
     from vdjmatch.match import geometry
 
@@ -109,22 +109,22 @@ def test_frozen_paired_base_masks_hits_in_both_lists_and_preserves_unsupported_r
     # other tests cannot inherit this test's one-row distance matrix.
     assert equal_tail.paired_distance_matrix is geometry.paired_distance_matrix
     monkeypatch.setattr(geometry, "paired_distance_matrix", lambda *args, **kwargs: np.array([[0, 4, 9]]))
-    monkeypatch.setattr(paired_vx_base, "_regional_corrections", lambda _, locus: (
+    monkeypatch.setattr(score, "_regional_corrections", lambda _, locus: (
         np.array(["a" if locus == "TRA" else "b"]), np.zeros((1, 1))))
     groups, backgrounds = ([0, 1], [2]), ([2], [0, 1])
     for exclude_exact, expected in ((False, [-.275, -9.525]), (True, [-4.175, -9.425])):
-        actual = paired_vx_base._base_scores(queries, fixed, groups, backgrounds, {},
+        actual = score._base_scores(queries, fixed, groups, backgrounds, {},
                                              threads=1, exclude_exact=exclude_exact)
         np.testing.assert_allclose(actual[0], expected)
         np.testing.assert_array_equal(actual[1], [-np.inf, -np.inf])
-        maxima = paired_vx_base._vx_maxima(queries, fixed, groups, backgrounds, {}, ["A", "B"], None,
+        maxima = score._winner_maxima(queries, fixed, groups, backgrounds, {}, ["A", "B"], None,
                                            threads=1, exclude_exact=exclude_exact)
-        assert maxima.equals(paired_vx_base._maxima_table(queries["query_id"], actual, ["A", "B"], None))
+        assert maxima.equals(score._maxima_table(queries["query_id"], actual, ["A", "B"], None))
 
 
 @pytest.mark.parametrize("locus", ["TRA", "TRB", "paired"])
 def test_pruned_runner_up_matches_full_target_plane(monkeypatch, locus):
-    from vdjmatch.cli import paired_vx_base
+    from vdjmatch.cli import score
 
     rng = np.random.default_rng(42)
     native = rng.integers(0, 25, (43, 80)).astype(float)
@@ -137,22 +137,22 @@ def test_pruned_runner_up_matches_full_target_plane(monkeypatch, locus):
     backgrounds = [np.setdiff1d(np.arange(80), group) for group in groups]
     labels = list(map(str, range(len(groups))))
     sources = [rng.integers(0, 4, len(group)) for group in groups] if locus == "TRB" else None
-    monkeypatch.setattr(paired_vx_base, "_distance_blocks", lambda *args, **kwargs: [
+    monkeypatch.setattr(score, "_distance_blocks", lambda *args, **kwargs: [
         (np.arange(len(hits)), native, hits),
     ])
-    full = paired_vx_base._base_scores(queries, queries, groups, backgrounds, {},
+    full = score._base_scores(queries, queries, groups, backgrounds, {},
                                        locus=locus, threads=1, exclude_exact=False, sources=sources)
-    maxima = paired_vx_base._vx_maxima(queries, queries, groups, backgrounds, {}, labels, "generated",
+    maxima = score._winner_maxima(queries, queries, groups, backgrounds, {}, labels, "generated",
                                        locus=locus, threads=1, exclude_exact=False, sources=sources,
                                        with_runner_up=True)
     assert maxima.drop("runner_up").equals(
-        paired_vx_base._maxima_table(queries["query_id"], full, labels, "generated"))
+        score._maxima_table(queries["query_id"], full, labels, "generated"))
     second = np.sort(full, axis=1)[:, -2]
     assert maxima["runner_up"].to_list() == [value if np.isfinite(value) else None for value in second]
 
 
 def test_frozen_paired_maxima_exports_only_unique_winners_as_callable_scores():
-    from vdjmatch.cli.paired_vx_base import _maxima_table
+    from vdjmatch.cli.score import _maxima_table
 
     scores = np.array([[0, -1], [2, 2], [-np.inf, -np.inf]])
     expected = [("01", "A", 0., 0., False), ("02", None, 2., None, True),
@@ -164,7 +164,7 @@ def test_frozen_paired_maxima_exports_only_unique_winners_as_callable_scores():
 
 
 def test_paired_winner_bound_retains_exact_ties_and_checks_the_runner_up():
-    from vdjmatch.cli.paired_vx_base import _competitive_winners
+    from vdjmatch.cli.score import _competitive_winners
 
     native = np.array([[0, 0, 1, 100], [0, 1, 5, 100], [np.inf, np.inf, np.inf, np.inf]])
     hits = native.copy()
@@ -189,7 +189,7 @@ def test_paired_winner_bound_retains_exact_ties_and_checks_the_runner_up():
 
 
 def test_two_peptides_sharing_one_nonexact_paired_key_abstain():
-    from vdjmatch.cli.paired_vx_base import _call_table, _competitive_winners
+    from vdjmatch.cli.score import _call_table, _competitive_winners
 
     # The observed mouse catalogue tie has two peptides pointing to one linked key.
     # A finite nonzero distance survives the benchmark exact-junction mask.
@@ -207,7 +207,7 @@ def test_two_peptides_sharing_one_nonexact_paired_key_abstain():
 
 
 def test_single_chain_bound_includes_trb_bonus_and_tra_uses_fixed_rank():
-    from vdjmatch.cli.paired_vx_base import _competitive_winners, _competitor
+    from vdjmatch.cli.score import _competitive_winners, _competitor
 
     native = np.array([[0, 1, 50, 100]])
     hits = np.array([[0., .4, 50., 100.]])
@@ -226,7 +226,7 @@ def test_single_chain_bound_includes_trb_bonus_and_tra_uses_fixed_rank():
 def test_literal_tie_requires_the_specific_label_at_the_nearest_hit():
     import json
 
-    from vdjmatch.cli.paired_vx_base import _call_table, _competitive_winners, _most_specific
+    from vdjmatch.cli.score import _call_table, _competitive_winners, _most_specific
 
     broad = ("P", "A*02", "B2M", "MHCI")
     specific = ("P", "A*02:01", "B2M", "MHCI")
@@ -251,13 +251,13 @@ def test_literal_tie_requires_the_specific_label_at_the_nearest_hit():
 def test_paired_withholding_filters_target_labels_and_competitor_memberships(monkeypatch, tmp_path):
     import polars as pl
 
-    from vdjmatch.cli import paired_vx_base
+    from vdjmatch.cli import score
 
     holdouts = tmp_path / "withheld.tsv"
     holdouts.write_text("query_id\tepitope\n01\tH\n01\tH\n02\tP\n02\tH\n02\tQ\n")
     queries = pl.DataFrame({"query_id": ["01", "02"]})
     targets = pl.DataFrame({"epitope": ["H", "P", "H", "Q"]})
-    folds = paired_vx_base._withholding_folds(holdouts, queries["query_id"], {"H", "P", "Q"})
+    folds = score._withholding_folds(holdouts, queries["query_id"], {"H", "P", "Q"})
     assert folds == {("H",): [0], ("H", "P", "Q"): [1]}
     groups = [[0], [1], [2], [3]]
     backgrounds = [
@@ -267,19 +267,19 @@ def test_paired_withholding_filters_target_labels_and_competitor_memberships(mon
         (np.array([1]), np.array(["P"])),
     ]
 
-    def score(part, fixed, members, others, context, *, threads, exclude_exact):
+    def fake_base_scores(part, fixed, members, others, context, *, threads, exclude_exact):
         assert part["query_id"].to_list() == ["01"]
         assert members == [[1], [3]]
         assert [x.tolist() for x in others] == [[3], [1]]
         assert exclude_exact
         return np.array([[-3, -5]])
 
-    monkeypatch.setattr(paired_vx_base, "_base_scores", score)
-    result = paired_vx_base._withheld_scores(
+    monkeypatch.setattr(score, "_base_scores", fake_base_scores)
+    result = score._withheld_scores(
         queries, None, targets, groups, backgrounds, None, folds=folds, threads=1, exclude_exact=True)
     np.testing.assert_array_equal(result, [[-np.inf, -3, -np.inf, -5], [-np.inf] * 4])
     with pytest.raises(ValueError, match="every query ID"):
-        paired_vx_base._withholding_folds(holdouts, ["01"], {"H", "P", "Q"})
+        score._withholding_folds(holdouts, ["01"], {"H", "P", "Q"})
 
 
 def test_paired_motif_refinement_leaves_top_ties_and_unsupported_cells():

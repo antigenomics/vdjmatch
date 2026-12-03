@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from vdjmatch.cli.paired_vx_base import _column_calibration
+from vdjmatch.cli.score import _column_calibration
 from vdjmatch.evalue.calibration import DistanceEvidence
 from vdjmatch.evalue.neighborhood import _ranked_neighborhood_score
 

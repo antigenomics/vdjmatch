@@ -3,7 +3,7 @@ Repertoire enrichment: algorithm and parameter choices
 
 Repertoire enrichment compares sample-level match counts and diversity with
 matched mock references. For receptor-level annotation and its complete-query
-false-call calibration, see :doc:`vx-formalism`.
+false-call calibration, see :doc:`score-formalism`.
 
 Matching and count units
 ------------------------

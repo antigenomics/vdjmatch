@@ -1,4 +1,4 @@
-"""Replay the frozen vX receptor score from a VDJdb snapshot."""
+"""Replay the frozen VDJmatch receptor score from a VDJdb snapshot."""
 from pathlib import Path
 
 from . import cpu_budget
@@ -50,7 +50,7 @@ LITERAL_MIN_SCORE = literal_min_score()
 
 
 def register(subparsers):
-    parser = subparsers.add_parser("vx-base", aliases=["paired-vx-base"], help=__doc__)
+    parser = subparsers.add_parser("score", help=__doc__)
     parser.add_argument("queries", type=Path, help="AIRR query table")
     parser.add_argument("--species", choices=("mouse", "human"), default="mouse")
     parser.add_argument("--locus", choices=tuple(CHAINS), default="paired")
@@ -858,7 +858,7 @@ def _most_specific(order, labels):
     return qualified[0] if len(qualified) == 1 else None
 
 
-def _vx_maxima(queries, fixed, groups, backgrounds, context, labels, null_source, *, threads, exclude_exact,
+def _winner_maxima(queries, fixed, groups, backgrounds, context, labels, null_source, *, threads, exclude_exact,
                locus="paired", sources=None, literal_keys=None, with_runner_up=False):
     """Retain complete-query maxima without keeping a query-by-target table."""
     import numpy as np
@@ -984,9 +984,9 @@ def main(args):
 
     out = args.output_dir
     if out.exists() or out.is_symlink():
-        raise ValueError("paired-vx-base requires a fresh output directory")
+        raise ValueError("score requires a fresh output directory")
     if not args.vdjdb.is_file() or args.vdjdb.suffix != ".zip":
-        raise ValueError("paired-vx-base requires a local VDJdb release ZIP")
+        raise ValueError("score requires a local VDJdb release ZIP")
     species = getattr(args, "species", "mouse")
     locus = getattr(args, "locus", "paired")
     chains = CHAINS[locus]
@@ -1130,7 +1130,7 @@ def main(args):
             blocks = ((rows, scores, median_offset(scores)) for rows, scores in blocks)
         base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
     elif maxima_only:
-        maxima = _vx_maxima(queries, fixed, groups, backgrounds, context, labels, null_source,
+        maxima = _winner_maxima(queries, fixed, groups, backgrounds, context, labels, null_source,
                             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, sources=sources,
                             literal_keys=literal_keys, with_runner_up=with_runner_up)
     elif args.withhold_peptides is None:
@@ -1144,7 +1144,7 @@ def main(args):
     if base is not None and not neighborhood:
         maxima = _maxima_table(queries["query_id"], base, labels, null_source)
     if digests != {name: sha256(path) for name, path in inputs.items()}:
-        raise ValueError("paired-vx-base inputs changed during replay")
+        raise ValueError("score inputs changed during replay")
     out.mkdir(parents=True, exist_ok=False)
     if base is not None:
         np.savez(out / "base.npz", base=base)

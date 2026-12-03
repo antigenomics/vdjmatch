@@ -12,7 +12,7 @@ description was wrong -- but nothing compared the two, so nothing caught it.
 import numpy as np
 import pytest
 
-from vdjmatch.cli.paired_vx_base import _combine_paired_neighborhood
+from vdjmatch.cli.score import _combine_paired_neighborhood
 from vdjmatch.match.geometry import _substitution_costs, amino_acids
 
 INF = float("inf")

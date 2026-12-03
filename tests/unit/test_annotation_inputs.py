@@ -20,7 +20,7 @@ assert 'polars' not in sys.modules
 result = annotate_repertoires(sys.argv[1], reference=sys.argv[2], output_prefix=sys.argv[3])
 assert result['queries'].height == 2
 assert result['manifest']['reference_population'] == 'curated-benchmark'
-assert result['manifest']['score_models'] == ['vx']
+assert result['manifest']['score_models'] == ['vdjmatch']
 assert 'call_status' not in result['selection'].columns
 from vdjmatch.runner import annotate_sample
 assert callable(annotate_sample)
@@ -105,11 +105,11 @@ def test_pairs_are_scoped_to_samples_and_keep_both_ids(tmp_path, core):
     assert q["clonotype_idb"].to_list() == ["type-b", "type-b"]
 
 
-def test_ordinary_paired_mouse_annotation_defaults_to_vx(tmp_path):
+def test_ordinary_paired_mouse_annotation_defaults_to_the_vdjmatch_score(tmp_path):
     from types import SimpleNamespace
     from zipfile import ZipFile
 
-    from vdjmatch.cli.paired_vx_base import main as replay_paired
+    from vdjmatch.cli.score import main as replay_paired
     from vdjmatch.match.geometry import load_v_loops
 
     model = load_v_loops("mouse")
@@ -129,9 +129,9 @@ def test_ordinary_paired_mouse_annotation_defaults_to_vx(tmp_path):
                  ).write_csv(pairs, separator="\t")
     out = annotate_repertoires(pairs, reference=reference, species="MusMusculus",
                                output_prefix=tmp_path / "paired")
-    assert out["manifest"]["score_models"] == ["vx"]
+    assert out["manifest"]["score_models"] == ["vdjmatch"]
     assert out["manifest"]["population_service_calls"] == 3
-    assert out["manifest"]["vx_marginal_chain_rows"] == {"TRA": 2, "TRB": 2}
+    assert out["manifest"]["marginal_chain_rows"] == {"TRA": 2, "TRB": 2}
     assert out["selection"].select("pair_id", "score", "selected_epitope").rows() == [
         ("007", 0., "PEPTIDE"), ("008", None, None)]
     assert out["queries"]["status"].to_list() == ["matched", "unselected_species"]
@@ -160,7 +160,7 @@ def test_ordinary_paired_mouse_annotation_defaults_to_vx(tmp_path):
     import json
 
     from vdjmatch.cli import competitive
-    from vdjmatch.cli.paired_vx_evalue import _source
+    from vdjmatch.cli.evalue_cli import _source
     from vdjmatch.db.cache import sha256
     from vdjmatch.evalue import competitive as reducer
 
@@ -198,7 +198,7 @@ def test_ordinary_paired_mouse_annotation_defaults_to_vx(tmp_path):
     assert rank_manifest["base_manifest_sha256"] == sha256(ranking_dir / "manifest.json")
     assert rank_manifest["motif_reducer_source_sha256"] == sha256(Path(reducer.__file__))
 
-    out = annotate_repertoires(pairs, reference=release, species="mouse", vx_null_dir=null_dir,
+    out = annotate_repertoires(pairs, reference=release, species="mouse", score_null_dir=null_dir,
                                output_prefix=tmp_path / "calibrated")
     assert out["selection"].select("score", "E_null", "null_tail_count", "call_status").rows() == [
         (0., 1., 1, "no_supported_match"), (None, 0., 0, "no_supported_match")]
@@ -209,11 +209,11 @@ def test_ordinary_paired_mouse_annotation_defaults_to_vx(tmp_path):
     assert exact_excluded["selection"]["score"].to_list() == [None, None]
     assert exact_excluded["TRA.selection"]["score"].to_list() == [None, None]
     with pytest.raises(ValueError, match="exact-hit policy"):
-        annotate_repertoires(pairs, reference=release, species="mouse", vx_null_dir=null_dir,
+        annotate_repertoires(pairs, reference=release, species="mouse", score_null_dir=null_dir,
                              output_prefix=tmp_path / "incompatible", exclude_exact=True)
     (tmp_path / "collision.selection.tsv").hardlink_to(null_dir / "maxima.tsv")
     with pytest.raises(ValueError, match="output path conflicts"):
-        annotate_repertoires(pairs, reference=release, species="mouse", vx_null_dir=null_dir,
+        annotate_repertoires(pairs, reference=release, species="mouse", score_null_dir=null_dir,
                              output_prefix=tmp_path / "collision")
 
     single = tmp_path / "single.tsv"
@@ -221,17 +221,17 @@ def test_ordinary_paired_mouse_annotation_defaults_to_vx(tmp_path):
                   "junction_aa": [" casaaaaaff ", "ZZ", "CASAAAAAFF"], "v_call": [alpha] * 3,
                   "species": ["mouse", "mouse", "human"]}).write_csv(single, separator="\t")
     out = annotate_repertoires(single, reference=release, species="mouse",
-                               output_prefix=tmp_path / "single-vx")
+                               output_prefix=tmp_path / "single-score")
     assert out["queries"]["status"].to_list() == ["matched", "invalid_query_or_gene", "unselected_species"]
     assert out["selection"].select("source_query_id", "score", "selected_epitope").rows() == [
         ("01", 0., "PEPTIDE"), ("02", None, None), ("03", None, None)]
     ranked = annotate_repertoires([pairs, single], reference=release, species="mouse",
                                   output_prefix=tmp_path / "mixed-ranking")
-    assert ranked["manifest"]["score_models"] == ["vx"]
+    assert ranked["manifest"]["score_models"] == ["vdjmatch"]
     assert ranked["selection"]["query_id"].n_unique() == ranked["selection"].height == 5
     assert "call_status" not in ranked["selection"].columns
     with pytest.raises(ValueError, match="null locus"):
-        annotate_repertoires(single, reference=release, species="mouse", score_model="vx", vx_null_dir=null_dir,
+        annotate_repertoires(single, reference=release, species="mouse", score_model="vdjmatch", score_null_dir=null_dir,
                              output_prefix=tmp_path / "wrong-locus")
     single_null = tmp_path / "single-null.tsv"
     first = pl.read_csv(single, separator="\t", schema_overrides={"query_id": pl.String}).head(1)
@@ -241,11 +241,11 @@ def test_ordinary_paired_mouse_annotation_defaults_to_vx(tmp_path):
                                         output_dir=single_null_dir, exclude_exact=False, withhold_peptides=None,
                                         locus="TRA", threads=1)) == 0
     with pytest.raises(ValueError, match="one matching null directory"):
-        annotate_repertoires([pairs, single], reference=release, species="mouse", score_model="vx",
-                             vx_null_dir=null_dir, output_prefix=tmp_path / "missing-bank")
+        annotate_repertoires([pairs, single], reference=release, species="mouse", score_model="vdjmatch",
+                             score_null_dir=null_dir, output_prefix=tmp_path / "missing-bank")
     mixed = annotate_repertoires([pairs, single], reference=release, species="mouse",
-                                 vx_null_dir=[single_null_dir, null_dir],
-                                 output_prefix=tmp_path / "mixed-vx")
+                                 score_null_dir=[single_null_dir, null_dir],
+                                 output_prefix=tmp_path / "mixed-score")
     assert mixed["selection"]["query_id"].n_unique() == mixed["selection"].height == 5
     assert set(mixed["selection"]["locus"]) == {"TRA", "paired"}
     assert mixed["selection"].filter(pl.col("locus") == "TRA")["null_queries"].to_list() == [2] * 3
@@ -254,18 +254,18 @@ def test_ordinary_paired_mouse_annotation_defaults_to_vx(tmp_path):
     assert mixed["manifest"]["population_service_calls"] == 3
     assert mixed["TRA.selection"]["source_pair_id"].to_list() == ["007", "008"]
     assert "call_status" not in mixed["TRA.selection"].columns
-    explicit = annotate_repertoires([pairs, single], reference=release, species="mouse", score_model="vx",
-                                    vx_tie_policy="abstain", vx_null_dir=[null_dir, single_null_dir],
+    explicit = annotate_repertoires([pairs, single], reference=release, species="mouse", score_model="vdjmatch",
+                                    score_tie_policy="abstain", score_null_dir=[null_dir, single_null_dir],
                                     output_prefix=tmp_path / "mixed-explicit")
     assert mixed["selection"].equals(explicit["selection"])
-    with pytest.raises(ValueError, match="requires the vX annotation score"):
+    with pytest.raises(ValueError, match="null calibration requires the VDJmatch annotation score"):
         annotate_repertoires(single, reference=release, species="mouse", score_model="kernel",
-                             vx_null_dir=single_null_dir, output_prefix=tmp_path / "kernel-with-bank")
+                             score_null_dir=single_null_dir, output_prefix=tmp_path / "kernel-with-bank")
     with pytest.raises(ValueError, match="one matching null directory"):
-        annotate_repertoires(single, reference=release, species="mouse", vx_null_dir=[],
+        annotate_repertoires(single, reference=release, species="mouse", score_null_dir=[],
                              output_prefix=tmp_path / "empty-bank")
     with pytest.raises(ValueError, match="ordinary annotation options"):
-        annotate_repertoires(single, reference=release, species="mouse", vx_null_dir=single_null_dir,
+        annotate_repertoires(single, reference=release, species="mouse", score_null_dir=single_null_dir,
                              output_prefix=tmp_path / "advanced-with-bank", selection_only=False)
 
     broad = pl.read_csv(reference, separator="\t")
@@ -278,25 +278,25 @@ def test_ordinary_paired_mouse_annotation_defaults_to_vx(tmp_path):
                                         output_dir=literal_null, exclude_exact=False, withhold_peptides=None,
                                         maxima_only=True, tie_policy="literal", threads=1)) == 0
     out = annotate_repertoires(pairs, reference=literal_reference, species="mouse",
-                               vx_null_dir=literal_null,
+                               score_null_dir=literal_null,
                                output_prefix=tmp_path / "literal")
     assert out["selection"].select("tied", "tie_resolved", "selected_mhc_a", "E_null").rows() == [
         (True, True, "H2-Kb:01", 1.), (False, False, None, 0.)]
     explicit_literal = annotate_repertoires(pairs, reference=literal_reference, species="mouse",
-                                            score_model="vx", vx_null_dir=literal_null, vx_tie_policy="literal",
+                                            score_model="vdjmatch", score_null_dir=literal_null, score_tie_policy="literal",
                                             output_prefix=tmp_path / "literal-explicit")
     assert out["selection"].equals(explicit_literal["selection"])
     with pytest.raises(ValueError, match="null tie policy"):
         annotate_repertoires(pairs, reference=literal_reference, species="mouse",
-                             vx_null_dir=literal_null, vx_tie_policy="abstain",
+                             score_null_dir=literal_null, score_tie_policy="abstain",
                              output_prefix=tmp_path / "literal-with-abstention")
 
     with pytest.raises(ValueError, match="ordinary annotation options"):
         annotate_repertoires(pairs, reference=reference, species="MusMusculus",
-                             output_prefix=tmp_path / "modified", score_model="vx", distance_matrix="clipped")
+                             output_prefix=tmp_path / "modified", score_model="vdjmatch", distance_matrix="clipped")
 
 
-def test_vx_cli_custom_reference_preserves_exact_hit_policy(tmp_path):
+def test_score_cli_custom_reference_preserves_exact_hit_policy(tmp_path):
     from vdjmatch.cli.__main__ import main
 
     inputs = Path(__file__).resolve().parents[2] / "examples" / "inputs"
@@ -310,7 +310,7 @@ def test_vx_cli_custom_reference_preserves_exact_hit_policy(tmp_path):
     assert main([*command, "-o", str(excluded), "--exclude-exact"]) == 0
     old = pl.read_csv(retained.with_suffix(".selection.tsv"), separator="\t")
     new = pl.read_csv(excluded.with_suffix(".selection.tsv"), separator="\t")
-    assert old["score_model"].to_list() == new["score_model"].to_list() == ["vx", "vx"]
+    assert old["score_model"].to_list() == new["score_model"].to_list() == ["vdjmatch", "vdjmatch"]
     assert old["selected_epitope"].to_list() == new["selected_epitope"].to_list() == ["DEMO_A", "DEMO_A"]
     assert old["score"].to_list() == pytest.approx([0.01875, 0.01875])
     assert new["score"].to_list() == [-6.0, -6.0]
@@ -381,10 +381,10 @@ def test_actual_wide_core_preserves_pairs_and_marginal_identities(tmp_path):
     assert {"TRA.selection", "TRB.selection"} <= out.keys()
     for lane in ["TRA", "TRB"]:
         assert set(out[lane + ".selection"]["source_query_id"]) == {"q007", "q008"}
-    vx = annotate_repertoires(path, reference=ref, output_prefix=tmp_path / "vx")
-    assert vx["queries"].select("source_pair_id", "status").rows() == [
+    scored = annotate_repertoires(path, reference=ref, output_prefix=tmp_path / "vdjmatch")
+    assert scored["queries"].select("source_pair_id", "status").rows() == [
         ("007", "matched"), ("008", "invalid_alpha_query")]
-    assert vx["TRB.selection"].select("source_pair_id", "selected_epitope").rows() == [
+    assert scored["TRB.selection"].select("source_pair_id", "selected_epitope").rows() == [
         ("007", "E"), ("008", "E")]
 
 

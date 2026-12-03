@@ -2,7 +2,7 @@
 
 Subcommands:
   update     fetch/cache the latest VDJdb release
-  annotate   vX peptide–MHC evidence for single and paired receptors
+  annotate   VDJmatch peptide–MHC evidence for single and paired receptors
   match      annotate query sample(s) against VDJdb (E-values + ranked hits + epitope summary)
   first-hit  global first-hit control calibration
   search     native sequence batch search with positional row identities
@@ -89,15 +89,15 @@ def _cmd_index(a: argparse.Namespace) -> int:
 
 def _cmd_annotate(a: argparse.Namespace) -> int:
     if a.control and a.background == 'vdjdb-other':
-        if (getattr(a, "score_model", "auto") == "vx" or getattr(a, "vx_null_dir", None)
-                or getattr(a, "vx_tie_policy", "abstain") == "literal"):
-            raise ValueError("vX annotation does not use the legacy --control kernel path")
+        if (getattr(a, "score_model", "auto") == "vdjmatch" or getattr(a, "score_null_dir", None)
+                or getattr(a, "score_tie_policy", "abstain") == "literal"):
+            raise ValueError("VDJmatch annotation does not use the legacy --control kernel path")
         from .combined import main
         return main(a)
     if (a.mock_replicates != 200 or a.seed != 0 or a.evidence_type or a.min_score
-            or (a.fpr != .01 and not getattr(a, "vx_null_dir", None))):
+            or (a.fpr != .01 and not getattr(a, "score_null_dir", None))):
         raise ValueError('Mock draws and evidence filters require --control with the default background. '
-                         'The FPR option also accepts --vx-null-dir.')
+                         'The FPR option also accepts --score-null-dir.')
     from ..runner.annotation import annotate_repertoires
 
     options = vars(a).copy()
@@ -106,7 +106,7 @@ def _cmd_annotate(a: argparse.Namespace) -> int:
         options.pop(name, None)
     annotate_repertoires(a.sample, metadata=a.metadata, reference=a.vdjdb,
         output_prefix=a.output_prefix, locus=a.locus, species=a.species,
-        threads=a.threads, vx_target_fpr=a.fpr, **options)
+        threads=a.threads, score_target_fpr=a.fpr, **options)
     return 0
 
 
@@ -540,7 +540,7 @@ def _cmd_precursor(a: argparse.Namespace) -> int:
 _EXAMPLES = """\
 examples:
   vdjmatch update                                  # cache the latest VDJdb primary/legacy reference
-  vdjmatch annotate sample.tsv                      # rank peptide–MHC targets with vX
+  vdjmatch annotate sample.tsv                      # rank peptide–MHC targets with VDJmatch
   vdjmatch match -o run/out --match-v --no-evalue *.tsv         # match V gene too, write under run/
   vdjmatch match --scope 2,1,1,2 --threads 8 s.tsv  # wider search budget, 8 threads
   vdjmatch precursor --vdjdb -o pre.txt             # precursor frequency per VDJdb epitope
@@ -971,25 +971,25 @@ def build_parser() -> argparse.ArgumentParser:
                 action.option_strings.append("-o")
                 annotation._option_string_actions["-o"] = action
     annotation.add_argument("--metadata", help="TSV with path and optional sample_id; paths relative to this TSV")
-    annotation.add_argument("--score-model", choices=("auto", "vx", "kernel"), default="auto",
-                            help="auto uses vX for ordinary human and mouse annotation")
-    annotation.add_argument("--vx-null-dir", type=Path, action="append",
-                            help="matched vx-base null directory for each primary locus (TRA, TRB or paired)")
-    annotation.add_argument("--vx-tie-policy", choices=("abstain", "literal"),
-                            help="paired vX tie policy (default: use the matched bank, otherwise abstain)")
+    annotation.add_argument("--score-model", choices=("auto", "vdjmatch", "kernel"), default="auto",
+                            help="auto uses VDJmatch for ordinary human and mouse annotation")
+    annotation.add_argument("--score-null-dir", type=Path, action="append",
+                            help="matched score null directory for each primary locus (TRA, TRB or paired)")
+    annotation.add_argument("--score-tie-policy", choices=("abstain", "literal"),
+                            help="paired VDJmatch tie policy (default: use the matched bank, otherwise abstain)")
     annotation.add_argument("--details", dest="selection_only", action="store_false",
                             help="use the kernel workflow and export per-target evidence and candidates")
     annotation.add_argument('--mock-replicates', type=int, default=200,
                             help='with --control: fresh draws per direction (default: 200)')
     annotation.add_argument('--seed', type=int, default=0, help='with --control: reproducible randomization seed')
     annotation.add_argument('--fpr', type=float, default=.01,
-                            help='any-call false-positive rate with --control or --vx-null-dir (default: 0.01)')
+                            help='any-call false-positive rate with --control or --score-null-dir (default: 0.01)')
     annotation.add_argument('--evidence-type', action='append', help='with --control: filter reference evidence before recalibration')
     annotation.add_argument('--min-score', type=int, default=0, help='with --control: minimum reference evidence score')
     annotation._option_string_actions['--control'].help = 'one raw control repertoire; calibrate the complete combined score on demand'
     basic = {'help', 'vdjdb', 'locus', 'species', 'reference_population', 'epitope', 'mhc_a', 'mhc_b',
              'mhc_match', 'threads', 'verbose', 'control', 'exclude_exact', 'output_prefix', 'metadata',
-             'mock_replicates', 'seed', 'fpr', 'evidence_type', 'min_score', 'score_model', 'vx_null_dir', 'vx_tie_policy'}
+             'mock_replicates', 'seed', 'fpr', 'evidence_type', 'min_score', 'score_model', 'score_null_dir', 'score_tie_policy'}
     advanced = annotation.add_argument_group('Advanced scorer diagnostics')
     for action in list(annotation._optionals._group_actions):
         if action.dest not in basic:
@@ -1034,10 +1034,10 @@ def build_parser() -> argparse.ArgumentParser:
     register_control_model(sub)
     from .competitive import register as register_competitive
     register_competitive(sub)
-    from .paired_vx_base import register as register_paired_vx_base
-    register_paired_vx_base(sub)
-    from .paired_vx_evalue import register as register_paired_vx_evalue
-    register_paired_vx_evalue(sub)
+    from .score import register as register_score
+    register_score(sub)
+    from .evalue_cli import register as register_evalue
+    register_evalue(sub)
     from .reference_pairing import register as register_reference_pairing
     register_reference_pairing(sub)
     from .reference_density import register as register_reference_density
@@ -1085,7 +1085,7 @@ def main(argv: list[str] | None = None) -> int:
     native_threads = None
     evidence_commands = {"database-evidence"}
     evidence_commands.add('paired-score')
-    evidence_commands.update({'vx-base', 'paired-vx-base', 'mouse-paired-rank'})
+    evidence_commands.update({'score', 'score', 'mouse-paired-rank'})
     evidence_commands.add('repertoire-exact')
     evidence_commands.add('graph-noise')
     evidence_commands.update({'reference-diagnostics', 'reference-profiles', 'reference-rule-scores', 'prepare-control', 'reference-density', 'score-policy', 'score-confusion', 'paired-labels', 'motif-position', 'index', 'update', 'repertoire-enrichment', 'repertoire-tcrnet'})

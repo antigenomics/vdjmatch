@@ -14,7 +14,7 @@ TARGET_MATRICES = ("minmax", "blosum62", "pam250", "mj", "vdjam",
 
 
 def register(subparsers):
-    parser = subparsers.add_parser("vx-fixed-target", help=__doc__)
+    parser = subparsers.add_parser("score-targets", help=__doc__)
     parser.add_argument("rectangle", type=Path, help="Aligned native distances, receptor axes and background in NPZ")
     parser.add_argument("--locus", required=True, choices=("TRA", "TRB", "paired"))
     parser.add_argument("--species", default="human", choices=("human", "mouse"))
@@ -76,9 +76,9 @@ def main(args):
     import numpy as np
     import polars as pl
 
-    from .paired_vx_base import CHAINS, RULES, _regional_corrections
+    from .score import CHAINS, RULES, _regional_corrections
     from ..db.cache import sha256
-    from ..evalue.vx_fixed_target import fixed_target_scores, recomputed_target
+    from ..evalue.fixed_target import fixed_target_scores, recomputed_target
     from ..match.geometry import precompute_v_loop_distances, resolve_v_alleles
     from ..runner.annotation import _validate_output_paths
 
@@ -87,7 +87,7 @@ def main(args):
     scores_path = Path(str(prefix) + ".scores.tsv")
     manifest_path = Path(str(prefix) + ".manifest.json")
     if scores_path.exists() or manifest_path.exists():
-        raise FileExistsError("vx-fixed-target requires a fresh output prefix")
+        raise FileExistsError("score-targets requires a fresh output prefix")
     digest = sha256(inputs)
     with np.load(inputs, allow_pickle=False) as data:
         fields = ("query_id", "reference_key", "native", "query_junction", "reference_junction",
@@ -153,7 +153,7 @@ def main(args):
     rules = RULES[args.locus]
     if args.second_hit_gap_weight is not None:
         rules = dict(rules, second_hit_gap_weight=args.second_hit_gap_weight)
-    native_scores, vx_scores = fixed_target_scores(
+    native_scores, scores = fixed_target_scores(
         native, correction, exact, background, source, rules, len(chains),
         target=target)
     if sha256(inputs) != digest:
@@ -163,10 +163,10 @@ def main(args):
         return pl.Series(values).replace(-np.inf, None)
 
     prefix.parent.mkdir(parents=True, exist_ok=True)
-    pl.DataFrame({"query_id": ids, "native_score": finite(native_scores), "score": finite(vx_scores)}).write_csv(
+    pl.DataFrame({"query_id": ids, "native_score": finite(native_scores), "score": finite(scores)}).write_csv(
         scores_path, separator="\t")
     manifest_path.write_text(json.dumps({
-        "score_model": "vx", "locus": args.locus, "species": args.species, "rectangle_sha256": digest,
+        "score_model": "vdjmatch", "locus": args.locus, "species": args.species, "rectangle_sha256": digest,
         "queries": queries, "target_keys": references, "score_sha256": sha256(scores_path),
         "exact_hits_excluded": args.exclude_exact,
         "contact_partner": args.contact_partner,

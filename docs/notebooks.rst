@@ -1,7 +1,7 @@
 Notebooks
 =========
 
-Start with vX receptor annotation. Each lesson pairs code with its data
+Start with VDJmatch receptor annotation. Each lesson pairs code with its data
 requirements and provides the notebook source. The reference and hit policy
 are recorded in the annotation manifests.
 
@@ -14,19 +14,19 @@ Start here
      <a class="proj-card" href="notebooks/vdjdb_annotation.html">
        <span class="proj-card__type">Official VDJdb release</span>
        <h3>Annotate an AIRR query against VDJdb</h3>
-       <p>Use the current release or a pinned local ZIP. Read vX evidence,
+       <p>Use the current release or a pinned local ZIP. Read VDJmatch evidence,
        query dispositions, and the reference manifest.</p>
      </a>
      <a class="proj-card" href="notebooks/annotation.html">
        <span class="proj-card__type">Offline · custom reference</span>
        <h3>Annotate against your own reference</h3>
-       <p>Run vX on a complete peptide–MHC table and look up opaque class
+       <p>Run VDJmatch on a complete peptide–MHC table and look up opaque class
        labels with the direct labeled-reference API.</p>
      </a>
      <a class="proj-card" href="notebooks/comparison.html">
        <span class="proj-card__type">Offline · synthetic inputs</span>
-       <h3>Compare exact-hit policies in vX</h3>
-       <p>Keep the vX score and reference fixed while changing whether
+       <h3>Compare exact-hit policies in VDJmatch</h3>
+       <p>Keep the VDJmatch score and reference fixed while changing whether
        exact junction hits can contribute to evidence.</p>
      </a>
    </div>

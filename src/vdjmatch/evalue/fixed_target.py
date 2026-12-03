@@ -7,7 +7,7 @@ from .competitive import reduced_hits
 
 def fixed_target_scores(native, correction, exact, background, source_log2, rules, chains,
                         target=None, proximity=None):
-    """Return native and vX scores while masking exact hits only.
+    """Return native and VDJmatch scores while masking exact hits only.
 
     ``proximity`` turns the nearest distance into evidence; unset, the deployed negation
     applies and the score is bitwise the deployed one.
@@ -66,7 +66,7 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
     which is a different operation from reweighting the ones it does, and the two were
     measured to behave differently.
     """
-    from ..cli.paired_vx_base import _regional_corrections
+    from ..cli.score import _regional_corrections
     from ..match.geometry import (distance_matrix, paired_distance_matrix,
                                   precompute_v_loop_distances)
 

@@ -5,7 +5,7 @@ The precursor estimator ``F(e)`` describes the fraction of a naive repertoire
 that recognizes epitope ``e``. The compendium collects published measurements
 from tetramer and dextramer enrichment of unexposed donors, umbilical cord blood
 and naive mice. Compare receptor annotation scores and null tails using the
-separate :doc:`vx-formalism` workflow.
+separate :doc:`score-formalism` workflow.
 
 Two loaders fetch pinned measurement and prediction tables.
 

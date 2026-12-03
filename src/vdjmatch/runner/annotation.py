@@ -153,11 +153,11 @@ def _restore(frame, mapping):
     return result
 
 
-def _vx_population(sample, part, reference, context, threads, reference_population, exclude_exact, locus, tie_policy):
+def _score_population(sample, part, reference, context, threads, reference_population, exclude_exact, locus, tie_policy):
     """Score one receptor population and keep its service row axis."""
     import polars as pl
     from ..cli.neighbours import _paired_input
-    from ..cli.paired_vx_base import CHAINS, _all_valid, _reference_catalogue, _score_binding, _target_axis, _vx_maxima
+    from ..cli.score import CHAINS, _all_valid, _reference_catalogue, _score_binding, _target_axis, _winner_maxima
     from ..db.vdjdb import _select_reference
     from ..evalue.equal_tail import _eligible, _prepare
 
@@ -191,7 +191,7 @@ def _vx_population(sample, part, reference, context, threads, reference_populati
         pl.when(pl.col("status") == "searched").then(pl.col(first_chain)).otherwise(None).alias(first_chain))
     axis = _target_axis(targets)
     labels = axis["target"].to_list()
-    maxima = _vx_maxima(queries, fixed, groups, backgrounds, context, labels, None,
+    maxima = _winner_maxima(queries, fixed, groups, backgrounds, context, labels, None,
                         threads=threads, exclude_exact=exclude_exact, locus=locus, sources=sources,
                         literal_keys=literal_keys)
     selected = targets.with_columns(axis["target"])
@@ -199,7 +199,7 @@ def _vx_population(sample, part, reference, context, threads, reference_populati
     disposition = maxima.with_columns(
         pl.when(pl.col("score").is_not_null()).then(pl.lit("ranked_evidence"))
         .when("tied").then(pl.lit("ambiguous")).otherwise(pl.lit("no_support")).alias("selection_status"),
-        pl.lit("vx").alias("score_model"),
+        pl.lit("vdjmatch").alias("score_model"),
     )
     disposition = disposition.join(selected, on="target", how="left", validate="m:1", maintain_order="left")
     query = queries.select("query_id", "status").join(
@@ -217,7 +217,7 @@ def _vx_population(sample, part, reference, context, threads, reference_populati
 
 def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_prefix="annotation",
                          locus="auto", species="HomoSapiens", threads=0, selection_only=True,
-                         score_model="auto", vx_null_dir=None, vx_target_fpr=.01, vx_tie_policy=None, **options):
+                         score_model="auto", score_null_dir=None, score_target_fpr=.01, score_tie_policy=None, **options):
     """Annotate files, a directory, or path/sample_id metadata as population batches.
 
     Source rows are read once through shared ingestion. Query IDs are global numeric
@@ -227,7 +227,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     ``threads=0`` uses all allocated physical cores; positive counts may use allocated logical CPUs.
     Outputs are ``<prefix>.queries.tsv``, ``.selection.tsv``, optional detail tables,
     and ``.manifest.json``. The result contains frames, manifest and output paths.
-    For calibrated calls, supply one vX null directory per primary locus.
+    For calibrated calls, supply one VDJmatch null directory per primary locus.
     A paired bank determines the tie policy unless explicitly selected.
     TRA/TRB evidence for chains from paired inputs is reported separately.
     """
@@ -237,12 +237,12 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     threads = kernel_threads(threads)
     if locus not in {"auto", "TRA", "TRB", "paired"}:
         raise ValueError("locus must be auto, TRA, TRB or paired")
-    if score_model not in {"auto", "vx", "kernel"}:
-        raise ValueError("score_model must be auto, vx or kernel")
-    if vx_tie_policy not in {None, "abstain", "literal"}:
-        raise ValueError("vx_tie_policy must be abstain or literal")
-    if score_model == "kernel" and vx_null_dir is not None:
-        raise ValueError("vX null calibration requires the vX annotation score")
+    if score_model not in {"auto", "vdjmatch", "kernel"}:
+        raise ValueError("score_model must be auto, vdjmatch or kernel")
+    if score_tie_policy not in {None, "abstain", "literal"}:
+        raise ValueError("score_tie_policy must be abstain or literal")
+    if score_model == "kernel" and score_null_dir is not None:
+        raise ValueError("null calibration requires the VDJmatch annotation score")
     table_budget = os.environ.get("POLARS_MAX_THREADS")
     if table_budget is not None and (not table_budget.isdecimal() or int(table_budget) < 1):
         raise ValueError("POLARS_MAX_THREADS must be a positive integer before import")
@@ -333,25 +333,25 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     paired_rows=cohort.filter(pl.col('_population')=='paired')
     from ..evalue.control import _organism
     organism = _organism(species)
-    vx_profile = selection_only and all(value == original_defaults[name] for name, value in options.items()
+    score_profile = selection_only and all(value == original_defaults[name] for name, value in options.items()
                                         if name not in {"reference_population", "exclude_exact", "verbose"})
-    vx_enabled = score_model == "vx" or (score_model == "auto" and (vx_profile or vx_null_dir is not None))
-    if vx_enabled and not vx_profile:
-        raise ValueError("vX scoring requires ordinary annotation options")
-    if vx_tie_policy == "literal" and (not vx_enabled or paired_rows.is_empty()):
-        raise ValueError("literal tie resolution requires paired vX annotation")
+    score_enabled = score_model == "vdjmatch" or (score_model == "auto" and (score_profile or score_null_dir is not None))
+    if score_enabled and not score_profile:
+        raise ValueError("VDJmatch scoring requires ordinary annotation options")
+    if score_tie_policy == "literal" and (not score_enabled or paired_rows.is_empty()):
+        raise ValueError("literal tie resolution requires paired VDJmatch annotation")
     banks = {}
-    if vx_null_dir is not None:
+    if score_null_dir is not None:
         active_lanes = ([locus] if locus != "auto" else
                         cohort.filter(pl.col("_population") == "single")["locus"].unique().to_list()
                         + (["paired"] if paired_rows.height else []))
         archive = Path(reference)
         if not archive.is_file() or archive.suffix != ".zip":
-            raise ValueError("vX null calibration requires the same VDJdb release ZIP used to score the null")
+            raise ValueError("VDJmatch null calibration requires the same VDJdb release ZIP used to score the null")
         reference_digest = sha256(archive)
         exclude_exact = options.get("exclude_exact", defaults.exclude_exact)
-        from ..cli.paired_vx_evalue import _calibrate, _source
-        directories = [vx_null_dir] if isinstance(vx_null_dir, (str, os.PathLike)) else vx_null_dir
+        from ..cli.evalue_cli import _calibrate, _source
+        directories = [score_null_dir] if isinstance(score_null_dir, (str, os.PathLike)) else score_null_dir
         for directory in directories:
             null_directory = Path(directory).expanduser()
             bank = _source(null_directory)
@@ -359,39 +359,39 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
             lane = binding["locus"]
             if (lane not in active_lanes or binding["species"] != organism
                     or binding["reference_population"] != reference_population):
-                raise ValueError("vX null locus, species and reference population must match the annotation run")
-            if lane == "paired" and vx_tie_policy is not None and binding["tie_policy"] != vx_tie_policy:
-                raise ValueError("vX null tie policy must match the annotation run")
+                raise ValueError("VDJmatch null locus, species and reference population must match the annotation run")
+            if lane == "paired" and score_tie_policy is not None and binding["tie_policy"] != score_tie_policy:
+                raise ValueError("VDJmatch null tie policy must match the annotation run")
             if binding["reference_sha256"] != reference_digest or binding["exact_hits_excluded"] != exclude_exact:
-                raise ValueError("vX null reference and exact-hit policy must match the annotation run")
+                raise ValueError("VDJmatch null reference and exact-hit policy must match the annotation run")
             if lane in banks:
-                raise ValueError(f"more than one vX null directory for {lane}")
+                raise ValueError(f"more than one VDJmatch null directory for {lane}")
             _validate_output_paths(prefix, [null_directory, *input_paths])
             banks[lane] = bank
         if banks.keys() != set(active_lanes):
-            raise ValueError("vX annotation requires one matching null directory per scored locus")
-    if vx_tie_policy is None:
-        vx_tie_policy = banks["paired"][1]["tie_policy"] if "paired" in banks else "abstain"
+            raise ValueError("VDJmatch annotation requires one matching null directory per scored locus")
+    if score_tie_policy is None:
+        score_tie_policy = banks["paired"][1]["tie_policy"] if "paired" in banks else "abstain"
     mixed_union=(locus=='auto' and
-        not vx_enabled and
+        not score_enabled and
         options.get('neighbour_weighting',defaults.neighbour_weighting)=='kernel' and
         paired_rows.height>0 and cohort.filter(pl.col('_population')=='single').height>0)
     marginal_tables={};service_batches=[];detail_columns={}
-    vx_marginal_rows = {}
-    vx_service_calls = 0
+    marginal_rows = {}
+    score_service_calls = 0
     from ..match.geometry import precompute_v_loop_distances
-    if vx_enabled:
-        # vX carries its own geometry defaults, which are not the neighbour path's, so the
-        # neighbour path's options must not reach it. The vx_* options are its own, unset
+    if score_enabled:
+        # VDJmatch carries its own geometry defaults, which are not the neighbour path's, so the
+        # neighbour path's options must not reach it. The score_* options are its own, unset
         # by default; without them the de-novo substitution table and the contact-defined
         # regions would be reachable only from a benchmark harness, never from ordinary
         # annotation, which the release gate requires.
-        vx_geometry = dict(alphabet="full", matrix="clipped", v_regions="cdr12plus")
-        for argument, option in (("matrix", "vx_matrix"), ("v_regions", "vx_v_regions")):
+        score_geometry = dict(alphabet="full", matrix="clipped", v_regions="cdr12plus")
+        for argument, option in (("matrix", "score_matrix"), ("v_regions", "score_regions")):
             chosen = options.get(option, getattr(defaults, option, None))
             if chosen is not None:
-                vx_geometry[argument] = chosen
-        v_loop_distances = precompute_v_loop_distances(species=organism, **vx_geometry)
+                score_geometry[argument] = chosen
+        v_loop_distances = precompute_v_loop_distances(species=organism, **score_geometry)
     else:
         v_loop_distances = precompute_v_loop_distances(species=organism,
             alphabet=options.get("alphabet", defaults.alphabet),
@@ -408,7 +408,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
             part = (cohort.filter(pl.col("_population") == "paired") if population == "paired" else
                 cohort.filter((pl.col("_population") == "single") & (pl.col("locus") == population)) if locus == "auto" else
                 cohort.filter(pl.col("_population") == population))
-            marginal = paired_rows.filter(pl.col("locus") == population) if vx_enabled and population != "paired" else None
+            marginal = paired_rows.filter(pl.col("locus") == population) if score_enabled and population != "paired" else None
             service_part = part
             if marginal is not None and marginal.height:
                 service_part = pl.concat([part, marginal])
@@ -429,14 +429,14 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
             scoring_part = service_part.drop("_population", *wide_sequences, *count_aliases).with_columns(
                 canonical_counts.gather(service_part["query_id"]).alias("count")
             )
-            if vx_enabled:
+            if score_enabled:
                 if population == "paired":
                     scoring_part.write_csv(sample, separator="\t")
-                query, selection, binding, axis = _vx_population(
+                query, selection, binding, axis = _score_population(
                     sample, scoring_part, reference_loader(), v_loop_distances, threads,
                     reference_population, options.get("exclude_exact", defaults.exclude_exact), population,
-                    vx_tie_policy if population == "paired" else "abstain")
-                vx_service_calls += 1
+                    score_tie_policy if population == "paired" else "abstain")
+                score_service_calls += 1
                 mapping = (_pair_mapping(part, offset) if population == "paired" else
                            service_part.drop("_population").with_columns(
                                pl.col("query_id").cast(pl.String).alias("_service_query_id"),
@@ -445,7 +445,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
                     is_marginal = pl.col("query_id").is_in(marginal["query_id"].implode())
                     for kind, table in (("queries", query), ("selection", selection)):
                         tables[f"{population}.{kind}"] = [_restore(table.filter(is_marginal), mapping)]
-                    vx_marginal_rows[population] = marginal.height
+                    marginal_rows[population] = marginal.height
                     if not part.height:
                         continue
                     query, selection = query.filter(~is_marginal), selection.filter(~is_marginal)
@@ -456,14 +456,14 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
                     binding["reference_sha256"] = reference_digest
                     binding["target_axis_sha256"] = digest_bytes(axis.write_csv(separator="\t").encode()).hexdigest()
                     selection, recipe = _calibrate(
-                        selection, binding, nulls, null_binding, source, vx_target_fpr, .95)
-                    calibration = {"paired_vx_binding": binding, "calibration": recipe,
+                        selection, binding, nulls, null_binding, source, score_target_fpr, .95)
+                    calibration = {"paired_binding": binding, "calibration": recipe,
                                    "calibration_bank_replayed": any(report["source_sha256"] == null_input
                                                                     for report in reports),
                                    "null_inputs_sha256": {p.name: digest for p, digest in null_paths.items()}}
                 for kind, table in (("queries", query), ("selection", selection)):
                     tables.setdefault(kind, []).append(_restore(table, mapping))
-                manifests.append({"score_model": "vx", "locus": population,
+                manifests.append({"score_model": "vdjmatch", "locus": population,
                                   "tie_policy": binding["tie_policy"],
                                   # Which build, not only which inputs. The manifest named
                                   # the reference by digest from the start, and named
@@ -518,7 +518,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
                                 "sample_count": part["sample_id"].n_unique()})
     if banks and (sha256(archive) != reference_digest or any(
             sha256(path) != digest for _, _, _, _, paths in banks.values() for path, digest in paths.items())):
-        raise ValueError("vX score inputs changed during calibration")
+        raise ValueError("VDJmatch score inputs changed during calibration")
     outputs = {}
     result = {}
     if not tables:
@@ -534,12 +534,12 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
         frame.write_csv(path, separator="\t")
         result[kind], outputs[kind] = frame, str(path)
     manifest = {**(manifests[0] if len(manifests) == 1 else {}), "input_samples": len(rows), "input_chain_rows": cohort.height, "ingestion": reports,
-        "populations": batches, "population_service_calls": vx_service_calls if vx_enabled else len(manifests),
+        "populations": batches, "population_service_calls": score_service_calls if score_enabled else len(manifests),
         "native_threads": threads,
         "table_threads": pl.thread_pool_size(), "species": species, "locus": locus,
         "selection_only": selection_only, "core_manifests": manifests, "outputs": outputs,
         "score_models": sorted({manifest.get("score_model", "kernel") for manifest in manifests}),
-        **({"vx_marginal_chain_rows": vx_marginal_rows} if vx_marginal_rows else {}),
+        **({"marginal_chain_rows": marginal_rows} if marginal_rows else {}),
         **({'mixed_chain_union':True,'service_batches':service_batches} if mixed_union else {}),
         **({'population_table_columns':detail_columns} if detail_columns else {}),
         "wall_seconds": time.perf_counter() - started}

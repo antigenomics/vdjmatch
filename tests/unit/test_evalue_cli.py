@@ -3,7 +3,7 @@ import json
 import polars as pl
 import pytest
 
-from vdjmatch.cli.paired_vx_evalue import _source, main
+from vdjmatch.cli.evalue_cli import _source, main
 from vdjmatch.db.cache import sha256
 
 
@@ -63,7 +63,7 @@ def test_bound_evalue_rejects_tampered_export_and_fold_input(tmp_path):
     manifest = source / "manifest.json"
     original = json.loads(manifest.read_text())
     manifest.write_text(json.dumps(original | {"inputs_sha256": {"reference": "reference"}}))
-    with pytest.raises(ValueError, match="incomplete paired-vx-base manifest"):
+    with pytest.raises(ValueError, match="incomplete score manifest"):
         _source(source)
     manifest.write_text(json.dumps(original))
     with (source / "maxima.tsv").open("a") as handle:
@@ -76,7 +76,7 @@ def test_bound_evalue_rejects_tampered_export_and_fold_input(tmp_path):
 
 
 def test_literal_tie_calibration_binds_the_complete_call_policy(tmp_path):
-    from vdjmatch.cli.paired_vx_evalue import _calibrate
+    from vdjmatch.cli.evalue_cli import _calibrate
 
     null = tmp_path / "null"
     strict = tmp_path / "strict"
@@ -114,7 +114,7 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
     reference = tmp_path / "reference.zip"
     with ZipFile(reference, "w") as archive:
         archive.write(examples / "reference.tsv", "vdjdb.txt")
-    command = ["vx-base", str(examples / "cohort" / "sample_a.tsv"), "--vdjdb", str(reference),
+    command = ["score", str(examples / "cohort" / "sample_a.tsv"), "--vdjdb", str(reference),
                "--species", "human", "--locus", "TRB", "--threads", "1"]
     assert cli([*command, "--neighborhood", "hard", "--output-dir", str(tmp_path / "query")]) == 0
     for arm in ("hard", "early", "inverse-rank", "inverse-rank-distinct"):
@@ -129,7 +129,7 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
     assert (full["target"].str.contains("DEMO_A")).all()
     assert binding["competitive_rule"]["neighborhood"] == "hard"
     assert "vdjmatch.evalue.neighborhood" in binding["score_sources_sha256"]
-    calibrated = ["vx-evalue", str(tmp_path / "query"), "--target-fpr", ".5", "--confidence", ".75",
+    calibrated = ["evalue", str(tmp_path / "query"), "--target-fpr", ".5", "--confidence", ".75",
                   "--output-prefix", str(tmp_path / "calibrated"), "--null-dir"]
     assert cli([*calibrated, str(tmp_path / "hard")]) == 0
     calls = pl.read_csv(tmp_path / "calibrated.calls.tsv", separator="\t")
@@ -137,7 +137,7 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
     with pytest.raises(SystemExit) as error:
         cli([*calibrated, str(tmp_path / "early")])
     assert error.value.code == 2
-    assert "query and null vX inputs must match" in capsys.readouterr().err
+    assert "query and null VDJmatch inputs must match" in capsys.readouterr().err
     hamming = tmp_path / "hamming"
     assert cli([*command, "--neighborhood", "hard", "--neighborhood-distance", "hamming",
                 "--maxima-only", "--null-source", "synthetic", "--output-dir", str(hamming)]) == 0
@@ -147,7 +147,7 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
     with pytest.raises(SystemExit) as error:
         cli([*calibrated, str(hamming)])
     assert error.value.code == 2
-    assert "query and null vX inputs must match" in capsys.readouterr().err
+    assert "query and null VDJmatch inputs must match" in capsys.readouterr().err
 
 
 def test_neighborhood_source_exact_masks_target_and_control_on_fixed_axes(tmp_path):
@@ -169,7 +169,7 @@ def test_neighborhood_source_exact_masks_target_and_control_on_fixed_axes(tmp_pa
     )
     with ZipFile(reference, "w") as archive:
         archive.writestr("vdjdb.txt", pl.concat([records, shared]).write_csv(separator="\t"))
-    command = ["vx-base", str(examples / "cohort" / "sample_a.tsv"), "--vdjdb", str(reference),
+    command = ["score", str(examples / "cohort" / "sample_a.tsv"), "--vdjdb", str(reference),
                "--species", "human", "--locus", "TRB", "--threads", "1", "--neighborhood", "early"]
     full, masked = tmp_path / "full", tmp_path / "masked"
     assert cli([*command, "--output-dir", str(full)]) == 0
@@ -215,7 +215,7 @@ def test_paired_neighborhood_marginals_use_the_full_target_axis(tmp_path, keep_l
         cases = queries if lane == "paired" else queries.filter(locus=lane)
         cases.write_csv(path, separator="\t")
         output = tmp_path / name
-        assert cli(["vx-base", str(path), "--vdjdb", str(reference), "--species", "human",
+        assert cli(["score", str(path), "--vdjdb", str(reference), "--species", "human",
                     "--locus", lane, "--neighborhood", "early", "--threads", "1",
                     "--output-dir", str(output), *options]) == 0
         targets = pl.read_csv(output / "targets.tsv", separator="\t")["target"].to_list()
@@ -265,7 +265,7 @@ def test_neighborhood_cost_table_changes_scores_and_binds_calibration(tmp_path, 
             pair_id=pl.col("complex_id"), locus=pl.col("gene"), junction_aa=pl.col("cdr3"),
             v_call=pl.col("v"), j_call=pl.col("j"),
         ).write_csv(query, separator="\t")
-    command = ["vx-base", str(query), "--vdjdb", str(reference),
+    command = ["score", str(query), "--vdjdb", str(reference),
                "--species", "human", "--locus", locus, "--threads", "1", "--exclude-exact",
                "--neighborhood", "inverse-rank"]
     if locus == "paired":
@@ -305,10 +305,10 @@ def test_neighborhood_cost_table_changes_scores_and_binds_calibration(tmp_path, 
     after, maxima_binding, *_ = _source(balanced_maxima)
     assert before.equals(after) and maxima_binding == balanced_binding
     with pytest.raises(SystemExit) as error:
-        cli(["vx-evalue", str(matrix), "--null-dir", str(null), "--target-fpr", ".5",
+        cli(["evalue", str(matrix), "--null-dir", str(null), "--target-fpr", ".5",
              "--confidence", ".75", "--output-prefix", str(tmp_path / "calibrated")])
     assert error.value.code == 2
-    assert "query and null vX inputs must match" in capsys.readouterr().err
+    assert "query and null VDJmatch inputs must match" in capsys.readouterr().err
     excessive = tmp_path / "excessive.tsv"
     excessive.write_text(header + "".join(f"{a}\t{b}\t70000000\n" for a, b in pairs))
     with pytest.raises(SystemExit) as error:
@@ -345,7 +345,7 @@ def test_scoped_neighborhood_keeps_unsearched_same_peptide_memberships(tmp_path,
     selected = records.filter(complex_id="DEMO_A0").select(PMHC).unique()
     p = tmp_path / "search.tsv"
     selected.write_csv(p, separator="\t")
-    cmd = ["vx-base", str(query_path), "--vdjdb", str(ref), "--species", "human", "--locus", locus,
+    cmd = ["score", str(query_path), "--vdjdb", str(ref), "--species", "human", "--locus", locus,
            "--neighborhood", "inverse-rank", "--threads", "1"]
     if locus == "paired":
         cmd.append("--paired-marginals")

@@ -39,7 +39,7 @@ def test_an_unknown_locus_is_refused_rather_than_guessed():
 def test_auto_shapes_beta_and_leaves_alpha_alone_on_a_paired_rectangle():
     import numpy as np
 
-    from vdjmatch.evalue.vx_fixed_target import recomputed_target
+    from vdjmatch.evalue.fixed_target import recomputed_target
 
     q_seq = np.array([["CAVRDSNYQLIW", "CASSIRSSYEQYF"],
                       ["CAVNRDDKIIF", "CASSLAPGATNEKLFF"]])

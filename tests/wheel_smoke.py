@@ -87,7 +87,7 @@ def human():
     cli(*command, "--exclude-exact", "-o", "human-masked")
     retained, masked = (rows(f"{name}.selection.tsv") for name in ("human", "human-masked"))
     for table in (retained, masked):
-        assert [(row["score_model"], row["selected_epitope"]) for row in table] == [("vx", "DEMO_A")] * 2
+        assert [(row["score_model"], row["selected_epitope"]) for row in table] == [("vdjmatch", "DEMO_A")] * 2
     assert all(float(row["score"]) > 0 for row in retained)
     assert [float(row["score"]) for row in masked] == [-6, -6]
 
@@ -127,14 +127,14 @@ def mouse():
     Path("mouse-null.tsv").write_text(header + unique.replace("unique", "null"))
     options = ("--vdjdb", "mouse-reference.zip", "--species", "mouse", "--locus", "paired", "--threads", 1)
 
-    cli("vx-base", "mouse-null.tsv", *options, "--maxima-only", "--null-source", "synthetic", "--output-dir", "null")
+    cli("score", "mouse-null.tsv", *options, "--maxima-only", "--null-source", "synthetic", "--output-dir", "null")
     cli("calibrate-ordered-calls", "null/maxima.tsv", "--target-fpr", ".01", "--confidence", ".95", "--output", "ordered.json")
     recipe = read_json("ordered.json")
     assert recipe["action"] == "abstain_all"
     assert recipe["nulls"] == [{"source": "synthetic", "queries": 1, "calls": 0, "call_rate": 0}]
 
     args = ("annotate", "mouse.tsv", *options)
-    cli(*args, "--vx-null-dir", "null", "-o", "mouse-result")
+    cli(*args, "--score-null-dir", "null", "-o", "mouse-result")
     unique_row, tied_row, unsupported = rows("mouse-result.selection.tsv")
     assert unique_row["selected_epitope"] == "DEMO_U"
     assert float(unique_row["score"]) == 0
@@ -147,13 +147,13 @@ def mouse():
 
     cli(*args, "--exclude-exact", "-o", "mouse-masked")
     assert rows("mouse-masked.selection.tsv")[0]["score"] == ""
-    cli(*args, "--exclude-exact", "--vx-null-dir", "null", "-o", "mismatched", error="exact-hit policy")
+    cli(*args, "--exclude-exact", "--score-null-dir", "null", "-o", "mismatched", error="exact-hit policy")
 
     from seqtree.gapblock import RankedNeighborhood
     assert callable(RankedNeighborhood.reduce)
     Path("mouse-ranked.tsv").write_text(header + unique + tie)
     for count in (1, 2):
-        cli("vx-base", "mouse-ranked.tsv", *options[:-1], count, "--neighborhood", "inverse-rank",
+        cli("score", "mouse-ranked.tsv", *options[:-1], count, "--neighborhood", "inverse-rank",
             "--maxima-only", "--output-dir", f"ranked-{count}")
     assert Path("ranked-1/maxima.tsv").read_bytes() == Path("ranked-2/maxima.tsv").read_bytes()
     ranked_unique, ranked_tie = rows("ranked-1/maxima.tsv")
@@ -162,7 +162,7 @@ def mouse():
 
     # Withhold the declared peptide from all restrictions for this replay.
     Path("withhold.tsv").write_text("query_id\tepitope\nnull\tDEMO_U\n")
-    cli("vx-base", "mouse-null.tsv", *options, "--withhold-peptides", "withhold.tsv", "--output-dir", "withheld")
+    cli("score", "mouse-null.tsv", *options, "--withhold-peptides", "withhold.tsv", "--output-dir", "withheld")
     [withheld] = rows("withheld/maxima.tsv")
     assert withheld["score"] == ""
     assert "DEMO_U" not in withheld["target"]

@@ -1,4 +1,4 @@
-"""Sparse, cutoff-bound vX membership for fixed observed and mock TRB panels."""
+"""Sparse, cutoff-bound VDJmatch membership for fixed observed and mock TRB panels."""
 
 import numpy as np
 import polars as pl
@@ -8,7 +8,7 @@ from seqtree import Index, amino_acids, gapblock
 from .. import db
 from ..evalue.competitive import MAX_MIDPOINT_GAP_PER_CHAIN
 from ..evalue.equal_tail import _eligible, _prepare
-from ..evalue.vx_fixed_target import fixed_target_scores
+from ..evalue.fixed_target import fixed_target_scores
 from ..db.schema import mhc_compatible
 from ..match.geometry import _gap_prior, distance_matrix, precompute_v_loop_distances
 from ..match.scope import search_params
@@ -37,7 +37,7 @@ class _PanelScorer:
         _, native_v_cost = context["tables"]["TRB"]
         self.weighted_v = native_v_cost + self.correction
         assert self.weighted_v.min() >= 0
-        from ..cli.paired_vx_base import RULES
+        from ..cli.score import RULES
 
         self.rules = RULES["TRB"]
         self.cutoff = cutoff
@@ -230,10 +230,10 @@ class VxMockPanels:
             bases = rows["accessions"].fill_null(1).clip(lower_bound=1).to_numpy()
             members.append(rows["key"].to_numpy())
             weights.append(np.log2(bases) if identity[1] == -1 else np.zeros(len(rows)))
-        from ..cli.paired_vx_base import _regional_corrections
+        from ..cli.score import _regional_corrections
 
         if not keys.height:
-            raise ValueError("no resolved receptor key in any vX reference panel")
+            raise ValueError("no resolved receptor key in any VDJmatch reference panel")
         geometry = _regional_corrections(self.context, "TRB")
         self.scorer = _PanelScorer(keys["cdr3b"], keys["nativeb"], members, weights,
                                   (self.background["cdr3b"], self.background["nativeb"]),
@@ -246,7 +246,7 @@ class VxMockPanels:
         if self.ready_panels is None:
             self.initialize(panels, threads)
         if panels is not self.ready_panels:
-            raise ValueError("vX requires the same fixed panels throughout the run")
+            raise ValueError("VDJmatch requires the same fixed panels throughout the run")
         queries = _normalized(observations, self.context).group_by(GEOMETRY_KEYS).agg(
             pl.len().alias("source_rows"),
             pl.col("count").sum().alias("reads"),

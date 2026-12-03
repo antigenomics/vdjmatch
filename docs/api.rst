@@ -2,9 +2,9 @@ API reference
 =============
 
 See :doc:`tutorial` for a runnable example, :doc:`how-to` for source conventions
-and offline inputs, and :doc:`vx-formalism` for the default batch score.
+and offline inputs, and :doc:`score-formalism` for the default batch score.
 
-Use :func:`vdjmatch.annotate_repertoires` for the same vX batch workflow as
+Use :func:`vdjmatch.annotate_repertoires` for the same VDJmatch batch workflow as
 ``vdjmatch annotate``. :class:`vdjmatch.api.Annotator` and its module-level
 :func:`vdjmatch.annotate` shortcut expose the retained in-memory fixed-scope
 matching API. The submodules below cover reference access, sequence search,
@@ -40,9 +40,9 @@ Batch repertoire annotation
 Alternatively pass ``metadata`` as a TSV path or a DataFrame with a
 ``path`` column and optional ``sample_id``. The runner preserves sample
 and source identities and batches single or paired-chain populations. The
-default compact output reports vX ranks. Pass one matching null directory per
-primary locus through ``vx_null_dir`` for calibrated calls with the matching
-VDJdb release ZIP. ``vx_target_fpr`` defaults to ``0.01``. With paired input,
+default compact output reports VDJmatch ranks. Pass one matching null directory per
+primary locus through ``score_null_dir`` for calibrated calls with the matching
+VDJdb release ZIP. ``score_target_fpr`` defaults to ``0.01``. With paired input,
 ``TRA.selection`` and ``TRB.selection`` report uncalibrated rankings for the
 observed chains. ``score_model="kernel"`` selects the previous score and
 ``selection_only=False`` requests its full candidate and target evidence.
@@ -58,7 +58,7 @@ Directional control calibration
 
 The retained directional helpers use one raw control repertoire. See
 :doc:`control-calibration` for their two null hypotheses and event units, and
-:doc:`vx-formalism` for matched-null calibration of vX.
+:doc:`score-formalism` for matched-null calibration of VDJmatch.
 
 .. automodule:: vdjmatch.evalue.mock_reference
    :members:
@@ -374,7 +374,7 @@ populations retain their existing semantics.
 User-owned labeled references
 -----------------------------
 
-Use the batch API for fully annotated custom vX reference files, following
+Use the batch API for fully annotated custom VDJmatch reference files, following
 the field requirements in :ref:`cli-annotate`. The fixed-scope label API
 below also supports arbitrary labels when pMHC metadata is unavailable.
 

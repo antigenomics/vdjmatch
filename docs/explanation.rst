@@ -1,15 +1,15 @@
 Read scores and decide whether to call a match
 ==============================================
 
-Use vX ``score`` to rank evidence. With a matched ``--vx-null-dir``,
+Use VDJmatch ``score`` to rank evidence. With a matched ``--score-null-dir``,
 ``E_null`` reports the fraction of all null queries, including abstentions,
 with eligible evidence at least as strong. ``call_status`` records the decision under the ordered
-cutoff. See :doc:`vx-formalism` for the calibration assumptions.
+cutoff. See :doc:`score-formalism` for the calibration assumptions.
 
 Which output should I read?
 ---------------------------
 
-The ordinary vX selection table reports ``selected_epitope``, the selected
+The ordinary VDJmatch selection table reports ``selected_epitope``, the selected
 MHC restriction, ``score``, ``tied``, and ``selection_status``. A finite
 ``maximum`` records the winning score even when a tie prevents selection.
 ``ranked_evidence`` marks a resolved ranking. Calibrated decisions appear
@@ -173,13 +173,13 @@ For a decision based on two directional tails, estimate the rate by applying
 the complete decision to null queries. A sum of observed query P-values
 does not estimate the number of false calls.
 
-Paired decisions with vX and the previous kernel
+Paired decisions with VDJmatch and the previous kernel
 -------------------------------------------------
 
-vX ranks the full peptide–MHC target. For paired-chain annotation its primary
+VDJmatch ranks the full peptide–MHC target. For paired-chain annotation its primary
 score uses genuine reference pairs. Separate TRA and TRB tables report
 marginal evidence from the corresponding reference chain, including unlinked
-observations. These tables provide rankings. The bound paired vX null bank
+observations. These tables provide rankings. The bound paired VDJmatch null bank
 calibrates the primary paired decision.
 
 For a single chain, the complete selection maximizes over restrictions within
@@ -222,5 +222,5 @@ Benchmark interpretation
 
 The earlier curated kernel comparison reported higher equal-task mean average
 precision than each of seven available rivals on that rival's matched task set.
-The vX benchmarks use their own reference inputs, exact-hit policy and matched
-endpoints. See :doc:`vx-formalism` for vX evidence and scope.
+The VDJmatch benchmarks use their own reference inputs, exact-hit policy and matched
+endpoints. See :doc:`score-formalism` for VDJmatch evidence and scope.

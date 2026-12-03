@@ -1,11 +1,11 @@
-"""Calibrate and annotate vX calls with a matched null source."""
+"""Calibrate and annotate VDJmatch calls with a matched null source."""
 from pathlib import Path
 
 
 def register(subparsers):
-    parser = subparsers.add_parser("vx-evalue", aliases=["paired-vx-evalue"], help=__doc__)
-    parser.add_argument("queries", type=Path, help="Ordinary vx-base output directory")
-    parser.add_argument("--null-dir", type=Path, required=True, help="Matching vx-base output with --null-source")
+    parser = subparsers.add_parser("evalue", help=__doc__)
+    parser.add_argument("queries", type=Path, help="Ordinary score output directory")
+    parser.add_argument("--null-dir", type=Path, required=True, help="Matching score output with --null-source")
     parser.add_argument("--target-fpr", type=float, required=True)
     parser.add_argument("--confidence", type=float, required=True)
     parser.add_argument("--output-prefix", type=Path, required=True)
@@ -16,7 +16,7 @@ def _source(directory):
     from hashlib import sha256 as digest_bytes
     import json
     import polars as pl
-    from .paired_vx_base import LITERAL_MIN_SCORE
+    from .score import LITERAL_MIN_SCORE
     from ..db.cache import sha256
 
     manifest_path = directory / "manifest.json"
@@ -25,10 +25,10 @@ def _source(directory):
     source = manifest_path.read_bytes()
     manifest = json.loads(source)
     if not isinstance(manifest, dict) or not isinstance(manifest.get("inputs_sha256"), dict):
-        raise ValueError("incomplete paired-vx-base manifest")
+        raise ValueError("incomplete score manifest")
     if (manifest.get("species") not in ("mouse", "human") or "withholding_folds" in manifest
             or "withhold_peptides" in manifest.get("inputs_sha256", {})):
-        raise ValueError("ordered vX calibration requires ordinary score populations")
+        raise ValueError("ordered VDJmatch calibration requires ordinary score populations")
     try:
         keys = ("species", "exact_hits_excluded", "reference_keys", "region_weights", "competitive_rule",
                 "software", "v_loop_model_sha256", "source_sha256")
@@ -41,33 +41,33 @@ def _source(directory):
         binding["literal_tie_min_score"] = manifest.get("literal_tie_min_score")
         if binding["tie_policy"] == "literal":
             if binding["locus"] != "paired" or binding["literal_tie_min_score"] != LITERAL_MIN_SCORE:
-                raise ValueError("unknown literal tie gate for this vX locus")
+                raise ValueError("unknown literal tie gate for this VDJmatch locus")
         elif binding["tie_policy"] != "abstain" or binding["literal_tie_min_score"] is not None:
-            raise ValueError("unknown vX tie policy")
+            raise ValueError("unknown VDJmatch tie policy")
         if binding["locus"] not in ("paired", "TRA", "TRB") or binding["reference_population"] not in (
                 "curated-benchmark", "all-valid"):
-            raise ValueError("unknown vX locus or reference population")
+            raise ValueError("unknown VDJmatch locus or reference population")
         binding["reference_sha256"] = manifest["inputs_sha256"]["reference"]
         query_input_sha256 = manifest["inputs_sha256"]["queries"]
         signed = {manifest_path: digest_bytes(source).hexdigest()}
         for path in (maxima_path, targets_path):
             signed[path] = sha256(path)
             if signed[path] != manifest["outputs_sha256"][path.name]:
-                raise ValueError(f"{path.name} differs from its paired-vx-base manifest")
+                raise ValueError(f"{path.name} differs from its score manifest")
         binding["target_axis_sha256"] = manifest["outputs_sha256"][targets_path.name]
     except (KeyError, TypeError) as exc:
-        raise ValueError("incomplete paired-vx-base manifest") from exc
+        raise ValueError("incomplete score manifest") from exc
     if not isinstance(binding["exact_hits_excluded"], bool):
-        raise ValueError("paired-vx-base manifest must declare its exact-hit policy")
+        raise ValueError("score manifest must declare its exact-hit policy")
     columns = {"query_id": pl.String, "target": pl.String, "maximum": pl.Float64,
                "score": pl.Float64, "tied": pl.Boolean}
     if binding["tie_policy"] == "literal":
         columns.update(literal_target=pl.String, tie_resolved=pl.Boolean)
     frame = pl.read_csv(maxima_path, separator="\t", infer_schema_length=0, schema_overrides=columns)
     if set(columns) - set(frame.columns):
-        raise ValueError("paired-vx-base maxima require the complete winner and tie columns")
+        raise ValueError("score maxima require the complete winner and tie columns")
     if frame.height != manifest.get("queries"):
-        raise ValueError("maxima row count differs from its paired-vx-base manifest")
+        raise ValueError("maxima row count differs from its score manifest")
     score, maximum, tied = (frame[column] for column in ("score", "maximum", "tied"))
     supported = score.is_not_null()
     if binding["tie_policy"] == "literal":
@@ -93,9 +93,9 @@ def _calibrate(queries, binding, nulls, null_binding, source, target_fpr, confid
     from .ordered_calls import fit_ordered_calls
 
     if binding != null_binding:
-        raise ValueError("query and null vX inputs must match in locus, reference, model, scorer, tie and exact-hit policy")
+        raise ValueError("query and null VDJmatch inputs must match in locus, reference, model, scorer, tie and exact-hit policy")
     if not source or "null_source" not in nulls.columns or set(nulls["null_source"]) != {source}:
-        raise ValueError("null population must match its paired-vx-base --null-source declaration")
+        raise ValueError("null population must match its score --null-source declaration")
     recipe = fit_ordered_calls(nulls, target_fpr, confidence)
     accepted = apply_calibration(queries, recipe)
     calls, tails = null_tail_probabilities(accepted, nulls)
@@ -113,12 +113,12 @@ def main(args):
     prefix = _validate_output_paths(args.output_prefix, [*query_paths, *null_paths],
                                     suffixes=(".calls.tsv", ".manifest.json"))
     if any(sha256(path) != expected for signed in (query_paths, null_paths) for path, expected in signed.items()):
-        raise ValueError("vX score inputs changed during calibration")
+        raise ValueError("VDJmatch score inputs changed during calibration")
     prefix.parent.mkdir(parents=True, exist_ok=True)
     calls_path = Path(str(prefix) + ".calls.tsv")
     calls.write_csv(calls_path, separator="\t")
     Path(str(prefix) + ".manifest.json").write_text(json.dumps({
-        "paired_vx_binding": binding,
+        "paired_binding": binding,
         "query_manifest_sha256": query_paths[args.queries / "manifest.json"],
         "null_manifest_sha256": null_paths[args.null_dir / "manifest.json"],
         "query_maxima_sha256": query_paths[args.queries / "maxima.tsv"],

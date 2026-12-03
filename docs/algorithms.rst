@@ -1,22 +1,22 @@
 Annotation and reference algorithms
 ===================================
 
-Ordinary vX annotation uses anchored junctions, chain identities and resolvable
+Ordinary VDJmatch annotation uses anchored junctions, chain identities and resolvable
 V calls. It retains exact evidence, query identity and the selected peptide–MHC
 label. Benchmark exact exclusion filters hits while keeping the reference model
 fixed.
 
-Default vX annotation
+Default VDJmatch annotation
 ---------------------
 
-vX compares each receptor with the compatible reference catalogue using one
+VDJmatch compares each receptor with the compatible reference catalogue using one
 distance construction for single and paired chains. The paired distance
 compares both chains with the same observed reference pair. For each candidate
-target, vX uses the first two eligible target hits and compares their support
+target, VDJmatch uses the first two eligible target hits and compares their support
 with HLA-compatible other-peptide hits. The complete selection ranks targets
 with a size adjustment and an explicit ambiguity policy. A matching null bank
 can add a whole-query empirical false-call tail to the selected result.
-See :doc:`vx-formalism` for the distance, target score, selection and calibration
+See :doc:`score-formalism` for the distance, target score, selection and calibration
 equations.
 
 Fast reference classification
@@ -181,14 +181,14 @@ Legacy scoring routes
 
 ``historical-density`` reproduces the retained density model. ``match`` is a
 separate older annotation interface. Their probability fields belong to their
-own models. See :doc:`vx-formalism` for the ordinary ``annotate`` score.
+own models. See :doc:`score-formalism` for the ordinary ``annotate`` score.
 
 Calibration for exported score tables
 -------------------------------------
 
 The workflow below applies to the generic ``calibrate-calls`` commands.
-For default vX annotation use the matching null-bank workflow in
-:doc:`vx-formalism`.
+For default VDJmatch annotation use the matching null-bank workflow in
+:doc:`score-formalism`.
 
 .. graphviz::
 
@@ -207,7 +207,7 @@ For default vX annotation use the matching null-bank workflow in
 The null asks whether an unrelated query would achieve at least this selected
 score. Include all searched labels, ties and unsupported null queries.
 A kernel any-axis call calibrates the maximum of the paired, TRA and TRB
-scores. Ordinary paired vX calls calibrate the paired score and report separate
+scores. Ordinary paired VDJmatch calls calibrate the paired score and report separate
 marginal ranks. See :doc:`explanation` for the output fields.
 
 Reference structure for scoring weights

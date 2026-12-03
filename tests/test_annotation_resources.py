@@ -130,12 +130,12 @@ print(json.dumps({'native_batches':len(calls), 'native_thread_arguments':sorted(
     for mode in ("library", "cli"):
         for threads in (1, 4):
             prefix = tmp_path / f"{mode}{threads}"
-            # Paired vX scores both chain axes and both chains of the joint axis.
+            # Paired VDJmatch scores both chain axes and both chains of the joint axis.
             command = [sys.executable, str(driver), mode, str(samples if mode == "library" else metadata),
                        str(reference), str(prefix), str(threads), "4" if paired else "1"]
             _measured(command, prefix.with_suffix(".resources.json"), threads)
             manifest=json.loads(Path(str(prefix)+'.manifest.json').read_text())
-            assert manifest["score_models"] == ["vx"]
+            assert manifest["score_models"] == ["vdjmatch"]
             assert manifest['population_service_calls']==(3 if paired else 1)
             assert manifest['input_samples']==len(names)
             assert manifest['input_chain_rows']==rows_per_sample*(6 if input_format=='mixed' else len(names)*(2 if paired else 1))
@@ -163,7 +163,7 @@ print(json.dumps({'native_batches':len(calls), 'native_thread_arguments':sorted(
                 tables[kind] = frame.sort("sample_id", "query_id")
             if paired:
                 marginal_rows = rows_per_sample * (2 if input_format == "mixed" else len(names))
-                assert manifest["vx_marginal_chain_rows"] == dict(TRA=marginal_rows, TRB=marginal_rows)
+                assert manifest["marginal_chain_rows"] == dict(TRA=marginal_rows, TRB=marginal_rows)
                 for locus in ("TRA", "TRB"):
                     for output in ("queries", "selection"):
                         kind = f"{locus}.{output}"

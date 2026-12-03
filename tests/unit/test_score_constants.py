@@ -9,7 +9,7 @@ possibly move.
 import numpy as np
 import pytest
 
-from vdjmatch.cli.paired_vx_base import RULES
+from vdjmatch.cli.score import RULES
 from vdjmatch.evalue.competitive import MAX_MIDPOINT_GAP_PER_CHAIN, reduced_hits
 from vdjmatch.evalue.neighborhood import RANK_BUDGET_BASE, rank_budget
 from vdjmatch.evalue.reference_balance import median_offset
@@ -106,7 +106,7 @@ def test_zeroing_the_trb_second_hit_weight_leaves_the_nearest_hit_term_alone():
 
 def test_the_deployed_rules_are_the_scale_free_ones_at_the_deployed_unit():
     """Changing the substitution table must not silently change what a margin means."""
-    from vdjmatch.cli.paired_vx_base import DEPLOYED_UNIT, LANE_CONSTANTS, lane_rules
+    from vdjmatch.cli.score import DEPLOYED_UNIT, LANE_CONSTANTS, lane_rules
 
     assert DEPLOYED_UNIT == 4
     for lane in LANE_CONSTANTS:
@@ -117,7 +117,7 @@ def test_the_deployed_rules_are_the_scale_free_ones_at_the_deployed_unit():
     ("paired", 3 / 2), ("TRA", 3), ("TRB", 17 / 16),
 ])
 def test_each_margin_is_a_stated_number_of_maximal_substitutions(lane, substitutions):
-    from vdjmatch.cli.paired_vx_base import DEPLOYED_UNIT, lane_rules
+    from vdjmatch.cli.score import DEPLOYED_UNIT, lane_rules
 
     assert RULES[lane]["margin_per_chain"] == pytest.approx(substitutions * DEPLOYED_UNIT)
     # Under a graded table one maximal substitution is 1885 units, and the margin follows.
@@ -125,7 +125,7 @@ def test_each_margin_is_a_stated_number_of_maximal_substitutions(lane, substitut
 
 
 def test_the_source_bonus_is_a_distance_per_bit_and_scales_with_the_table():
-    from vdjmatch.cli.paired_vx_base import lane_rules
+    from vdjmatch.cli.score import lane_rules
 
     assert RULES["TRB"]["source_bonus"] == pytest.approx(9 / 32)
     assert lane_rules("TRB", 1885)["source_bonus"] == pytest.approx(9 / 128 * 1885)
@@ -142,7 +142,7 @@ def test_the_midpoint_cap_is_two_junction_edits_in_whatever_unit_the_table_uses(
 
 
 def test_the_literal_floor_tracks_the_same_unit():
-    from vdjmatch.cli.paired_vx_base import LITERAL_MIN_SCORE, literal_min_score
+    from vdjmatch.cli.score import LITERAL_MIN_SCORE, literal_min_score
 
     assert literal_min_score() == LITERAL_MIN_SCORE == -24
     assert literal_min_score(1885) == -6 * 1885

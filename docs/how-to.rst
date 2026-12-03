@@ -5,7 +5,7 @@ Current annotation CLI
 ----------------------
 
 ``vdjmatch annotate`` is the current cohort entry point. Its default
-vX scorer uses the curated reference population and retains exact evidence.
+VDJmatch scorer uses the curated reference population and retains exact evidence.
 Choose ``--reference-population all-valid`` for the uncurated reference,
 and select ``--score-model kernel`` to replay a previous kernel result.
 See :doc:`tutorial` and :doc:`examples` for reproducible offline commands.
@@ -23,14 +23,14 @@ To compute complete-score tails from one raw control, run:
 
 This selects the combined candidate score and produces four flat TSVs.
 See :doc:`control-calibration` for control eligibility, paired routing and
-interpretation. For calibrated vX calls, use a matched bank as described in
-:doc:`vx-formalism`.
+interpretation. For calibrated VDJmatch calls, use a matched bank as described in
+:doc:`score-formalism`.
 
 Legacy Annotator API: choose a reference
 ----------------------------------------
 
 The following ``Annotator`` examples describe the retained candidate/E-value API,
-which uses fixed-scope matching. Use ``annotate_repertoires`` for the vX
+which uses fixed-scope matching. Use ``annotate_repertoires`` for the VDJmatch
 batch workflow.
 
 .. code-block:: python
@@ -214,7 +214,7 @@ Run a reproducible CLI comparison
 ---------------------------------
 
 Use :doc:`examples` for offline raw-input scripts and :doc:`notebooks` for
-worked examples. The comparison reruns vX with and without
+worked examples. The comparison reruns VDJmatch with and without
 ``--exclude-exact`` against one fixed reference. Join the output on the
 source query identities. Choose a new output directory for each run.
 

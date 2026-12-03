@@ -28,7 +28,7 @@ def test_mark_valid_junctions_marks_and_does_not_drop():
 
 
 def test_mark_valid_junctions_agrees_with_the_private_original():
-    from vdjmatch.cli.paired_vx_base import _all_valid
+    from vdjmatch.cli.score import _all_valid
 
     frame = pl.DataFrame({"cdr3": ["CASSF", "CAS#F", None]})
     assert reference.mark_valid_junctions(frame).equals(_all_valid(frame))

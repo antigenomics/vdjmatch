@@ -141,7 +141,7 @@ def methods_paired_score(linked, alpha, beta):
 
 
 def test_the_paired_mix_is_two_parts_linked_to_one_part_marginal():
-    from vdjmatch.cli.paired_vx_base import _combine_paired_neighborhood
+    from vdjmatch.cli.score import _combine_paired_neighborhood
 
     alpha = np.array([-3., -9., -4., -INF])
     beta = np.array([-5., -2., -INF, -7.])
@@ -154,7 +154,7 @@ def test_the_paired_mix_is_two_parts_linked_to_one_part_marginal():
 
 
 def test_a_pair_is_never_stronger_than_its_weaker_chain_is_willing_to_support():
-    from vdjmatch.cli.paired_vx_base import _combine_paired_neighborhood
+    from vdjmatch.cli.score import _combine_paired_neighborhood
 
     # One excellent chain cannot carry the pair on its own: raising alpha from
     # -9 to -1 while beta stays at -9 leaves the mixed score untouched.

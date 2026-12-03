@@ -65,7 +65,7 @@ Compare exact-hit policies
 
    sh examples/compare.sh comparison-demo
 
-This runs the same vX scorer with ordinary exact-hit retention and with
+This runs the same VDJmatch scorer with ordinary exact-hit retention and with
 ``--exclude-exact``. It writes ``exact-retained.selection.tsv`` and
 ``exact-excluded.selection.tsv``. The reference stays fixed. The notebook
 compares the rankings and dispositions on the same synthetic queries.

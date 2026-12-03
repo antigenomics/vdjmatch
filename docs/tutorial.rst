@@ -1,7 +1,7 @@
 Annotate single and paired receptors
 ====================================
 
-Run one command and read the vX ``score``. Larger values indicate stronger
+Run one command and read the VDJmatch ``score``. Larger values indicate stronger
 reference evidence. Use the matching calibration described in
 :doc:`explanation` to decide whether to call a match.
 

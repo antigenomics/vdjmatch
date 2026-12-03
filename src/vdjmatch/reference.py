@@ -21,7 +21,7 @@ def mark_valid_junctions(frame: Any) -> Any:
     Rows are marked, never dropped. Which invalid rows a benchmark excludes is the
     benchmark's decision, and filtering here would make it silently for every caller.
     """
-    from .cli.paired_vx_base import _all_valid
+    from .cli.score import _all_valid
 
     return _all_valid(frame)
 

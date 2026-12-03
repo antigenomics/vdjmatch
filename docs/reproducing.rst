@@ -37,23 +37,23 @@ The map
      - none
      - A drawn schematic. It carries no data and states the score of equation (1).
    * - Figure 2, Supplementary Figures S2–S7
-     - ``vdjmatch vx-fixed-target``
+     - ``vdjmatch score-targets``
      - Scores a comparator's own declared target rectangle, with ``--exclude-exact`` for
        the benchmark hit-list mask. This is the matched-rectangle replay, a different
        task from the catalogue search, and the two sets of values are not interchangeable.
    * - Figure 3
-     - ``vdjmatch vx-base``
+     - ``vdjmatch score``
      - The frozen receptor score over the internally sorted NLV cohort. The precision
        --recall reduction that the panel plots is an analysis script.
    * - Figure 4
-     - ``vdjmatch vx-base``, then the clustering reduction
+     - ``vdjmatch score``, then the clustering reduction
      - Graph construction, partitioning and the cluster metrics are **not** subcommands
        today; they are driven by ``cluster_by_class.py`` and ``cluster_radius_replay.py``
        in the analysis repository against the installed package.
    * - Figure 5, Supplementary Figure S9
-     - ``vdjmatch vx-base`` then ``vdjmatch vx-evalue``
+     - ``vdjmatch score`` then ``vdjmatch evalue``
      - The score and margin surfaces over each generated null bank, and the calibrated
-       call decision on top of them. ``paired-vx-base`` and ``paired-vx-evalue`` are the
+       call decision on top of them. ``score`` and ``evalue`` are the
        genuinely paired counterparts.
    * - Figure 6, Supplementary Figure S10
      - ``vdjmatch repertoire-exact``
@@ -61,7 +61,7 @@ The map
    * - Figure 7
      - none
      - Retrieval under an alternative substitution matrix is an analysis script,
-       ``matrix_retrieval.py``, against the installed package; ``vx-base`` has no option
+       ``matrix_retrieval.py``, against the installed package; ``score`` has no option
        that selects the matrix. The structural contact counts are a separate tabulation.
    * - Supplementary Table S1 (eligibility)
      - none
@@ -84,7 +84,7 @@ Four such imports existed; they are now public and tested, in :mod:`vdjmatch.ref
 
    * - Was
      - Is
-   * - ``cli.paired_vx_base._all_valid``
+   * - ``cli.score._all_valid``
      - :func:`vdjmatch.reference.mark_valid_junctions`
    * - ``cli.repertoire_exact._functional_genes``
      - :func:`vdjmatch.reference.functional_genes`

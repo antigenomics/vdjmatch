@@ -1,4 +1,4 @@
-.. _vx-structure:
+.. _score-structure:
 
 Junction matching and repertoire structure
 ==========================================
@@ -97,7 +97,7 @@ Summing the chain distances sets a total
 substitution budget. A budget of two admits two differences on
 one chain, which the per-chain radius-one rule excludes.
 
-In the :doc:`vX annotation score <vx-formalism>`, distance and score terms
+In the :doc:`VDJmatch annotation score <score-formalism>`, distance and score terms
 can change the ordering through trimming, unequal substitution costs, gap
 costs, V-loop costs, source support, the background margin and the second
 hit. Its cutoff must meet the separation condition on the stated cohort
@@ -159,7 +159,7 @@ where :math:`E` is the undirected edge set. The degree-based Chao
 fields use these synthetic counts. Occurrence-based extrapolation
 uses source counts and answers a different question.
 
-For vX, a threshold defines a bipartite query–target graph. Its adjacency
+For VDJmatch, a threshold defines a bipartite query–target graph. Its adjacency
 :math:`B_{qe}(t)` equals one for a finite score at least :math:`t`
 under the chosen call policy, and zero otherwise. The target degree
 :math:`\sum_q B_{qe}(t)` counts called query opportunities for :math:`e`.
@@ -253,7 +253,7 @@ if at least one eligible key exists and zero otherwise.
 
 Use paired-chain receptors as the sampling units for a paired-chain rule. The expectation
 of the number of recovered queries sums the probabilities over fixed
-query opportunities. Under vX, dropping a target key can change both the
+query opportunities. Under VDJmatch, dropping a target key can change both the
 nearest and second-nearest evidence. Its reference-depth experiment
 re-evaluates the full target score on each sampled target set, with the
 other-peptide background fixed.
@@ -265,7 +265,7 @@ Let :math:`\mathcal R(q)` be the eligible distinct reference keys with finite di
 applying the chain, gene and benchmark hit-list rules. Let :math:`E(r)`
 be the set of peptide–MHC labels on key :math:`r`, and let :math:`D(q,r)`
 be a label-independent receptor distance, with smaller values closer.
-For vX geometry, use the distance before the target-specific TRB discount. At a fixed
+For VDJmatch geometry, use the distance before the target-specific TRB discount. At a fixed
 radius :math:`t`, use :math:`\mathcal N_t(q)=\{r\in\mathcal R(q):D(q,r)\le t\}`.
 For positive integer :math:`k`, let :math:`t_k(q)` be the distance to the
 :math:`\min(k,|\mathcal R(q)|)`-th eligible finite hit and use
@@ -385,7 +385,7 @@ borrowing preserves distinct peptide--MHC labels.
 On the capped mouse paired-chain cohorts, separately fitting the
 two MHC-class motif models and setting support weight to zero and
 conflict weight to four improved all 39 AP, AUROC and standardized
-partial AUROC endpoints against frozen vX and the native distance comparator.
+partial AUROC endpoints against frozen VDJmatch and the native distance comparator.
 The setting was selected on the benchmark. The human class-I
 full-catalogue comparison is a separate evaluation.
 
@@ -463,7 +463,7 @@ aligned boolean paired-junction mask. The output gives ``query_id`` and
 Multi-epitope reciprocal nearest neighbors
 ------------------------------------------
 
-The vX research benchmark builds one joint graph per species and chain.
+The VDJmatch research benchmark builds one joint graph per species and chain.
 A vertex is a distinct full junction of at least five canonical residues
 with its resolved V allele. The benchmark deduplicates full source rows
 and caps groups by species, chain and peptide. Once the cohort is fixed, labels enter the
@@ -471,8 +471,8 @@ evaluation after graph construction and clustering. Every pair of
 vertices with equal full junctions is ineligible as a neighbor, even if
 their V alleles differ.
 
-The runner uses the weighted pair geometry from the :doc:`vX score
-description <vx-formalism>` in integer units of 1/256 of a base
+The runner uses the weighted pair geometry from the :doc:`VDJmatch score
+description <score-formalism>` in integer units of 1/256 of a base
 distance unit. For base distance :math:`D_0(i,j)`, component loop costs
 :math:`D_\ell(i,j)` and configured weights :math:`w_\ell`, it computes
 
@@ -555,7 +555,7 @@ nearest tied reciprocal neighbors of vertices isolated by that radius.
 On the locked human and mouse single-chain cohorts, the hard-radius
 and fractional graphs raised adjusted Rand and V-measure over the
 original native reciprocal graph in all four lanes. Relative to the
-hard-radius vX graph, fractional boundary weights increased same-label
+hard-radius VDJmatch graph, fractional boundary weights increased same-label
 pair recall in all four lanes. Comparisons against native geometry
 using the same graph rule showed a mix of gains and losses. These are
 clustering comparisons using the historical peptide labels.
@@ -567,7 +567,7 @@ same total. The radius contribution is equal for all boundary ties.
 An edge's reciprocal membership can change its final weight. All
 three tested fractions :math:`\theta\in\{1/4,1/2,3/4\}` increased
 same-label pair recall relative to fractional radius alone across all
-four frozen vX lanes. Every blend lowered at least one adjusted Rand
+four frozen VDJmatch lanes. Every blend lowered at least one adjusted Rand
 or V-measure endpoint relative to the original native reciprocal graph.
 
 Contact windows on an IMGT alignment
@@ -669,8 +669,8 @@ applies to the paired research score.
 
 The same amplitude with the 31 mouse class-I contact weights was also
 tested on paired-chain mouse VDJdb. At 6,978 distinct receptor cases,
-the top labels and ties matched frozen vX, but 53 of 736 target AP and
-AUROC endpoints decreased. The mouse scorer therefore retains frozen vX.
+the top labels and ties matched frozen VDJmatch, but 53 of 736 target AP and
+AUROC endpoints decreased. The mouse scorer therefore retains frozen VDJmatch.
 The mouse contact experiment tests catalogue recovery without
 experimental negative binding labels. Its modified score has no
 matched generated-null calibration. The frozen mouse score has its

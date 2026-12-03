@@ -1,8 +1,8 @@
 Directional calibration with one control
 ========================================
 
-For default vX annotation, use a matching null bank as described in
-:doc:`vx-formalism`. This page covers the separate on-demand workflows that
+For default VDJmatch annotation, use a matching null bank as described in
+:doc:`score-formalism`. This page covers the separate on-demand workflows that
 use one raw control repertoire. They compute calibration after filtering the
 reference. Use ``database-evidence --control`` for scoped nearest full-junction
 distance or distinct-neighbour count. Use ``annotate --control`` for the

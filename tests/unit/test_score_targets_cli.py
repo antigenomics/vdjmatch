@@ -5,7 +5,7 @@ import pytest
 from vdjmatch.cli.__main__ import main
 
 
-def test_vx_fixed_target_excludes_exact_junction_hits_only(tmp_path):
+def test_score_targets_excludes_exact_junction_hits_only(tmp_path):
     rectangle = tmp_path / "rectangle.npz"
     np.savez(rectangle, query_id=["q", "no-support"], reference_key=["r1", "r2"],
              native=[[0, 12], [np.inf, np.inf]],
@@ -13,14 +13,14 @@ def test_vx_fixed_target_excludes_exact_junction_hits_only(tmp_path):
              query_v=[["TRBV19*01"], ["TRBV19*01"]], reference_v=[["TRBV19*01"], ["TRBV19*01"]],
              background=[np.inf, np.inf], source_log2=[0, 0])
     prefix = tmp_path / "result"
-    assert main(["vx-fixed-target", str(rectangle), "--locus", "TRB", "--exclude-exact",
+    assert main(["score-targets", str(rectangle), "--locus", "TRB", "--exclude-exact",
                  "--output-prefix", str(prefix)]) == 0
     rows = pl.read_csv(prefix.with_suffix(".scores.tsv"), separator="\t")
     assert rows.rows() == [("q", -12.0, -12.0), ("no-support", None, None)]
 
 
 @pytest.mark.parametrize("exclude_exact,expected", [(False, -0.6), (True, -12.0)])
-def test_vx_fixed_target_requires_both_paired_junctions_for_exclusion(
+def test_score_targets_requires_both_paired_junctions_for_exclusion(
     tmp_path, exclude_exact, expected,
 ):
     rectangle = tmp_path / "paired.npz"
@@ -33,7 +33,7 @@ def test_vx_fixed_target_requires_both_paired_junctions_for_exclusion(
         background=[np.inf], source_log2=[0, 0],
     )
     prefix = tmp_path / "result"
-    args = ["vx-fixed-target", str(rectangle), "--locus", "paired", "--output-prefix", str(prefix)]
+    args = ["score-targets", str(rectangle), "--locus", "paired", "--output-prefix", str(prefix)]
     if exclude_exact:
         args.append("--exclude-exact")
     assert main(args) == 0
@@ -41,7 +41,7 @@ def test_vx_fixed_target_requires_both_paired_junctions_for_exclusion(
     assert rows["score"].to_list() == pytest.approx([expected])
 
 
-def test_vx_fixed_target_rejects_mismatched_axes_before_export(tmp_path):
+def test_score_targets_rejects_mismatched_axes_before_export(tmp_path):
     rectangle = tmp_path / "malformed.npz"
     np.savez(rectangle, query_id=["q"], reference_key=["r1", "r2"],
              native=[[0.]], query_junction=[["CASSYF"]], reference_junction=[["CASSYF"]],
@@ -49,14 +49,14 @@ def test_vx_fixed_target_rejects_mismatched_axes_before_export(tmp_path):
              background=[np.inf], source_log2=[0])
     prefix = tmp_path / "result"
     with pytest.raises((ValueError, SystemExit)):
-        main(["vx-fixed-target", str(rectangle), "--locus", "TRB", "--output-prefix", str(prefix)])
+        main(["score-targets", str(rectangle), "--locus", "TRB", "--output-prefix", str(prefix)])
     assert not prefix.with_suffix(".scores.tsv").exists()
     assert not prefix.with_suffix(".manifest.json").exists()
 
 
 @pytest.mark.parametrize("rank", [1, 8])
 def test_competitor_shortlist_is_exact_with_ties_masking_and_fallback(rank):
-    from vdjmatch.cli.paired_vx_base import _competitor, _native_shortlist, _shortlisted_competitor
+    from vdjmatch.cli.score import _competitor, _native_shortlist, _shortlisted_competitor
 
     axis = np.arange(128, dtype=float) // 2
     native = np.array([axis, axis[::-1], np.full(128, np.inf), np.zeros(128)])
@@ -71,8 +71,8 @@ def test_competitor_shortlist_is_exact_with_ties_masking_and_fallback(rank):
 
 
 def test_mock_panel_shortlist_preserves_inclusive_cutoff_and_empty_panel():
-    from vdjmatch.aggregate.vx_panels import _PanelScorer
-    from vdjmatch.cli.paired_vx_base import _regional_corrections
+    from vdjmatch.aggregate.panels import _PanelScorer
+    from vdjmatch.cli.score import _regional_corrections
     from vdjmatch.match.geometry import precompute_v_loop_distances
 
     context = precompute_v_loop_distances(species="human")
@@ -108,7 +108,7 @@ def _scores(tmp_path, name, *extra):
     if not rectangle.exists():
         _arm_rectangle(rectangle)
     prefix = tmp_path / name
-    assert main(["vx-fixed-target", str(rectangle), "--locus", "TRB",
+    assert main(["score-targets", str(rectangle), "--locus", "TRB",
                  "--output-prefix", str(prefix), *extra]) == 0
     rows = pl.read_csv(prefix.with_suffix(".scores.tsv"), separator="\t")
     import json
@@ -138,14 +138,14 @@ def test_an_unresolvable_coordinate_keeps_the_supplied_distance(tmp_path):
              query_v=[["TRBV19*01"]], reference_v=[["not-a-gene"]],
              background=[40.0], source_log2=[0])
     prefix = tmp_path / "result"
-    assert main(["vx-fixed-target", str(rectangle), "--locus", "TRB", "--target-matrix", "minmax",
+    assert main(["score-targets", str(rectangle), "--locus", "TRB", "--target-matrix", "minmax",
                  "--output-prefix", str(prefix)]) == 0
     import json
     manifest = json.loads(prefix.with_suffix(".manifest.json").read_text())
     assert manifest["recomputed_coordinates"] == 0 and manifest["target_coordinates"] == 1
     rows = pl.read_csv(prefix.with_suffix(".scores.tsv"), separator="\t")
     plain = pl.read_csv(
-        (lambda p: (main(["vx-fixed-target", str(rectangle), "--locus", "TRB",
+        (lambda p: (main(["score-targets", str(rectangle), "--locus", "TRB",
                           "--output-prefix", str(p)]), p)[1])(tmp_path / "plain")
         .with_suffix(".scores.tsv"), separator="\t")
     assert rows["score"].to_list() == plain["score"].to_list()

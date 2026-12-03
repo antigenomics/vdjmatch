@@ -13,7 +13,7 @@ Measured commodity laptop
 -------------------------
 
 The following whole-CLI measurements describe the workloads and scorer from
-VDJmatch 0.4.0. For timing the frozen vX scorer, use the profiling helper with
+VDJmatch 0.4.0. For timing the frozen VDJmatch scorer, use the profiling helper with
 the 1.3 command and the exact reference and query inputs of interest.
 The recorded runs used an
 Apple M3 Max laptop, 16 physical/logical cores and 48 GiB RAM (51.54 decimal GB).

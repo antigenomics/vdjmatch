@@ -23,7 +23,7 @@ Version |release|. Install the published package and annotate your AIRR table:
    python -m pip install vdjmatch
    vdjmatch annotate sample.tsv --threads 4 -o annotation
 
-The command fetches VDJdb on first use and ranks peptide–MHC evidence with vX.
+The command fetches VDJdb on first use and ranks peptide–MHC evidence with VDJmatch.
 Use ``--vdjdb reference.zip`` to pin a release or
 ``--vdjdb reference.tsv`` for a compatible local table. Start with the
 synthetic inputs in :doc:`examples`.
@@ -121,8 +121,8 @@ ingestion uses `vdjtools <https://github.com/antigenomics/vdjtools>`_.
    Two control directions <control-calibration>
    Algorithm diagrams <algorithms>
    Score derivation <scoring>
-   Frozen vX formalism <vx-formalism>
-   Junction matching and repertoire structure <vx-structure>
+   Frozen VDJmatch formalism <score-formalism>
+   Junction matching and repertoire structure <score-structure>
    Rearrangement-origin models <rearrangement-origin>
    Selection and information <selection-information>
    pgen

@@ -2,7 +2,7 @@ The VDJmatch annotation score
 =============================
 
 Ordinary annotation uses the VDJmatch score introduced in version 1.3.0
-and a fixed receptor catalogue. The implementation identifier ``vx``
+and a fixed receptor catalogue. The implementation identifier ``scored``
 appears in CLI options and in records that bind calibration to this score.
 A query :math:`q` represents TRA, TRB or a genuine
 TRA–TRB pair. A target :math:`e` comprises the peptide, its recorded MHC
@@ -57,7 +57,7 @@ both cost :math:`w_J B^\star=12` native distance units.
 Let :math:`d=|\ell_q-\ell_r|` be the length difference of the full
 junctions, with lengths :math:`\ell_q` and :math:`\ell_r`, and
 :math:`\Pi(q,r)` the permitted alignments of their retained residues.
-The accepted vX geometry reproduces the comparator's default junction
+The accepted VDJmatch geometry reproduces the comparator's default junction
 cost on supported canonical inputs. At equal lengths there is one
 ungapped alignment. For unequal lengths, the block spans the whole
 length difference. Let :math:`s` be the shorter full junction length
@@ -82,7 +82,7 @@ A 3-N/3-C research variant trims one more C-terminal residue.
 
 The native comparator also allows a fixed position for the single gap and permits
 custom metrics including Smith–Waterman local alignment. The
-native-default comparator uses the movable gap. The vX local and
+native-default comparator uses the movable gap. The VDJmatch local and
 global alignment experiments are separate alternatives to that default.
 See the `native methods chapter <https://pmc.ncbi.nlm.nih.gov/articles/PMC9719034/>`_
 and :download:`comparison provenance notebook <../examples/comparison-provenance.ipynb>`. For
@@ -150,7 +150,7 @@ allele, add a positive cost for different V alleles. Summing these
 chain metrics with positive weights gives a metric on complete pairs
 with fixed chain roles. Any additional fields that define identity must
 also receive a positive cost when they differ. This metric construction
-is separate from the frozen vX ranking and calibration.
+is separate from the frozen VDJmatch ranking and calibration.
 
 An exhaustive radius or k-nearest-neighbor search can use the frozen
 dissimilarity directly. A search that prunes by the triangle inequality
@@ -237,7 +237,7 @@ endpoints, compared with 65 for VDJAM, 63 for unclipped BLOSUM62, 53
 for PAM250 and 47 for MJ. In a direct comparison on those 78
 endpoints, clipped won 33, tied 2 and lost 43 against unclipped
 BLOSUM62. The unclipped arm lowered 30 of the 72 fixed-reference human endpoints
-relative to frozen vX and lowered measured NLV TRB average precision
+relative to frozen VDJmatch and lowered measured NLV TRB average precision
 by 0.02108. Clipped costs remain the reference-ranked choice under
 the priority nonregression requirement. The direct endpoint tally
 supports a trade-off between gains and losses across tasks.
@@ -252,7 +252,7 @@ The archived benchmark takes the maximum distinct-ID count among
 compatible raw keys mapping to a native key. Ordinary annotation and
 its generated null count distinct IDs across the compatible rows for
 a native key. The archived replay falls back to the native distance
-when its loop correction is unavailable. The installed vX scorer
+when its loop correction is unavailable. The installed VDJmatch scorer
 requires a resolved, modeled V allele on each observed chain.
 
 When both chain corrections are available, for a pair :math:`q=(q_\alpha,q_\beta)` and a paired-chain key
@@ -343,7 +343,7 @@ query–target scores across fixed-reference human and measured NLV. Halving the
 changed 374 scores and lowered 32 of 78 endpoints.
 Doubling it or using the query-core capacity each changed 69 scores and
 lowered six endpoints. All cap options beat the native comparator on the 78
-endpoints. The frozen cap also preserved all frozen vX endpoints.
+endpoints. The frozen cap also preserved all frozen VDJmatch endpoints.
 In real arithmetic :math:`G=\min\{d_2-d_1,4LC\}/2`.
 Binary64 evaluation forms the midpoint before subtracting :math:`d_1`
 to preserve the frozen scores.
@@ -443,7 +443,7 @@ The margin 12 is twice the selected six units per chain. The cap 48
 is twice the single-chain cap. Separate best hits on the two chains
 cannot supply :math:`d_1`.
 
-On the paired organizer panel, the vX replay evaluates within-target
+On the paired organizer panel, the VDJmatch replay evaluates within-target
 neighborhood density.
 For a group of :math:`n` constructs, mask the query itself and any
 additional exact paired-junction hits specified by the protocol. Order
@@ -465,7 +465,7 @@ for a supported row. At :math:`k=1` it is the negative nearest
 distance for any exponent. The replay retains the original power and
 reduction order in binary64.
 
-The vX replay selected the fraction and exponent on the supplied
+The VDJmatch replay selected the fraction and exponent on the supplied
 organizer panel. All eight observed
 neighbor counts stay fixed for fractions in
 :math:`[15/121,16/129)`. The endpoints have cross-product difference
@@ -503,7 +503,7 @@ their respective definitions and cutoff scopes.
 Epitope enrichment across a reference catalogue
 ------------------------------------------------
 
-In the fixed-reference vX score, :math:`d_1,d_2` are taken separately
+In the fixed-reference VDJmatch score, :math:`d_1,d_2` are taken separately
 for each candidate pMHC. A nearer key for a different peptide can
 influence the background comparison, and another candidate can win.
 For a cross-target neighborhood, count each distinct physical key
@@ -550,7 +550,7 @@ different question. TCRNET tests within-sample neighborhood degree
 against a control repertoire. The native comparator offers neighborhood tests
 for covariates, including a documented chi-squared example with
 epitope as the category. It can also choose radii that control
-neighbor discovery in a background repertoire. The vX design
+neighbor discovery in a background repertoire. The VDJmatch design
 combines label enrichment from a fixed multi-label catalogue with
 its receptor distance and a query-level open-set decision. The
 one-sided hypergeometric tail is the Fisher exact enrichment test
@@ -611,7 +611,7 @@ against their respective truth criteria.
 Sample-level neighborhood association
 --------------------------------------
 
-Fix the vX distance, neighborhood centers and radii before testing
+Fix the VDJmatch distance, neighborhood centers and radii before testing
 sample covariates. In sample :math:`i`, let :math:`X_i(q,r)` be the
 number of distinct eligible receptor keys within radius :math:`r`
 of center :math:`q`, and let :math:`N_i` be the total eligible keys
@@ -679,7 +679,7 @@ query opportunities at the same marginal rate is estimated by
 :math:`QC/B`. Reference-hit counts inside a ball are a separate
 quantity.
 
-These are proposed vX procedures and specify a matched comparison
+These are proposed VDJmatch procedures and specify a matched comparison
 with the native neighborhood tests and empirical background-radius
 workflow. Compare the same samples, truth criteria and background
 sources. Measure power or correct-call recall at matched
@@ -856,12 +856,12 @@ hold the repertoire fixed. The resulting test concerns the sample
 statistic. A receptor-level threshold defines the membership rule
 used for both observed and mock panels.
 
-See :doc:`vx-structure` for structural degree, rarefaction and reciprocal k-NN.
+See :doc:`score-structure` for structural degree, rarefaction and reciprocal k-NN.
 
 Fixed-target and mock-panel replays
 -----------------------------------
 
-Use ``vx-base --neighborhood hard`` or ``vx-base --neighborhood early`` for the
+Use ``score --neighborhood hard`` or ``score --neighborhood early`` for the
 experimental unweighted catalogue score. Both modes use native CDR1/CDR2/CDR3
 distances, with the junction trimmed by three N-terminal and two C-terminal
 residues for alignment. A paired replay compares genuine linked keys. Each
@@ -872,7 +872,7 @@ distance unit per bit. The search considers every declared pMHC target and
 abstains on winning-score ties. The generic benchmark exact-hit mask removes
 hits across all pMHC labels while preserving the catalogue pools.
 
-``vx-base --neighborhood inverse-rank`` reads evidence across successive
+``score --neighborhood inverse-rank`` reads evidence across successive
 tie-inclusive target balls. For rank :math:`i`, let :math:`r_i` be
 the eligible target distance at that rank and let :math:`h_i,b_i` count
 eligible target and control keys within :math:`r_i`. With fixed pool sizes
@@ -909,7 +909,7 @@ winner and tie selection unchanged. Use the same geometry, target scope
 and replay options in the query and null manifests. This research replay
 does not set an annotation default or a calibrated operating threshold.
 
-``vx-base --neighborhood inverse-rank-distinct`` indexes the same formula
+``score --neighborhood inverse-rank-distinct`` indexes the same formula
 by the first distinct finite target radii. It visits at most
 :math:`\max(1,\lceil\ln N\rceil)` radii and includes every tied key in
 each ball. Equal radii contribute once, so a repeated zero distance cannot
@@ -917,7 +917,7 @@ fill all available ranks when a positive target radius exists. In the
 library, pass ``distinct_radii=True`` to the evidence function. This
 experimental rule requires its own complete-search calibration.
 
-``vx-base --neighborhood inverse-rank-shell`` keeps the key-ranked
+``score --neighborhood inverse-rank-shell`` keeps the key-ranked
 radii and cumulative mean-distance term of ``inverse-rank``. Its
 enrichment counts include only keys in the interval from the previous
 distinct radius, exclusive, through the current radius, inclusive.
@@ -987,13 +987,13 @@ The manifest records the marginal rule and reference sizes for calibration.
 
 Replay each bank using the same neighborhood arm, reference, species, locus
 and exact-hit policy. Use ``--maxima-only --null-source NAME`` to export the
-null winners without the complete score matrix, then use ``vx-evalue`` with
+null winners without the complete score matrix, then use ``evalue`` with
 the matched output directories. The calibration binding includes the
 neighborhood arm and score-source digests. A supported query's empirical
 E-value uses the inclusive tail of the complete winning scores. Null ties
 and unsupported queries stay in the denominator.
 
-Use ``vx-fixed-target RECTANGLE.npz --locus TRA|TRB|paired --output-prefix OUT``
+Use ``scored-fixed-target RECTANGLE.npz --locus TRA|TRB|paired --output-prefix OUT``
 to rank one declared target from native comparator distances. The NPZ stores
 ``native`` on the ``query_id`` by ``reference_key`` axes, and the aligned
 ``query_junction``, ``reference_junction``, ``query_v`` and ``reference_v``
@@ -1006,11 +1006,11 @@ frozen region correction from the receptor arrays and retains native-only
 distance on unsupported geometry coordinates. With ``--exclude-exact``,
 matching junctions are masked on the hit list while the background stays fixed.
 
-Use ``repertoire-exact --matcher vx`` with one pooled human TRB epitope and
-``--discovery-curve`` to replay frozen vX on observed and mock panels.
-Supply the fixed competing VDJdb archive with ``--vx-competitors``, the
-competitor restriction with ``--vx-competitor-mhc MHC_A MHC_B CLASS``, and
-the frozen full human TRB operating point with ``--vx-cutoff-summary``.
+Use ``repertoire-exact --matcher scored`` with one pooled human TRB epitope and
+``--discovery-curve`` to replay frozen VDJmatch on observed and mock panels.
+Supply the fixed competing VDJdb archive with ``--competitors``, the
+competitor restriction with ``--competitor-mhc MHC_A MHC_B CLASS``, and
+the frozen full human TRB operating point with ``--cutoff-summary``.
 The competitor pool includes compatible other-peptide keys. Each observed
 panel key uses its distinct source IDs and each mock key has unit support.
 The null bank cutoff sets receptor membership. The existing repertoire

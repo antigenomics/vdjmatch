@@ -9,7 +9,7 @@ Reference profiles describe which receptor features distinguish a target from a
 declared background. The gene–length decomposition and V-conditioned motif
 scores are implemented diagnostics. A tested class-based selector lowered
 metrics against the accepted baseline. Ordinary annotation uses the
-:doc:`frozen vX score <vx-formalism>`.
+:doc:`frozen VDJmatch score <score-formalism>`.
 
 Reading a reference profile
 ---------------------------
@@ -279,7 +279,7 @@ Implementation entry points
 ---------------------------
 
 Use :doc:`cli` for ``motif-evidence`` and ``reference-structure --control``. The latter produces pointwise selection bits in ``.genes.tsv`` and conditional/marginal information in ``.information.tsv``.
-See :doc:`vx-formalism` for the frozen default and :doc:`control-calibration`
+See :doc:`score-formalism` for the frozen default and :doc:`control-calibration`
 for the two control directions. The information-directed selector is a
 proposed analysis.
 

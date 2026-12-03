@@ -2,12 +2,12 @@ Score definitions
 =================
 
 The default annotation score, assignment rule and whole-query calibration
-are defined in :doc:`vx-formalism`. This page describes retained alternative
+are defined in :doc:`score-formalism`. This page describes retained alternative
 scorers and diagnostic statistics.
 
 See :doc:`selection-information` for selection factors, likelihood ratios,
 information in bits, masked-four-mer weighting, geometry and comparable tails.
-The vX benchmark exact-hit policy keeps model populations, priors, motifs and
+The VDJmatch benchmark exact-hit policy keeps model populations, priors, motifs and
 graphs fixed. Historical diagnostics below specify their own exclusion rules.
 
 Stem4 kernel

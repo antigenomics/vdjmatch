@@ -1,4 +1,4 @@
-"""Evidence reduction for the frozen vX research score."""
+"""Evidence reduction for the VDJmatch score."""
 
 from collections import Counter
 

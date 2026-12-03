@@ -1,7 +1,7 @@
 Command-line interface
 ======================
 
-Use ``vdjmatch annotate --help`` for ordinary vX annotation and
+Use ``vdjmatch annotate --help`` for ordinary VDJmatch annotation and
 ``vdjmatch COMMAND --help`` for options specific to another command.
 Start with :ref:`cli-annotate` for the query and reference input contract.
 
@@ -361,11 +361,11 @@ unlinked chains do not create a paired-receptor class.
 vdjmatch annotate
 -----------------
 
-Ordinary annotation uses vX for human and mouse TRA, TRB and paired-chain
+Ordinary annotation uses VDJmatch for human and mouse TRA, TRB and paired-chain
 queries. It writes ``.queries.tsv`` with input identities and dispositions,
 ``.selection.tsv`` with ranked evidence and ``.manifest.json`` with run and
 reference provenance. Supply a matching null bank to add calibrated calls.
-See :doc:`vx-formalism` for the score definition.
+See :doc:`score-formalism` for the score definition.
 
 .. code-block:: bash
 
@@ -381,10 +381,10 @@ lacks receptor species metadata. Metadata has ``path`` and optional
 discovery accepts TSV, CSV, text, gzip and Parquet repertoire tables with
 unique sample names.
 
-For a custom vX reference, provide species, junctions, resolvable V calls,
+For a custom VDJmatch reference, provide species, junctions, resolvable V calls,
 and complete ``epitope``, ``mhc_a``, ``mhc_b`` and ``mhc_class`` fields.
 Provide paired references as wide rows or link long TRA and TRB rows with
-``pair_id``. Paired vX also reports single-chain evidence for observed
+``pair_id``. Paired VDJmatch also reports single-chain evidence for observed
 TRA and TRB chains. Use ``--score-model kernel`` with peptide-only
 references or to reproduce the previous kernel outputs.
 
@@ -409,10 +409,10 @@ primary reference view. Use ``--reference-population all-valid`` to reproduce th
 all-valid reference population. Select the historical score explicitly when
 reproducing a kernel result.
 
-Calibrated vX calls
+Calibrated VDJmatch calls
 ~~~~~~~~~~~~~~~~~~~
 
-Repeat ``--vx-null-dir`` once for every primary locus in the run (TRA, TRB or
+Repeat ``--score-null-dir`` once for every primary locus in the run (TRA, TRB or
 paired). Use the same VDJdb release ZIP, species, reference population and
 exact-hit policy as the null score run. The paired tie policy defaults to the
 bank's policy when a bank is supplied, and to abstention otherwise.
@@ -420,7 +420,7 @@ Set the target FPR with ``--fpr`` (default ``0.01``). Null runs retain
 unsupported queries and calibrate the complete selection event for their locus.
 Paired inputs also report separate uncalibrated ``.TRA.selection.tsv`` and
 ``.TRB.selection.tsv`` evidence for the observed chains.
-See :doc:`vx-formalism` for the commands to build and apply a null bank.
+See :doc:`score-formalism` for the commands to build and apply a null bank.
 
 Alternative scoring and control calibration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -428,7 +428,7 @@ Alternative scoring and control calibration
 Use ``--score-model kernel`` for the retained stem4 scorer or add
 ``--details`` for its per-target evidence export. With the default
 ``--score-model auto``, legacy-only options such as ``--details`` select
-their corresponding scorer. Use ``--score-model vx`` to require vX and
+their corresponding scorer. Use ``--score-model scored`` to require VDJmatch and
 reject options specific to the older workflows.
 
 With the default ``--background vdjdb-other``, ``--control RAW_TABLE`` opts into
@@ -1283,7 +1283,7 @@ is recorded; callers must also pin the producing scorer, geometry, reference,
 model/seed, identity exclusion and query populations before recommending it.
 Calibration data must match the actual winning-label sample annotation path.
 A target of 1% measured null calls describes the declared null population.
-For ordinary vX annotation, use the matched null bank in :ref:`cli-annotate`.
+For ordinary VDJmatch annotation, use the matched null bank in :ref:`cli-annotate`.
 
 Recommended P-value/probability cutoffs are optional sample-query guidance.
 Principal benchmark evaluations use all eligible values: ROC/AP use continuous
@@ -1328,7 +1328,7 @@ null sample size. When this cutoff exists, ``--null-cases`` reports
 whose ``E_null`` is at or below the cutoff.
 By default, higher scores pass. An unbound recipe can
 instead use ``--lower-is-better``. Use ``--input-manifest`` for supported
-producer binding. See :doc:`vx-formalism` for the order-statistic argument.
+producer binding. See :doc:`score-formalism` for the order-statistic argument.
 The guarantee requires independent draws from the declared null
 population and the complete scorer, reference and decision rule frozen
 before examining the null. Keep the recipe for these assumptions and
@@ -2987,7 +2987,7 @@ them at an interface, which gives two named regions:
 
 :math:`F_\mu`, the **MHC-contacting framework region**
    The framework positions the contact atlas measures against MHC. Reached by
-   ``vdjmatch vx-fixed-target --target-v-regions cdr12-fmu``, which scores CDR1,
+   ``vdjmatch score-targets --target-v-regions cdr12-fmu``, which scores CDR1,
    CDR2 and :math:`F_\mu` and no CDR2.5 pseudo-loop.
 
 :math:`F_\pi`, the **pairing framework region**
@@ -3006,15 +3006,15 @@ prevalence at mean one, so each selected position counts for one scored column.
 Single-chain and paired replay
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``vdjmatch vx-base`` replays the frozen vX receptor score from a VDJdb snapshot
+``vdjmatch score`` replays the frozen VDJmatch receptor score from a VDJdb snapshot
 and writes a run directory holding ``base.npz``, ``queries.tsv``, ``targets.tsv``,
 ``memberships.tsv``, ``maxima.tsv`` and ``manifest.json``. ``vdjmatch
-paired-vx-base`` is the genuinely paired counterpart and accepts the same
+score`` is the genuinely paired counterpart and accepts the same
 contract. Both manifests record ``reduction_paths``, naming the reduction and
 radius route the search actually took, so a timing can be attributed to a code
 path rather than guessed from wall time.
 
-``vdjmatch vx-evalue`` and ``vdjmatch paired-vx-evalue`` calibrate and annotate
+``vdjmatch evalue`` and ``vdjmatch evalue`` calibrate and annotate
 the calls of such a run against a matched null source, single-chain and paired
 respectively.
 
@@ -3028,7 +3028,7 @@ Neighbourhood evidence
 ``vdjmatch evidence`` is the current neighbourhood-evidence command;
 ``vdjmatch evidence`` is its retained legacy name and is documented above.
 
-``vdjmatch vx-fixed-target`` scores declared target rectangles produced by a
+``vdjmatch score-targets`` scores declared target rectangles produced by a
 native comparator, for comparisons that fix the candidate set in advance.
 
 
@@ -3043,18 +3043,18 @@ stored, and its cost sits outside the downstream rebuild budget.
 Scoring with the de-novo geometry
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``vdjmatch annotate`` scores with the deployed vX geometry unless asked
+``vdjmatch annotate`` scores with the deployed VDJmatch geometry unless asked
 otherwise. Two options select the de-novo alternatives, and both are unset by
 default, so an ordinary run is unchanged:
 
-``--vx-matrix``
+``--score-matrix``
    The substitution table. The deployed ``clipped`` table is not a log-odds
    matrix -- its expected score under independence is positive, so it admits no
    Karlin--Altschul scale and its scores are not in bits. ``vdjam``, the
    rearrangement-derived table, does admit one. Run ``vdjmatch matrix-scale`` to
    measure the scale of any table on your own reference.
 
-``--vx-v-regions``
+``--score-regions``
    The germline regions the score covers. ``cdr12-fmu`` is the IMGT
    decomposition with no CDR2.5 pseudo-loop: CDR1, CDR2 and :math:`F_\mu`, the
    framework positions the structural atlas measures against MHC.

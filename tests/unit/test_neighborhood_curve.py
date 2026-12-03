@@ -187,7 +187,7 @@ def test_inverse_rank_integer_binning_preserves_fractional_controls_and_masks(mo
 
 
 def test_complete_query_tail_retains_tied_and_unsupported_neighborhood_searches():
-    from vdjmatch.cli.paired_vx_base import _maxima_table
+    from vdjmatch.cli.score import _maxima_table
     from vdjmatch.evalue.directional import null_tail_probabilities
 
     inf = np.inf
@@ -260,7 +260,7 @@ def test_native_rank_aggregates_preserve_the_dense_score(arm, control):
 def test_native_rank_replay_matches_legacy_blocks(monkeypatch, selected, arm, fractional, weighted, masked):
     import polars as pl
     from seqtree import gapblock
-    from vdjmatch.cli import paired_vx_base as replay
+    from vdjmatch.cli import score as replay
 
     rng = np.random.default_rng(23)
     distances = rng.integers(0, 10, size=(5, 48)).astype(float)

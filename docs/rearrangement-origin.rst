@@ -2,7 +2,7 @@ Rearrangement-aware substitution and indel models
 =================================================
 
 This research framework studies how recombination constrains sequence variation.
-The :doc:`frozen vX annotation score <vx-formalism>` specifies the substitution
+The :doc:`frozen VDJmatch annotation score <score-formalism>` specifies the substitution
 and gap costs shipped as the default in VDJmatch 1.3.
 
 **Rearrangement origin changes the meaning of a substitution matrix.**
