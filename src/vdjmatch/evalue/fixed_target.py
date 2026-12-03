@@ -69,6 +69,8 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
     from ..cli.score import _regional_corrections
     from ..match.geometry import (distance_matrix, paired_distance_matrix,
                                   precompute_v_loop_distances)
+    from ..match.score_rule import (block_extras, deployed_scale, junction_shaping,
+                                    loci_for, profiles_or_flat)
 
     # The candidate carries the contact weighting too, so the two arms compose: the target
     # side is then scored with this table *and* this germline weighting, which is what a
@@ -82,41 +84,23 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
     if not len(rows) or not len(cols):
         return target
     geometry = paired_distance_matrix if len(chains) == 2 else distance_matrix
-    scale = 4 / candidate["distance_units"][0]
+    scale = deployed_scale(candidate)
     reference = [[r_seq[i, column] for i in cols] for column in range(len(chains))]
     reference_v = [[indices[1][column][i] for i in cols] for column in range(len(chains))]
-    if position_weighting not in ("uniform", "ndn", "auto"):
-        raise ValueError("target position weighting must be uniform, ndn or auto")
-    loci = ["TRA" if chain == "a" else "TRB" for chain in chains]
-    if position_weighting == "auto":
-        from ..match.regions import shapes_the_junction
-        shaped = [shapes_the_junction(locus, species) for locus in loci]
-    else:
-        shaped = [position_weighting == "ndn"] * len(loci)
-    weighted = any(shaped)
-    extra = {}
-    if len(chains) == 2 and interface_weight:
-        extra["interface_weight"] = interface_weight
-    reference_profiles = ([_ndn_profiles(reference[c], reference_v[c], loci[c])
-                           if shaped[c] else [None] * len(cols)
-                           for c in range(len(chains))] if weighted else None)
-    if weighted:
-        names = (["query_profiles"], ["query_profiles_alpha", "query_profiles_beta"])[len(chains) - 1]
-        refs = (["reference_profiles"],
-                ["reference_profiles_alpha", "reference_profiles_beta"])[len(chains) - 1]
-        for name, profile in zip(refs, reference_profiles):
-            extra[name] = profile
-    regions = [_regional_corrections(candidate, "TRA" if chain == "a" else "TRB")
-               for chain in chains]
+    loci = loci_for(chains)
+    shaped = junction_shaping(position_weighting, species, loci)
+    reference_profiles = [profiles_or_flat(shaped[c], reference[c], reference_v[c], loci[c])
+                          for c in range(len(chains))]
+    regions = [_regional_corrections(candidate, locus) for locus in loci]
     step = max(1, 4_000_000 // len(cols))
     for start in range(0, len(rows), step):
         block_rows = rows[start:start + step]
         query = [[q_seq[i, column] for i in block_rows] for column in range(len(chains))]
         query_v = [[indices[0][column][i] for i in block_rows] for column in range(len(chains))]
-        if weighted:
-            for name, c in zip(names, range(len(chains))):
-                extra[name] = (_ndn_profiles(query[c], query_v[c], loci[c]) if shaped[c]
-                               else [None] * len(block_rows))
+        query_profiles = [profiles_or_flat(shaped[c], query[c], query_v[c], loci[c])
+                          for c in range(len(chains))]
+        extra = block_extras(shaped, chains, query=query_profiles,
+                             reference=reference_profiles, interface_weight=interface_weight)
         block = np.asarray(geometry(*query, *reference, *query_v, *reference_v,
                                     species=species, matrix=matrix,
                                     v_loop_distances=candidate, allow_short=True, **extra),
@@ -127,10 +111,3 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
             block += region_cost[np.ix_(qi, ri)]
         target[np.ix_(block_rows, cols)] = block * scale
     return target
-
-
-def _ndn_profiles(junctions, v_calls, locus):
-    """One :func:`regions.ndn_weights` row per junction, with the J call unknown."""
-    from ..match.regions import ndn_weights
-
-    return [ndn_weights(len(j), v, None, locus) for j, v in zip(junctions, v_calls)]

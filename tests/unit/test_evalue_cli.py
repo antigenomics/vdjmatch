@@ -142,7 +142,10 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
     assert cli([*command, "--neighborhood", "hard", "--neighborhood-distance", "hamming",
                 "--maxima-only", "--null-source", "synthetic", "--output-dir", str(hamming)]) == 0
     _, hamming_binding, *_ = _source(hamming)
-    assert hamming_binding["competitive_rule"]["distance"] == {"scoring_geometry": "hamming"}
+    # The receipt records the whole declared rule, the inert parts included: a reader has to
+    # be able to see that the junction was unshaped and the interface term off, not infer it.
+    assert hamming_binding["competitive_rule"]["distance"] == {
+        "scoring_geometry": "hamming", "position_weighting": "uniform", "interface_weight": 0.0}
     assert "vdjmatch.match.alignment" in hamming_binding["score_sources_sha256"]
     with pytest.raises(SystemExit) as error:
         cli([*calibrated, str(hamming)])

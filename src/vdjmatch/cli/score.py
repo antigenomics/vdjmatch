@@ -74,6 +74,26 @@ def register(subparsers):
                         help="Explicit integer substitution-cost TSV for native neighborhood geometry")
     parser.add_argument("--search-targets", type=Path,
                         help="Neighborhood replay: restrict winning labels to exact pMHC tuples in a TSV")
+    parser.add_argument("--score-matrix", choices=("clipped", "blosum62", "vdjam", "minmax", "mj"),
+                        default=None,
+                        help="Substitution table. The deployed 'clipped' table is not a log-odds "
+                             "matrix and admits no Karlin-Altschul scale; 'vdjam', the "
+                             "rearrangement-derived table, does. Changing it changes the distance "
+                             "unit, which the margins and caps track.")
+    parser.add_argument("--score-regions", choices=("cdr12plus", "cdr12", "double-cdr12",
+                                                    "cdr12plus-mhc", "cdr12-fmu"), default=None,
+                        help="Germline regions the score covers. 'cdr12-fmu' is the IMGT "
+                             "decomposition with no CDR2.5 pseudo-loop: CDR1, CDR2 and F_mu, the "
+                             "framework positions measured against MHC.")
+    parser.add_argument("--score-position-weighting", choices=("uniform", "ndn", "auto"),
+                        default="uniform",
+                        help="Shape the junction term by the non-templated share of each position "
+                             "times its informativeness. 'auto' applies it where the recombination "
+                             "model says the locus carries a D segment.")
+    parser.add_argument("--score-interface-weight", type=float, default=0.0,
+                        help="Weight of the measured alpha-beta contact term. A property of two "
+                             "chains together, so it is absent on a single chain rather than "
+                             "approximated there.")
     parser.add_argument("--calibrated-distance", action="store_true",
                         help="Score ball distance as log2 odds of sharing the target, calibrated per target on the fixed catalogue")
     parser.add_argument("--reference-balanced", action="store_true",
@@ -294,12 +314,25 @@ def _coded(codes, sequences, missing=-1):
 
 
 def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns, locus, native_only=False,
-                     scoring_geometry="native", affine_options=None, cost_table_scale=None):
+                     scoring_geometry="native", affine_options=None, cost_table_scale=None,
+                     position_weighting="uniform", interface_weight=0.0):
+    """Query-by-reference distance blocks, under the run's declared scoring rule.
+
+    ``position_weighting`` and ``interface_weight`` are the same two terms the
+    fixed-rectangle path takes, resolved by the same :mod:`vdjmatch.match.score_rule`, so
+    the ordinary search scores what a matched comparison scores.
+    """
     import numpy as np
     from ..evalue.equal_tail import _eligible
     from ..match.geometry import distance_matrix, paired_distance_matrix
+    from ..match.score_rule import (block_extras, junction_shaping, loci_for,
+                                    profiles_or_flat)
 
     chains = CHAINS[locus]
+    loci = loci_for(chains)
+    shaped = junction_shaping(position_weighting, context.get("species", "mouse"), loci)
+    if (any(shaped) or interface_weight) and scoring_geometry != "native":
+        raise ValueError("a shaped junction and the paired interface need the native geometry")
     distance = paired_distance_matrix if locus == "paired" else distance_matrix
     native_options = dict(species=context.get("species", "mouse"), threads=threads, v_loop_distances=context,
                           allow_short=True)
@@ -311,6 +344,9 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     ]
     refs = [fixed["cdr3" + chain].to_list() for chain in chains]
     ref_alleles = [fixed["native" + chain].to_list() for chain in chains]
+    # The reference side does not change between blocks, so its profiles are built once.
+    reference_profiles = [profiles_or_flat(shaped[c], refs[c], ref_alleles[c], loci[c])
+                          for c in range(len(chains))]
     if cost_table_scale is not None and not eligible.is_empty():
         bound = 0
         for chain, sequences in zip(chains, refs, strict=True):
@@ -329,7 +365,13 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
         sequences = [part["cdr3" + chain].to_list() for chain in chains]
         alleles = [part["native" + chain].to_list() for chain in chains]
         if scoring_geometry == "native":
-            native = distance(*sequences, *refs, *alleles, *ref_alleles, **native_options).astype(float)
+            extras = block_extras(
+                shaped, chains, interface_weight=interface_weight,
+                query=[profiles_or_flat(shaped[c], sequences[c], alleles[c], loci[c])
+                       for c in range(len(chains))],
+                reference=reference_profiles)
+            native = distance(*sequences, *refs, *alleles, *ref_alleles,
+                              **native_options, **extras).astype(float)
         else:
             native = _experimental_distances(
                 sequences, refs, alleles, ref_alleles, native_options, scoring_geometry, affine_options,
@@ -1040,10 +1082,19 @@ def main(args):
         if null_source is None:
             null_source = "withheld"
     digests = {name: sha256(path) for name, path in inputs.items()}
-    context = precompute_v_loop_distances(species=species, v_regions="cdr12" if neighborhood else "cdr12plus",
-                                          **({"matrix": cost_table} if cost_table is not None else {}))
-    distance_options = {"scoring_geometry": distance_rule or "native"}
-    if cost_table is not None:
+    regions = getattr(args, "score_regions", None) or ("cdr12" if neighborhood else "cdr12plus")
+    score_matrix = getattr(args, "score_matrix", None)
+    if cost_table is not None and score_matrix is not None:
+        raise ValueError("--neighborhood-cost-table and --score-matrix both set the table")
+    table = cost_table if cost_table is not None else score_matrix
+    context = precompute_v_loop_distances(species=species, v_regions=regions,
+                                          **({"matrix": table} if table is not None else {}))
+    distance_options = {"scoring_geometry": distance_rule or "native",
+                        "position_weighting": getattr(args, "score_position_weighting", "uniform"),
+                        "interface_weight": getattr(args, "score_interface_weight", 0.0)}
+    if table is not None:
+        # Whatever the table, distances reach the reducer in the deployed unit, so the
+        # margins and caps published against it keep their meaning.
         distance_options["cost_table_scale"] = context["distance_units"][0] / 4
     if distance_rule == "affine-cdr3":
         from ..match.alignment import native_affine_cdr3_options
