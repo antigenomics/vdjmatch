@@ -214,7 +214,7 @@ def test_stem4_threshold_errors_precede_input_loading():
 
 @pytest.mark.parametrize('family',['unit','v-unit','weighted','v-weighted'])
 def test_graded_bulk_preserves_source_rows_reads_and_j(family):
-    from vdjmatch.aggregate.repertoire_enrichment import exact_reference_counts
+    from vdjmatch.aggregate.bet import exact_reference_counts
     observations=pl.DataFrame(dict(junction_aa=['CASSF']*4,
         v=['TRBV19','TRBV19','TRBV5-1','TRBV19'],
         j=['TRBJ2-7']*3+['TRBJ1-1'],count=[2,3,5,11]))
@@ -232,7 +232,7 @@ def test_graded_bulk_preserves_source_rows_reads_and_j(family):
 @pytest.mark.parametrize('family',['unit','v-unit','weighted','v-weighted'])
 def test_bulk_reverse_search_matches_forward_memberships(family):
     from vdjmatch.api import Annotator
-    from vdjmatch.aggregate.repertoire_enrichment import exact_reference_counts
+    from vdjmatch.aggregate.bet import exact_reference_counts
     from vdjmatch.match.scope import graded_family_params
     obs=pl.DataFrame(dict(junction_aa=['CASSF','CASRF','CASSAF','CASSF'],
         v=['TRBV5-1','TRBV5-1','TRBV19','unknown'],j=['TRBJ2-7','TRBJ2-7','unknown','TRBJ2-7'],count=[2,3,5,7]))

@@ -18,7 +18,7 @@ from vdjmatch.cli.__main__ import main
     ['reference-rule-scores', '--vdjdb', 'ref.tsv', '--locus', 'TRB', '--output-prefix', 'out'],
     ['paired-evidence-order', 'pairs.tsv', '--output', 'out.tsv'],
     ['reference-structure', '--vdjdb', 'ref.tsv', '--locus', 'TRB', '--output-prefix', 'out'],
-    ['repertoire-enrichment', 'sample.tsv', '--vdjdb', 'ref.tsv', '--control', 'control.tsv', '--output-prefix', 'out'],
+    ['bet', 'sample.tsv', '--vdjdb', 'ref.tsv', '--control', 'control.tsv', '--output-prefix', 'out'],
 ])
 def test_cli_allocation_budget(arguments):
     original = argparse.ArgumentParser.parse_args
@@ -76,6 +76,6 @@ def test_repertoire_table_budget_is_parallel_only_for_reference_null(null,expect
         return options
     with patch('vdjtools.cores.available_cores',return_value=3), patch.object(
             argparse.ArgumentParser,'parse_args',parse), patch.dict(os.environ,POLARS_MAX_THREADS='3'):
-        assert main(['repertoire-enrichment','unused','--vdjdb','unused','--control','unused',
+        assert main(['bet','unused','--vdjdb','unused','--control','unused',
                      '--output-prefix','unused','--threads','3','--null',null])==0
     assert observed==[expected]

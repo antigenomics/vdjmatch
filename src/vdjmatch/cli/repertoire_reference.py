@@ -4,7 +4,7 @@ from pathlib import Path
 
 def _genes(frame,locus,*,species='human'):
     import polars as pl
-    from .repertoire_enrichment import _single_v
+    from .bet import _single_v
     from ..evalue.mock_reference import _modal_gene
     frame=_single_v(frame,'v',species=species,locus=locus)
     frame=frame.with_columns(pl.col('j').str.replace(r'\*.*$','').alias('j'))
@@ -84,11 +84,11 @@ def main(a):
     from vdjtools.biomarker.stats import fdr_bh
     from .. import db,io
     from ..aggregate.candidates import PMHC
-    from ..aggregate.repertoire_enrichment import reference_enrichment
+    from ..aggregate.bet import reference_enrichment
     from ..evalue.mock_reference import compute_pgen,load_pgen_features,_pgen_model_identity
     from ..io.airr import _read_table
     from ..runner.annotation import _validate_output_paths
-    from .repertoire_enrichment import _repertoire_strata
+    from .bet import _repertoire_strata
 
     started=time.monotonic()
     if a.mock_replicates<200 or a.seed<0 or a.threads<1:

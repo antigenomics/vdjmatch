@@ -410,7 +410,7 @@ all-valid reference population. Select the historical score explicitly when
 reproducing a kernel result.
 
 Calibrated VDJmatch calls
-~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Repeat ``--score-null-dir`` once for every primary locus in the run (TRA, TRB or
 paired). Use the same VDJdb release ZIP, species, reference population and
@@ -2378,7 +2378,7 @@ calibration does not establish confidence for this label policy.
 Strict repertoire enrichment
 ----------------------------
 
-``repertoire-enrichment`` evaluates each repertoire independently against fresh
+``bet`` evaluates each repertoire independently against fresh
 Pgen-matched real-control draws. The metadata TSV must have unique ``sample_id``
 and ``path`` columns; paths resolve relative to the metadata file. Input counts
 are read counts. Source receptor records and their counts remain distinct even
@@ -2393,7 +2393,7 @@ established allele-pooled event law for complete inputs.
 
 .. code-block:: console
 
-   vdjmatch repertoire-enrichment samples.tsv --vdjdb reference.zip \
+   vdjmatch bet samples.tsv --vdjdb reference.zip \
      --control control.tsv.gz --species human --locus TRB --threads 4 \
      --mock-replicates 200 --seed 0 --output-prefix fresh
 
@@ -2504,7 +2504,7 @@ ordinary source model remains unchanged.
 Reference-null repertoire enrichment (M3)
 -----------------------------------------
 
-``repertoire-enrichment --null reference`` holds each observed repertoire fixed
+``bet --null reference`` holds each observed repertoire fixed
 and replaces the epitope-reference receptors with fresh Pgen-matched controls.
 The older ``--null repertoire`` mode above retains its original semantics.
 The reference-null defaults are curated references and exact marginal
@@ -2521,7 +2521,7 @@ matching when explicitly required.
 
 .. code-block:: console
 
-   vdjmatch repertoire-enrichment samples.tsv --null reference \
+   vdjmatch bet samples.tsv --null reference \
      --vdjdb reference.zip --control control.tsv.gz --locus TRB \
      --mock-policy pgen --pgen-mismatches 0 --mismatches 1 \
      --mock-replicates 200 --seed 0 --threads 4 \
@@ -2678,7 +2678,7 @@ predicates. The native integer budget is rounded down; a sub-integer budget
 becomes exact matching. Only the dimensionless factor is selected.
 
 Fuzzy kernel comparisons use the existing ``stem4`` and ``gapblock`` modes
-of reference-null ``repertoire-enrichment`` described below.
+of reference-null ``bet`` described below.
 
 ``--matcher stem4 --min-score THRESHOLD`` applies the existing fixed stem4
 scorer with an explicit positive dimensionless threshold (strictly greater).
@@ -2792,7 +2792,7 @@ pair outside selected model support raises an explicit error. The manifest
 records the profile kind and freezes the shipped parameter asset or supplied report.
 
 
-Reference-null ``repertoire-enrichment`` accepts ``--chain-mode tra|trb|union|intersection|all``.
+Reference-null ``bet`` accepts ``--chain-mode tra|trb|union|intersection|all``.
 For bulk single-chain inputs, ``--single-chain-unit junction-vj`` (default)
 merges identical amino-acid junction/V/J rows and sums their abundance.
 Use ``--single-chain-unit source-row`` when each input row is the experimental
@@ -2886,7 +2886,7 @@ summed abundance (reads in bulk data, supplied cell counts in single-cell data).
 Existing unsuffixed call flags describe receptor counts. Each endpoint uses the
 selected correction family separately; positive excess is required for a call.
 
-For cohorts that fit in memory, reference-null ``repertoire-enrichment --batch-samples``
+For cohorts that fit in memory, reference-null ``bet --batch-samples``
 shares each seeded mock draw and native search across samples. It preserves
 per-sample receptor identities, counts, null statistics and the selected BH family.
 The default still loads and processes one sample at a time.
@@ -2932,6 +2932,38 @@ same-receptor, same-pMHC and HLA compatibility; any-target support is descriptiv
 and does not inherit a calibrated exposure P value from chain enrichment.
 
 .. _cli-inventory:
+
+vdjmatch dist
+-------------
+
+Receptor-to-receptor distances under the run's declared scoring rule, as a long
+table to join against. ``vdjmatch search`` matches sequences; ``dist`` carries the
+V genes too, so what it reports is the geometry the score is actually built on:
+
+.. code-block:: sh
+
+   vdjmatch dist queries.tsv --reference catalogue.tsv \
+     --species human --locus TRB --radius 12 \
+     --id-col clone_id --reference-id-col reference_key \
+     --threads 8 --output pairs.tsv
+
+Both inputs are TSVs naming a junction column and a V-call column; ``--locus
+paired`` reads a second pair of columns for the alpha chain. Output is one row per
+surviving pair --- ``query``, ``reference``, ``distance`` --- and ``--radius`` keeps
+only pairs at most that far apart, with no radius keeping the whole plane. Queries
+are streamed in blocks sized so one distance plane stays bounded whatever the
+reference size, and each block is a single native batch.
+
+Distances are reported in the deployed unit, where one maximal substitution costs
+4, **whatever table ``--score-matrix`` names**. The graded ``vdjam`` table puts a
+maximal substitution at 1885 internally, so without that conversion a radius would
+mean a different thing under each table; with it, the same ``--radius`` is the same
+geometric statement everywhere and the tables can be compared directly.
+
+The scoring-rule options are shared with ``vdjmatch score`` and ``vdjmatch bet``,
+so a script can pin one rule and pass it unchanged to each command:
+``--score-matrix``, ``--score-regions``, ``--score-position-weighting`` and
+``--score-interface-weight``.
 
 Complete subcommand inventory
 -----------------------------
@@ -3014,9 +3046,9 @@ contract. Both manifests record ``reduction_paths``, naming the reduction and
 radius route the search actually took, so a timing can be attributed to a code
 path rather than guessed from wall time.
 
-``vdjmatch evalue`` and ``vdjmatch evalue`` calibrate and annotate
-the calls of such a run against a matched null source, single-chain and paired
-respectively.
+``vdjmatch blast`` reports the winning label for each query of such a run, with its
+E-value against a matched null source and its abstention when the evidence does not
+clear the declared false-call rate.
 
 ``vdjmatch mouse-paired-rank`` ranks paired mouse queries against a fixed VDJdb
 release, and ``vdjmatch paired-assay-score`` ranks one annotated paired-chain

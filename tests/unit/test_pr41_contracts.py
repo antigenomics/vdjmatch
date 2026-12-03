@@ -5,7 +5,7 @@ import pytest
 
 
 def test_callback_measurements_follow_supplied_target_order():
-    from vdjmatch.aggregate.repertoire_enrichment import matched_enrichment
+    from vdjmatch.aggregate.bet import matched_enrichment
     obs=pl.DataFrame(dict(sample_id=['s'],query_id=[0],count=[7],pgen_bin=[-8]))
     ctrl=pl.DataFrame(dict(query_id=[1],event_weight=[1],pgen_bin=[-8]))
     targets=pl.DataFrame(dict(epitope=['Y','X']))

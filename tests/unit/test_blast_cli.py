@@ -3,7 +3,7 @@ import json
 import polars as pl
 import pytest
 
-from vdjmatch.cli.evalue_cli import _source, main
+from vdjmatch.cli.blast import _source, main
 from vdjmatch.db.cache import sha256
 
 
@@ -76,7 +76,7 @@ def test_bound_evalue_rejects_tampered_export_and_fold_input(tmp_path):
 
 
 def test_literal_tie_calibration_binds_the_complete_call_policy(tmp_path):
-    from vdjmatch.cli.evalue_cli import _calibrate
+    from vdjmatch.cli.blast import _calibrate
 
     null = tmp_path / "null"
     strict = tmp_path / "strict"
@@ -129,7 +129,7 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
     assert (full["target"].str.contains("DEMO_A")).all()
     assert binding["competitive_rule"]["neighborhood"] == "hard"
     assert "vdjmatch.evalue.neighborhood" in binding["score_sources_sha256"]
-    calibrated = ["evalue", str(tmp_path / "query"), "--target-fpr", ".5", "--confidence", ".75",
+    calibrated = ["blast", str(tmp_path / "query"), "--target-fpr", ".5", "--confidence", ".75",
                   "--output-prefix", str(tmp_path / "calibrated"), "--null-dir"]
     assert cli([*calibrated, str(tmp_path / "hard")]) == 0
     calls = pl.read_csv(tmp_path / "calibrated.calls.tsv", separator="\t")
@@ -308,7 +308,7 @@ def test_neighborhood_cost_table_changes_scores_and_binds_calibration(tmp_path, 
     after, maxima_binding, *_ = _source(balanced_maxima)
     assert before.equals(after) and maxima_binding == balanced_binding
     with pytest.raises(SystemExit) as error:
-        cli(["evalue", str(matrix), "--null-dir", str(null), "--target-fpr", ".5",
+        cli(["blast", str(matrix), "--null-dir", str(null), "--target-fpr", ".5",
              "--confidence", ".75", "--output-prefix", str(tmp_path / "calibrated")])
     assert error.value.code == 2
     assert "query and null VDJmatch inputs must match" in capsys.readouterr().err

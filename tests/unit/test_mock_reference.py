@@ -482,7 +482,7 @@ def test_profile_strata_corrects_against_selected_vj_probabilities():
 
 def test_binned_draws_clip_low_mass_preserve_size_and_allow_repeats():
     from vdjmatch.evalue.mock_reference import sample_stratified_panels
-    from vdjmatch.aggregate.repertoire_enrichment import exact_reference_counts
+    from vdjmatch.aggregate.bet import exact_reference_counts
     ref=pl.DataFrame(dict(group_id=['X']*3,junction_aa=['CASSF','CASRF','CATRF'],v=['V']*3,j=['J']*3,pgen_bin=[-80]*3))
     control=pl.DataFrame(dict(junction_aa=['CAAF'],v=['V'],j=['J'],pgen_bin=[-20],event_weight=[10000000]))
     draws=sample_stratified_panels(ref,control,replicates=2,seed=42)

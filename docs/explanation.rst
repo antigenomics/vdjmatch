@@ -174,7 +174,7 @@ the complete decision to null queries. A sum of observed query P-values
 does not estimate the number of false calls.
 
 Paired decisions with VDJmatch and the previous kernel
--------------------------------------------------
+------------------------------------------------------
 
 VDJmatch ranks the full peptide–MHC target. For paired-chain annotation its primary
 score uses genuine reference pairs. Separate TRA and TRB tables report

@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from . import cpu_budget
+from .rule_options import add_rule_options
 from ..config import NEIGHBORHOOD_ARMS
 
 
@@ -74,26 +75,7 @@ def register(subparsers):
                         help="Explicit integer substitution-cost TSV for native neighborhood geometry")
     parser.add_argument("--search-targets", type=Path,
                         help="Neighborhood replay: restrict winning labels to exact pMHC tuples in a TSV")
-    parser.add_argument("--score-matrix", choices=("clipped", "blosum62", "vdjam", "minmax", "mj"),
-                        default=None,
-                        help="Substitution table. The deployed 'clipped' table is not a log-odds "
-                             "matrix and admits no Karlin-Altschul scale; 'vdjam', the "
-                             "rearrangement-derived table, does. Changing it changes the distance "
-                             "unit, which the margins and caps track.")
-    parser.add_argument("--score-regions", choices=("cdr12plus", "cdr12", "double-cdr12",
-                                                    "cdr12plus-mhc", "cdr12-fmu"), default=None,
-                        help="Germline regions the score covers. 'cdr12-fmu' is the IMGT "
-                             "decomposition with no CDR2.5 pseudo-loop: CDR1, CDR2 and F_mu, the "
-                             "framework positions measured against MHC.")
-    parser.add_argument("--score-position-weighting", choices=("uniform", "ndn", "auto"),
-                        default="uniform",
-                        help="Shape the junction term by the non-templated share of each position "
-                             "times its informativeness. 'auto' applies it where the recombination "
-                             "model says the locus carries a D segment.")
-    parser.add_argument("--score-interface-weight", type=float, default=0.0,
-                        help="Weight of the measured alpha-beta contact term. A property of two "
-                             "chains together, so it is absent on a single chain rather than "
-                             "approximated there.")
+    add_rule_options(parser)
     parser.add_argument("--calibrated-distance", action="store_true",
                         help="Score ball distance as log2 odds of sharing the target, calibrated per target on the fixed catalogue")
     parser.add_argument("--reference-balanced", action="store_true",

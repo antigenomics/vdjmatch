@@ -310,9 +310,9 @@ Reference graph morphology
 Reference-null repertoire inference
 -----------------------------------
 
-See :func:`vdjmatch.api.repertoire_enrichment` above.
+See :func:`vdjmatch.api.bet` above.
 
-.. autofunction:: vdjmatch.aggregate.repertoire_enrichment.reference_enrichment
+.. autofunction:: vdjmatch.aggregate.bet.reference_enrichment
 
 See :func:`vdjmatch.evalue.mock_reference.iter_epitope_mocks` above.
 
@@ -358,7 +358,7 @@ legacy reproduction is explicit.
 
 :func:`vdjmatch.evalue.mock_reference.sample_stratified_panels` draws fresh panels.
 
-.. autofunction:: vdjmatch.aggregate.repertoire_enrichment.exact_reference_counts
+.. autofunction:: vdjmatch.aggregate.bet.exact_reference_counts
 
 Candidate reduction batches
 ---------------------------

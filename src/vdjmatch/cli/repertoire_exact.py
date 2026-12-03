@@ -175,7 +175,7 @@ def main(a):
     from ..db.cache import sha256
     from ..io.airr import _read_table
     from ..aggregate.candidates import PMHC
-    from ..aggregate.repertoire_enrichment import exact_reference_counts,kernel_reference_counts
+    from ..aggregate.bet import exact_reference_counts,kernel_reference_counts
     from ..evalue.mock_reference import compiled_reference_strata,sample_stratified_panels,_pgen_model_identity
     from ..runner.annotation import _validate_output_paths
     from vdjtools.cores import kernel_threads

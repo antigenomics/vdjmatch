@@ -1,14 +1,41 @@
-"""Calibrate and annotate VDJmatch calls with a matched null source."""
+r"""The winning target for each query, with its E-value and its abstention.
+
+This is BLAST's question asked of a receptor: of every target in the database, which
+one does this query align to best, and how often would a sequence that means nothing
+score at least that well? The second half is the E-value, and it is reported the way
+BLAST reports it -- as an expected count of chance hits, not as a probability -- except
+that it is read off a matched null population rather than from Karlin--Altschul
+asymptotics, because the composite evidence score is a sum of log-odds terms rather
+than a single ungapped alignment. ``vdjmatch matrix-scale`` is where the analytic
+:math:`\lambda` lives, for the junction term that does admit one.
+
+Takes an ordinary ``vdjmatch score`` run and a matched null run of the same scorer,
+reference and exact-hit policy. BLAST's option spellings (``--out``, ``--outfmt``) are
+accepted for the ones that have a counterpart here.
+"""
 from pathlib import Path
+
+#: BLAST's tabular ``-outfmt 6`` column order, restricted to the fields a receptor
+#: search actually determines. A receptor hit has no percent identity or gap-open count
+#: of its own -- the alignment is scored whole, over regions a plain sequence alignment
+#: does not have -- so those BLAST columns are left out rather than invented.
+OUTFMT6 = ("qseqid", "sseqid", "score", "evalue")
 
 
 def register(subparsers):
-    parser = subparsers.add_parser("evalue", help=__doc__)
+    parser = subparsers.add_parser("blast", help="rank targets by evidence in bits and report an E-value")
     parser.add_argument("queries", type=Path, help="Ordinary score output directory")
     parser.add_argument("--null-dir", type=Path, required=True, help="Matching score output with --null-source")
-    parser.add_argument("--target-fpr", type=float, required=True)
-    parser.add_argument("--confidence", type=float, required=True)
-    parser.add_argument("--output-prefix", type=Path, required=True)
+    parser.add_argument("--target-fpr", type=float, required=True,
+                        help="false-call rate the acceptance cutoff is set to; this is what "
+                             "decides the abstention, and is separate from the E-value reported "
+                             "beside each call")
+    parser.add_argument("--confidence", type=float, required=True,
+                        help="confidence the cutoff holds that rate on the null population")
+    parser.add_argument("--outfmt", choices=("full", "6", "7"), default="full",
+                        help="full keeps every call column; 6 is BLAST's headerless tabular "
+                             f"({', '.join(OUTFMT6)}); 7 is 6 with the run recorded in # lines")
+    parser.add_argument("--output-prefix", "--out", type=Path, required=True, dest="output_prefix")
     parser.set_defaults(func=main)
 
 
@@ -99,7 +126,15 @@ def _calibrate(queries, binding, nulls, null_binding, source, target_fpr, confid
     recipe = fit_ordered_calls(nulls, target_fpr, confidence)
     accepted = apply_calibration(queries, recipe)
     calls, tails = null_tail_probabilities(accepted, nulls)
-    return calls.with_columns(tails["null_queries"], tails["null_tail_count"]), recipe
+    import polars as pl
+
+    # BLAST's E: the expected number of chance hits scoring at least this well. Here the
+    # chance population is the declared null, so the inclusive tail count divided by the
+    # number of null queries is that expectation directly, with no asymptotic form in
+    # between. Ties and unsupported queries stay in the denominator.
+    evalue = (tails["null_tail_count"].cast(pl.Float64)
+              / tails["null_queries"].cast(pl.Float64)).alias("evalue")
+    return calls.with_columns(tails["null_queries"], tails["null_tail_count"], evalue), recipe
 
 
 def main(args):
@@ -116,7 +151,7 @@ def main(args):
         raise ValueError("VDJmatch score inputs changed during calibration")
     prefix.parent.mkdir(parents=True, exist_ok=True)
     calls_path = Path(str(prefix) + ".calls.tsv")
-    calls.write_csv(calls_path, separator="\t")
+    _write_calls(calls, calls_path, getattr(args, "outfmt", "full"), recipe)
     Path(str(prefix) + ".manifest.json").write_text(json.dumps({
         "paired_binding": binding,
         "query_manifest_sha256": query_paths[args.queries / "manifest.json"],
@@ -129,3 +164,23 @@ def main(args):
         "calibration": recipe, "calls_sha256": sha256(calls_path),
     }, indent=2, allow_nan=False) + "\n")
     return 0
+
+
+def _write_calls(calls, path, outfmt, recipe):
+    """BLAST tabular where asked for, the complete call table otherwise."""
+    if outfmt == "full":
+        calls.write_csv(path, separator="\t")
+        return
+    import polars as pl
+
+    tabular = calls.select(
+        pl.col("query_id").alias("qseqid"), pl.col("target").alias("sseqid"),
+        pl.col("score"), pl.col("evalue"))
+    body = tabular.write_csv(separator="\t", include_header=False)
+    if outfmt == "6":
+        path.write_text(body)
+        return
+    header = ["# vdjmatch blast", f"# Fields: {', '.join(OUTFMT6)}",
+              f"# Cutoff: {recipe.get('cutoff')}", f"# Queries: {tabular.height}"]
+    path.write_text("\n".join(header) + "\n" + body + "# BLAST processed "
+                    f"{tabular.height} queries\n")

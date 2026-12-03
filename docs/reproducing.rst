@@ -51,10 +51,9 @@ The map
        today; they are driven by ``cluster_by_class.py`` and ``cluster_radius_replay.py``
        in the analysis repository against the installed package.
    * - Figure 5, Supplementary Figure S9
-     - ``vdjmatch score`` then ``vdjmatch evalue``
+     - ``vdjmatch score`` then ``vdjmatch blast``
      - The score and margin surfaces over each generated null bank, and the calibrated
-       call decision on top of them. ``score`` and ``evalue`` are the
-       genuinely paired counterparts.
+       call decision on top of them.
    * - Figure 6, Supplementary Figure S10
      - ``vdjmatch repertoire-exact``
      - One batched search per population, at the radius the row names.

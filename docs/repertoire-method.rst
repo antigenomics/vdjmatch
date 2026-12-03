@@ -87,7 +87,7 @@ measure different quantities.
 The probability route is explicit. Without ``--pgen-features``,
 ``repertoire-exact`` retains its model-calibrated Q/composition convention;
 ``--legacy`` selects historical reproduction. The flexible
-``repertoire-enrichment --null reference`` adapter retains historical model
+``bet --null reference`` adapter retains historical model
 selection when ``--model-source`` is omitted; pass ``--model-source isalgo``
 for its current-model comparison. These alternatives are not interchangeable
 nulls, and completed results retain their producing settings.
@@ -119,7 +119,7 @@ Historical matching comparisons
      - Paired single-cell cohort
    * - Shipping command
      - repertoire-exact
-     - repertoire-enrichment --null reference
+     - bet --null reference
    * - Current cohort choice
      - positional-blosum62, radius factor 0.30
      - Hamming <=1 substitution on each chain
@@ -207,7 +207,7 @@ Two algorithms, two null hypotheses
 ``repertoire-exact`` retains the bulk panel sampler and source-row/read units.
 It uses explicit marginal probability strata with ``--pgen-features`` and
 can reproduce historical joint probability strata with their original options.
-``repertoire-enrichment --null reference`` fixes the sample and generates mock
+``bet --null reference`` fixes the sample and generates mock
 target references using marginal full-junction Pgen. Interpret each result
 under its producing null, denominator and decision rule.
 

@@ -1,11 +1,11 @@
 import numpy as np
 import polars as pl
 import pytest
-from vdjmatch.aggregate.repertoire_enrichment import matched_enrichment
+from vdjmatch.aggregate.bet import matched_enrichment
 
 
 def test_requested_targets_preserve_full_fuzzy_model_and_mock_draws():
-    from vdjmatch.aggregate.repertoire_enrichment import reference_enrichment
+    from vdjmatch.aggregate.bet import reference_enrichment
     sample=pl.DataFrame(dict(receptor_id=['q','outer_ladder'],locus=['TRB']*2,
         junction_aa=['CASSLGRAYEQYF','C'+'W'*18+'F'],
         v=['TRBV19*01']*2,j=['TRBJ2-7*01']*2,count=[3,5]))
@@ -25,7 +25,7 @@ def test_requested_targets_preserve_full_fuzzy_model_and_mock_draws():
 
 def test_single_chain_source_rows_preserve_clonotype_endpoint():
     from vdjmatch.cli.repertoire_reference import _observations
-    from vdjmatch.aggregate.repertoire_enrichment import reference_enrichment
+    from vdjmatch.aggregate.bet import reference_enrichment
     frame=pl.DataFrame(dict(locus=['TRB']*3,cdr3=['CASSLGQAYEQYF']*3,
         v=['TRBV19*01']*3,j=['TRBJ2-7*01']*3,count=[7,3,2]))
     _,collapsed=_observations(frame,locus='TRB',species='human')
@@ -80,7 +80,7 @@ def test_repertoire_enrichment_cli_end_to_end(tmp_path,mismatches,missing_metada
     if missing_metadata=='unknown':
         reference.write_text(reference.read_text().replace('LLWNGPMAV','KLGGALQAK'))
     prefix=tmp_path/"fresh"
-    command=[sys.executable,"-m","vdjmatch.cli","repertoire-enrichment",str(metadata),"--vdjdb",str(reference),"--control",str(control),"--threads","1","--pgen-mismatches",str(mismatches),"--output-prefix",str(prefix)]
+    command=[sys.executable,"-m","vdjmatch.cli","bet",str(metadata),"--vdjdb",str(reference),"--control",str(control),"--threads","1","--pgen-mismatches",str(mismatches),"--output-prefix",str(prefix)]
     r=subprocess.run(command,text=True,capture_output=True,timeout=60)
     assert r.returncode==0,r.stdout+r.stderr
     summary=pl.read_csv(str(prefix)+".summary.tsv",separator="\t")
@@ -119,7 +119,7 @@ def test_pgen_batch_respects_requested_mass(monkeypatch):
 
 
 def test_v_ambiguity_policy():
-    from vdjmatch.cli.repertoire_enrichment import _single_v
+    from vdjmatch.cli.bet import _single_v
     frame=pl.DataFrame({'v':['TRBV2*01,TRBV2*02','TRBV2,TRBV3',None,''], 'count':[1,2,3,4]})
     result=_single_v(frame,'v')
     assert result['v'].to_list()==['TRBV2']*4
@@ -147,14 +147,14 @@ def test_streamed_mock_measurements_equal_precomputed_memberships():
 
 
 def test_floored_pgen_binning_includes_zero_and_extreme_tail():
-    from vdjmatch.cli.repertoire_enrichment import _repertoire_strata
+    from vdjmatch.cli.bet import _repertoire_strata
     x=pl.DataFrame(dict(junction_aa=['CASSF','CATSF','CARTF','CASRF'],pgen=[0.,2.**-112,2.**-61,2.**-20]))
     result=_repertoire_strata(x)
     assert dict(zip(result['junction_aa'],result['pgen_bin']))==dict(CASSF=-60,CATSF=-60,CARTF=-59,CASRF=-20)
 
 
 def test_control_allele_pooling_preserves_complete_baseline_and_missing_keys():
-    from vdjmatch.cli.repertoire_enrichment import _single_v
+    from vdjmatch.cli.bet import _single_v
     from vdjmatch.evalue.mock_reference import control_events
     frame=pl.DataFrame({'junction_aa':['CASSF']*2,'junction':['TGTGCCAGCAGCTTT']*2,
         'v':['TRBV19*01','TRBV19*02'],'j':['TRBJ1-1']*2})
@@ -165,7 +165,7 @@ def test_control_allele_pooling_preserves_complete_baseline_and_missing_keys():
 
 
 def test_mixed_control_population_selected_before_imputation():
-    from vdjmatch.cli.repertoire_enrichment import _single_v
+    from vdjmatch.cli.bet import _single_v
     from vdjmatch.evalue.mock_reference import control_events
     raw=pl.DataFrame({'junction_aa':['CASSF']*3,'v':['TRAV1-1*01','TRBV19*01',None],
         'j':['TRAJ1','TRBJ1-1','TRBJ1-1'],'occurrences':[10,2,3]})
@@ -176,7 +176,7 @@ def test_mixed_control_population_selected_before_imputation():
 
 
 def test_reference_mock_enrichment_counts_receptors_once_and_retains_no_hits():
-    from vdjmatch.aggregate import repertoire_enrichment as module
+    from vdjmatch.aggregate import bet as module
     assert hasattr(module,'reference_enrichment'), 'M3 reference enrichment is missing'
     sample=pl.DataFrame(dict(receptor_id=['r1','r1','r2'],locus=['TRA','TRB','TRB'],
         junction_aa=['CAVSF','CASSF','CATSF'],v=['TRAV1','TRBV2','TRBV2'],j=['TRAJ1','TRBJ1','TRBJ1'],count=[3,3,2]))
@@ -218,7 +218,7 @@ def test_reference_mode_cli_and_significance_options(tmp_path,supported,chain_mo
     (tmp_path/'metadata.tsv').write_text('sample_id\tpath\nS\tsample.tsv\n')
     (tmp_path/'reference.tsv').write_text('cdr3\tgene\tv\tj\tspecies\tepitope\tmhc_a\tmhc_b\tmhc_class\nCASSIIDAYEQYF\tTRB\tTRBV2\tTRBJ1-1\tHomoSapiens\tSYNTHETIC\tHLA-A*02:01\tB2M\tMHCI\n')
     (tmp_path/'control.tsv').write_text('junction_aa\tv\tj\toccurrences\nCASSIIDAYEQYF\t'+('TRBV3' if supported else 'TRBV2')+'\tTRBJ1-1\t100\n')
-    command=['repertoire-enrichment',str(tmp_path/'metadata.tsv'),
+    command=['bet',str(tmp_path/'metadata.tsv'),
         '--null','reference','--vdjdb',str(tmp_path/'reference.tsv'),'--control',str(tmp_path/'control.tsv'),
         '--pgen-mismatches','0','--threads','1','--significance','both','--chain-mode',chain_mode,'--output-prefix',str(tmp_path/'result')]
     if chain_mode=='all':command.extend(['--model-source','isalgo'])
@@ -270,7 +270,7 @@ def test_projected_control_read_preserves_population_and_keys(tmp_path):
 
 
 def test_exact_reference_panel_counts_preserve_source_rows_and_reads():
-    from vdjmatch.aggregate.repertoire_enrichment import exact_reference_counts
+    from vdjmatch.aggregate.bet import exact_reference_counts
     obs=pl.DataFrame(dict(junction_aa=['CASSF','CASSF','CASSF','CASRF'],
         v=['V1','V1','V1','V1'],j=['J1','J1','J2','J1'],count=[7,3,20,4]))
     panels=pl.DataFrame(dict(group_id=['X','X','X','Y'],replicate=[-1,0,1,-1],
@@ -285,7 +285,7 @@ def test_exact_reference_panel_counts_preserve_source_rows_and_reads():
 
 @pytest.mark.parametrize('mismatches,expected',[(0,['exact']),(1,['exact','one'])])
 def test_reference_lookup_zero_and_one_mismatch_memberships(mismatches,expected):
-    from vdjmatch.aggregate.repertoire_enrichment import reference_enrichment
+    from vdjmatch.aggregate.bet import reference_enrichment
     sample=pl.DataFrame(dict(receptor_id=['exact','one','two','wrong_v'],locus=['TRB']*4,
         junction_aa=['CASSF','CATSF','CATRF','CASSF'],v=['TRBV2']*3+['TRBV3'],j=['TRBJ1']*4,count=[2,3,5,7]))
     reference=pl.DataFrame(dict(group_id=['X'],locus=['TRB'],junction_aa=['CASSF'],v=['TRBV2'],j=['TRBJ1'],pgen_bin=[-10]))
@@ -305,7 +305,7 @@ def test_strict_beta_with_fuzzy_alpha_preserves_pairing(monkeypatch, fuzzy_locus
         scopes.append((queries.height,cases is not None))
         return original(queries,reference,cases,**options)
     monkeypatch.setattr(combined,"_kernel",capture)
-    from vdjmatch.aggregate.repertoire_enrichment import reference_enrichment
+    from vdjmatch.aggregate.bet import reference_enrichment
     sample=pl.DataFrame(dict(receptor_id=['pair','pair','beta_only','alpha_only'],locus=['TRA','TRB','TRB','TRA'],
         junction_aa=['CAVRDSNFQLIW','CASSLGRAYEQYF','CASSLGRAYEQYF','CAVRDSNFQLIW'],
         v=['TRAV12-2*01','TRBV19*01','TRBV19*01','TRAV12-2*01'],j=['TRAJ33*01','TRBJ2-7*01','TRBJ2-7*01','TRAJ33*01'],count=[5,5,3,2]))
@@ -356,7 +356,7 @@ def test_strict_beta_with_fuzzy_alpha_preserves_pairing(monkeypatch, fuzzy_locus
 
 
 def test_abundance_enrichment_can_differ_from_receptor_enrichment():
-    from vdjmatch.aggregate.repertoire_enrichment import reference_enrichment
+    from vdjmatch.aggregate.bet import reference_enrichment
     sample=pl.DataFrame(dict(receptor_id=['expanded','small'],locus=['TRB']*2,
         junction_aa=['CASSF','CATSF'],v=['TRBV2']*2,j=['TRBJ1']*2,count=[7,1]))
     reference=pl.DataFrame(dict(group_id=['X'],locus=['TRB'],junction_aa=['CASSF'],
@@ -371,14 +371,14 @@ def test_abundance_enrichment_can_differ_from_receptor_enrichment():
 @pytest.mark.parametrize('cutoff', [-1., float('nan'), float('inf')])
 def test_fuzzy_cutoff_rejected_before_cli_input_loading(cutoff):
     from types import SimpleNamespace
-    from vdjmatch.cli.repertoire_enrichment import main
+    from vdjmatch.cli.bet import main
     with pytest.raises(ValueError, match='finite nonnegative'):
         main(SimpleNamespace(tra_min_score=cutoff, tra_matcher='stem4'))
 
 
 @pytest.mark.parametrize('matcher,bound', [('hamming',None)])
 def test_bulk_panel_matchers_count_each_source_row_once(matcher,bound):
-    from vdjmatch.aggregate.repertoire_enrichment import exact_reference_counts
+    from vdjmatch.aggregate.bet import exact_reference_counts
     obs=pl.DataFrame(dict(junction_aa=['CASSIIDAYEQYF','CASSIIDAYEQYF','CASSMMDAYEQYF','CASSIIRAYEQYF','CASSIIDAYEQYF'],
         v=['V']*5,j=['J']*4+['wrong'],count=[2,3,7,11,100]))
     panels=pl.DataFrame(dict(group_id=['X','X','X','none'],replicate=[-1,-1,0,0],
@@ -395,7 +395,7 @@ def test_bulk_panel_matchers_count_each_source_row_once(matcher,bound):
 @pytest.mark.parametrize('kernel',['stem4','gapblock'])
 @pytest.mark.parametrize('targets',[None,['X']])
 def test_fuzzy_same_v_reducer_preserves_model_and_excludes_cross_v_support(kernel,targets):
-    from vdjmatch.aggregate.repertoire_enrichment import reference_enrichment
+    from vdjmatch.aggregate.bet import reference_enrichment
     obs=pl.DataFrame(dict(receptor_id=['same','different'],locus=['TRB']*2,
         junction_aa=['CASSIIDAYEQYF']*2,v=['TRBV19','TRBV7-9'],j=['TRBJ2-7']*2,count=[3,7]))
     ref=obs.head(1).select('locus','junction_aa','v','j').with_columns(pl.lit('X').alias('group_id'),pl.lit(-10).alias('pgen_bin'))
@@ -410,7 +410,7 @@ def test_fuzzy_same_v_reducer_preserves_model_and_excludes_cross_v_support(kerne
 
 
 def test_fixed_kernel_panel_counts_keep_cohort_rows_and_other_peptide_context(monkeypatch):
-    from vdjmatch.aggregate.repertoire_enrichment import kernel_reference_counts
+    from vdjmatch.aggregate.bet import kernel_reference_counts
     obs=pl.DataFrame(dict(sample_id=['A','A','A','B','B'],junction_aa=['CASSIIDAYEQYF','CASSIIDAYEQYF','CASSMMDAYEQYF','CASSMMDAYEQYF','CWWWWWWWWWWWF'],v=['TRBV19']*5,j=['TRBJ2-7']*5,count=[2,3,7,11,13]))
     panels=pl.DataFrame(dict(group_id=['X','X'],replicate=[-1,0],junction_aa=['CASSIIDAYEQYF','CASSMMDAYEQYF'],v=['TRBV19']*2,j=['TRBJ2-7']*2))
     inventory=pl.DataFrame(dict(group_id=['X'],epitope=['LLWNGPMAV'],mhc_a=['HLA-A*02:01'],mhc_b=['B2M'],mhc_class=['MHCI']))
@@ -436,7 +436,7 @@ def test_fixed_kernel_panel_counts_keep_cohort_rows_and_other_peptide_context(mo
 @pytest.mark.parametrize('anchored',[False,True])
 @pytest.mark.parametrize('target_groups',[None,['X']])
 def test_fuzzy_preserves_peptide_background_across_mhc_restrictions(anchored,target_groups):
-    from vdjmatch.aggregate.repertoire_enrichment import reference_enrichment
+    from vdjmatch.aggregate.bet import reference_enrichment
     from vdjmatch.runner.combined import _kernel
     from vdjmatch.match.geometry import precompute_v_loop_distances
     from vdjmatch.aggregate.candidates import PMHC
@@ -463,7 +463,7 @@ def test_fuzzy_preserves_peptide_background_across_mhc_restrictions(anchored,tar
 
 
 def test_fuzzy_keeps_reference_rows_requiring_production_v_geometry_imputation(monkeypatch):
-    from vdjmatch.aggregate.repertoire_enrichment import reference_enrichment
+    from vdjmatch.aggregate.bet import reference_enrichment
     import vdjmatch.evalue.kernel as kernel
     original=kernel.grouped_kernel_enrichment
     observed=[]
@@ -480,7 +480,7 @@ def test_fuzzy_keeps_reference_rows_requiring_production_v_geometry_imputation(m
 
 @pytest.mark.parametrize('matcher,factor',[('blosum62',.55),('positional-blosum62',.77)])
 def test_dimensionless_blosum_radius_recovers_low_cost_multiple_substitutions(matcher,factor):
-    from vdjmatch.aggregate.repertoire_enrichment import exact_reference_counts
+    from vdjmatch.aggregate.bet import exact_reference_counts
     obs=pl.DataFrame(dict(junction_aa=['CASSIIDAYEQYF','CASSMMDAYEQYF','CASSIIRAYEQYF'],v=['TRBV19']*3,j=['TRBJ2-7']*3,count=[2,3,5]))
     panels=obs.head(1).select('junction_aa','v','j').with_columns(pl.lit('X').alias('group_id'),pl.lit(-1).alias('replicate'))
     result=exact_reference_counts(obs,panels,matcher=matcher,radius_factor=factor)
@@ -494,7 +494,7 @@ def test_dimensionless_blosum_radius_recovers_low_cost_multiple_substitutions(ma
 @pytest.mark.parametrize('matcher,factor',[('blosum62',.55),('positional-blosum62',.77)])
 @pytest.mark.parametrize('locus,v,j',[('TRA','TRAV12-2','TRAJ33'),('TRB','TRBV19','TRBJ2-7')])
 def test_dimensionless_blosum_reference_matching_is_symmetric(matcher,factor,locus,v,j):
-    from vdjmatch.aggregate.repertoire_enrichment import reference_enrichment
+    from vdjmatch.aggregate.bet import reference_enrichment
     sample=pl.DataFrame(dict(receptor_id=['exact','two_low','one_high'],locus=[locus]*3,junction_aa=['CASSIIDAYEQYF','CASSMMDAYEQYF','CASSIIRAYEQYF'],v=[v]*3,j=[j]*3,count=[2,3,5]))
     reference=sample.head(1).select('locus','junction_aa','v','j').with_columns(pl.lit('X').alias('group_id'),pl.lit(-10).alias('pgen_bin'))
     controls={locus:reference.drop('group_id').with_columns(pl.lit('CASSMMDAYEQYF').alias('junction_aa'))}
@@ -514,7 +514,7 @@ def test_dimensionless_blosum_rejects_invalid_factors(matcher,factor):
 
 @pytest.mark.parametrize('matcher',['blosum62','positional-blosum62'])
 def test_dimensionless_blosum_length_batches_preserve_identity(matcher):
-    from vdjmatch.aggregate.repertoire_enrichment import exact_reference_counts
+    from vdjmatch.aggregate.bet import exact_reference_counts
     obs=pl.DataFrame(dict(junction_aa=['CASSIIDAYEQYF','CASSIIDAYEQYFF'],v=['TRBV19']*2,j=['TRBJ2-7']*2,count=[2,3]))
     panels=obs.select('junction_aa','v','j').with_columns(pl.Series('group_id',['short','long']),pl.lit(-1).alias('replicate'))
     result=exact_reference_counts(obs,panels,matcher=matcher,radius_factor=.10)
@@ -524,7 +524,7 @@ def test_dimensionless_blosum_length_batches_preserve_identity(matcher):
 @pytest.mark.parametrize('family', ['unit','v-unit','weighted','v-weighted'])
 def test_family_count_threshold_matches_existing_alignment_api(family,monkeypatch):
     from vdjmatch.api import Annotator
-    from vdjmatch.aggregate.repertoire_enrichment import reference_enrichment
+    from vdjmatch.aggregate.bet import reference_enrichment
     from vdjmatch.evalue.mock_reference import iter_epitope_mocks
     from vdjmatch.match.scoring import load_vdjam
     sample=pl.DataFrame(dict(receptor_id=['a','b','c'],locus=['TRB']*3,
@@ -576,7 +576,7 @@ def test_family_count_threshold_matches_existing_alignment_api(family,monkeypatc
 
 
 def test_panel_abundances_preserve_source_clones_and_deduplicate_panel_keys():
-    from vdjmatch.aggregate.repertoire_enrichment import exact_reference_counts
+    from vdjmatch.aggregate.bet import exact_reference_counts
     obs=pl.DataFrame(dict(junction_aa=['CAAF','CAAF','CACF'],v=['V']*3,j=['J']*3,count=[1,1,2]))
     panels=pl.DataFrame(dict(group_id=['X']*4,replicate=[-1,-1,-1,0],junction_aa=['CAAF','CAAF','CACF','CATF'],v=['V']*4,j=['J']*4))
     out=exact_reference_counts(obs,panels,with_abundances=True).sort('replicate')

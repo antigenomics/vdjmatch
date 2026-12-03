@@ -30,7 +30,7 @@ def _repertoire_strata(frame):
 
 
 def register(subparsers):
-    p=subparsers.add_parser('repertoire-enrichment',help=__doc__)
+    p=subparsers.add_parser('bet',help=__doc__)
     p.add_argument('metadata',help='TSV with unique sample_id,path; paths relative to this file')
     p.add_argument('--vdjdb',required=True);p.add_argument('--control',required=True)
     p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=None,help='0 exact sequence or1 inclusive Hamming ball; prepared and fresh probabilities must agree. Use 1 unless you have a reason not to, and match the class to the radius the search accepts')
@@ -97,7 +97,7 @@ def main(a):
     import vdjtools.model.io as model_io
     from .. import db,io
     from ..aggregate.candidates import PMHC
-    from ..aggregate.repertoire_enrichment import matched_enrichment
+    from ..aggregate.bet import matched_enrichment
     from ..db.cache import sha256
     from ..evalue.mock_reference import control_events,compute_pgen,load_pgen_features,_pgen_model_identity,EVENT_SAMPLER
     from ..io.airr import _read_table

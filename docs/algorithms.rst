@@ -7,7 +7,7 @@ label. Benchmark exact exclusion filters hits while keeping the reference model
 fixed.
 
 Default VDJmatch annotation
----------------------
+---------------------------
 
 VDJmatch compares each receptor with the compatible reference catalogue using one
 distance construction for single and paired chains. The paired distance

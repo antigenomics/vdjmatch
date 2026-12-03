@@ -250,12 +250,12 @@ Choose a repertoire enrichment workflow
 
 Read :doc:`repertoire-method` before choosing matching and aggregation.
 Use ``repertoire-exact`` for the historical bulk reproduction, and
-``repertoire-enrichment --null reference`` for the fixed-sample/mock-reference
+``bet --null reference`` for the fixed-sample/mock-reference
 question. A paired Hamming1 chain-test export can be requested as follows:
 
 .. code-block:: sh
 
-   vdjmatch repertoire-enrichment samples.tsv --null reference \
+   vdjmatch bet samples.tsv --null reference \
      --vdjdb reference.tsv.gz --locus paired \
      --control trb-control.tsv.gz --control-tra tra-control.tsv.gz \
      --model-source isalgo --pgen-mismatches 0 --mock-policy pgen \

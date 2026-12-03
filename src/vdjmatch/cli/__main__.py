@@ -996,6 +996,8 @@ def build_parser() -> argparse.ArgumentParser:
             annotation._optionals._group_actions.remove(action)
             advanced._group_actions.append(action)
     annotation.set_defaults(func=_cmd_annotate, selection_only=True)
+    from .dist import register as register_dist
+    register_dist(sub)
     from .matrix_scale import register as register_matrix_scale
     register_matrix_scale(sub)
     from .pgen import register as register_pgen
@@ -1036,14 +1038,14 @@ def build_parser() -> argparse.ArgumentParser:
     register_competitive(sub)
     from .score import register as register_score
     register_score(sub)
-    from .evalue_cli import register as register_evalue
-    register_evalue(sub)
+    from .blast import register as register_blast
+    register_blast(sub)
     from .reference_pairing import register as register_reference_pairing
     register_reference_pairing(sub)
     from .reference_density import register as register_reference_density
     register_reference_density(sub)
-    from .repertoire_enrichment import register as register_repertoire_enrichment
-    register_repertoire_enrichment(sub)
+    from .bet import register as register_bet
+    register_bet(sub)
     from .repertoire_tcrnet import register as register_repertoire_tcrnet
     register_repertoire_tcrnet(sub)
     from .repertoire_exact import register as register_repertoire_exact
@@ -1088,7 +1090,7 @@ def main(argv: list[str] | None = None) -> int:
     evidence_commands.update({'score', 'score', 'mouse-paired-rank'})
     evidence_commands.add('repertoire-exact')
     evidence_commands.add('graph-noise')
-    evidence_commands.update({'reference-diagnostics', 'reference-profiles', 'reference-rule-scores', 'prepare-control', 'reference-density', 'score-policy', 'score-confusion', 'paired-labels', 'motif-position', 'index', 'update', 'repertoire-enrichment', 'repertoire-tcrnet'})
+    evidence_commands.update({'reference-diagnostics', 'reference-profiles', 'reference-rule-scores', 'prepare-control', 'reference-density', 'score-policy', 'score-confusion', 'paired-labels', 'motif-position', 'index', 'update', 'bet', 'repertoire-tcrnet'})
     if a.cmd == 'annotate' and a.control and a.background == 'vdjdb-other':
         evidence_commands.add('annotate')
     previous_kernels = original_kernels if a.cmd in evidence_commands else {}
@@ -1115,7 +1117,7 @@ def main(argv: list[str] | None = None) -> int:
             if table_threads < 1:
                 p.error("POLARS_MAX_THREADS must be a positive integer")
             if (a.cmd == 'database-evidence' or
-                    (a.cmd == 'repertoire-enrichment' and a.null != 'reference') or
+                    (a.cmd == 'bet' and a.null != 'reference') or
                     (a.cmd == 'annotate' and a.cmd in evidence_commands)):
                 table_threads = 1
             os.environ["POLARS_MAX_THREADS"] = str(min(threads, table_threads))

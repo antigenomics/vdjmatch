@@ -570,7 +570,7 @@ chain, full junction and V/J identity.
 On the 86,923 released TCRNET member keys, the substitution-only
 VDJmatch scope ``1,0,0,1`` reconstructs the connected components within
 each of the 253 species, chain and peptide groups. This checks the
-one-substitution graph after TCRNET's repertoire-enrichment gate
+one-substitution graph after TCRNET's bet gate
 has selected the vertices.
 
 The release assigns TCREMP memberships in a prototype-distance embedding.

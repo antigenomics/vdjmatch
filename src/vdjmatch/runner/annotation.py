@@ -350,7 +350,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
             raise ValueError("VDJmatch null calibration requires the same VDJdb release ZIP used to score the null")
         reference_digest = sha256(archive)
         exclude_exact = options.get("exclude_exact", defaults.exclude_exact)
-        from ..cli.evalue_cli import _calibrate, _source
+        from ..cli.blast import _calibrate, _source
         directories = [score_null_dir] if isinstance(score_null_dir, (str, os.PathLike)) else score_null_dir
         for directory in directories:
             null_directory = Path(directory).expanduser()

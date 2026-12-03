@@ -160,7 +160,7 @@ def test_ordinary_paired_mouse_annotation_defaults_to_the_vdjmatch_score(tmp_pat
     import json
 
     from vdjmatch.cli import competitive
-    from vdjmatch.cli.evalue_cli import _source
+    from vdjmatch.cli.blast import _source
     from vdjmatch.db.cache import sha256
     from vdjmatch.evalue import competitive as reducer
 

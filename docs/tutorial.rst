@@ -153,7 +153,7 @@ The flexible mode below uses marginal Pgen and distinct-receptor counting,
 so it is a separate comparison rather than the same calculation.
 
 
-Use ``vdjmatch repertoire-enrichment samples.tsv --null reference`` for a fixed
+Use ``vdjmatch bet samples.tsv --null reference`` for a fixed
 observed repertoire tested against Pgen-matched mock epitope corpora. The sample
 manifest contains ``sample_id`` and ``path``; pass the VDJdb reference and raw
 control population explicitly. ``--mock-policy pgen`` samples reference-size

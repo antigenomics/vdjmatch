@@ -2,7 +2,7 @@
 import pytest
 import polars as pl
 from polars.testing import assert_frame_equal
-from vdjmatch.aggregate.repertoire_enrichment import reference_enrichment
+from vdjmatch.aggregate.bet import reference_enrichment
 
 
 def test_cohort_matches_separate_samples():

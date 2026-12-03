@@ -177,7 +177,7 @@ def repertoire_and_errors():
         "cdr3\tgene\tv\tj\tspecies\tepitope\tmhc_a\tmhc_b\tmhc_class\n"
         "CASSF\tTRB\tTRBV2\tTRBJ1-1\tHomoSapiens\tDEMO_A\tHLA-A*02:01\tB2M\tMHCI\n"
     )
-    cli("repertoire-enrichment", "samples.tsv", "--vdjdb", "reference.tsv", "--control", "control.tsv",
+    cli("bet", "samples.tsv", "--vdjdb", "reference.tsv", "--control", "control.tsv",
         "--pgen-mismatches", 0, "--mock-replicates", 200, "--seed", 7, "--threads", 1, "--output-prefix", "enrichment")
     [result] = rows("enrichment.summary.tsv")
     assert (result["matched_records"], result["matched_reads"]) == ("1", "3")
