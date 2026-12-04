@@ -3204,6 +3204,15 @@ linkage exactly; separation begins at three.
    retention 0.313, 0.299 and 0.255: one stable operating region rather than three
    different answers. Ignored when ``--eps`` is given.
 
+A knee that lands on the curve's own floor is refused: it has the minimum for its value,
+so the curve has not turned by it, and taking it would set the radius to the floor and
+reduce DBSCAN to exact matching while reporting a selected radius. Measured, this happens
+where the curve has no convex turn inside the search — human TRA MHC class II has a
+k-distance median of 14.5 weighted units against a search radius of 24 and lands on the
+floor, while human TRA MHC class I on the same search has median 9.6 and a knee. Duplicate
+junctions are *not* the cause: 4.1% of the class II curve sits at the floor against 5.8%
+of the class I curve that works.
+
 ``--max-censored``
    A k-distance curve read from an edge table built at too small a search radius is cut
    off before it turns, and a knee taken from it reflects where the search stopped

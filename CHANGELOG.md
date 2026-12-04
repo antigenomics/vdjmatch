@@ -1,5 +1,44 @@
 # Changelog
 
+## 1.4.0 — 4 December 2026
+
+**Seven verbs for the de-novo score.** `dist` writes the long query/reference/distance
+table the scoring rule defines; `score` replays the frozen receptor score from a release
+or a labelled reference; `blast` ranks targets in bits and reports an E-value; `bet` is
+the strict Pgen/count-matched repertoire enrichment; `cohort` exports the eligible
+benchmark cohort from a release; `cluster` groups a population by density; `evalue`
+reports the Karlin-Altschul tail. One scoring rule is shared by every path that scores a
+receptor, so no arm can be selected by an option a reader cannot see.
+
+**`vdjmatch cluster`.** DBSCAN over the receptor distance, reading the edge table `dist`
+writes, so no distance is recomputed and one `dist` supports every clustering below its
+search radius. Connected components at a threshold merge two groups on one bridging edge;
+DBSCAN chains only through dense points. The radius comes from the Kneedle knee of the
+k-distance curve, scaled by `--eps-factor`, whose default is the value
+`mir.bench.metrics.cluster` records for the same correction — the raw knee over-merges.
+Two degenerate selections are refused outright rather than reported as radii: a curve cut
+by the search radius before it turns, and a knee landing on the curve's own floor.
+
+**`vdjmatch evalue`.** With `N` target keys and `M` control keys, a query with
+`n_control` background neighbours is expected to have `E = (N/M)·n_control` target
+neighbours by the background process alone. The verb reports that prediction and the
+observed count for every query, with both `N` and `M` stated, so the formalism's claim is
+testable without labels. Measured against the pinned ISALGO AIRR Control (seed 20260722),
+exact hits punctured on both sides, the predicted `E` tracks the observed catalogue
+neighbour count at Spearman 0.9426 (human TRA), 0.9407 (human TRB), 0.8142 (mouse TRA)
+and 0.9024 (mouse TRB) at radius 3, monotone in radius in every lane.
+
+**`--score-mhc-class`.** The structural atlas measures HV4 (IMGT 81-86) as
+class-dependent, and the direction flips with the locus — human TRA puts 7.49% of its
+MHC-facing contacts there on class I against 2.54% on class II, while mouse TRA runs the
+other way, 2.73% against 8.50%. The contact weights can now be restricted to one class
+rather than pooling strata that disagree. Unset pools them, which is what every result
+before this release did.
+
+**Fixed.** A per-residue validation in `_trimmed_weight_rows` ran 20,515,962 times per
+`score` call, revalidating reference weight profiles that are identical in every block;
+it is one array pass per profile now, proven identical on 300 randomised trials.
+
 ## Unreleased
 
 **Removed.** 145 tracked files of research scratch: the comparison notebooks, the holdout

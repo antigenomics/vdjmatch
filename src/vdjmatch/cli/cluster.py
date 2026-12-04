@@ -98,13 +98,18 @@ def main(args):
                 f"Rebuild the edges at a larger `dist --radius`, or pass --eps and say so.")
         eps = kneedle(curve)
         if not np.isfinite(eps):
-            floor = float(np.min(curve[np.isfinite(curve)])) if np.isfinite(curve).any() else float("nan")
+            finite = curve[np.isfinite(curve)]
+            floor = float(np.min(finite)) if finite.size else float("nan")
+            median = float(np.median(finite)) if finite.size else float("nan")
             raise ValueError(
                 f"the k-distance curve has no knee above its floor ({floor:g}), so eps "
-                f"cannot be selected from this population. A long run of identical "
-                f"junctions holds the curve at the floor and the Kneedle point falls "
-                f"inside it, which would set eps to the floor and reduce DBSCAN to "
-                f"exact matching. Raise --min-points, or pass --eps and say so")
+                f"cannot be selected from this population: taking it would set eps to "
+                f"the floor and reduce DBSCAN to exact matching while reporting a "
+                f"selected radius. The curve has no convex turn inside the search -- its "
+                f"median k-distance is {median:g} against a search radius of "
+                f"{args.search_radius if args.search_radius is not None else 'unstated'}"
+                f". Rebuild the edges at a larger `dist --radius` so the turn falls "
+                f"inside, or pass --eps and say so")
         eps *= factor
     if args.search_radius is not None and eps > args.search_radius:
         raise ValueError(

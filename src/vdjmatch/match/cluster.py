@@ -106,11 +106,16 @@ def kneedle(curve: np.ndarray) -> float:
     ``kneedle_radius`` rejects outright; the caller has already refused the curve if too
     many are censored, so the rest is selected on the finite part.
 
-    **A knee at the curve's floor is not a knee.** Receptor populations hold many
-    identical junctions, so the curve opens with a long run of zero distances. A knee
-    inside that run has the curve's minimum for its value, so the curve has not turned
-    by it, and taking it would set the radius to the floor and reduce DBSCAN to exact
-    matching while reporting a selected radius. This is the rule
+    **A knee at the curve's floor is not a knee.** It has the curve's minimum for its
+    value, so the curve has not turned by it, and taking it would set the radius to the
+    floor and reduce DBSCAN to exact matching while reporting a selected radius.
+    Measured, this happens where the curve has no convex turn *inside the search*: on
+    human TRA MHC class II the k-distance median is 14.5 weighted units against a search
+    radius of 24, and the Kneedle point lands at the floor, while human TRA MHC class I
+    on the same search has median 9.6 and a knee. It is not caused by duplicate
+    junctions, which was the first guess and is refuted by the same pair -- 4.1% of the
+    class II curve sits at the floor against 5.8% of the class I curve that works. This
+    is the rule
     :func:`~vdjmatch.match.geometry.regularize_reference_radii` already states for
     reference radii -- a zero knee is unavailable, never an exact-only ball -- applied
     to the same quantity here. ``nan`` says so; the caller reports it.
