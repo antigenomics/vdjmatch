@@ -20,6 +20,13 @@ def _measured(command, report, threads):
     psutil = pytest.importorskip("psutil", reason="resource gate needs vdjmatch[test]")
     started = time.monotonic()
     peak = children = 0
+    # A worker pool lives for the whole annotation; a `sysctl` asking how many cores the
+    # machine has lives for a millisecond. Polling at 20 ms, a single sample cannot tell
+    # them apart, and on a loaded CI runner the transient one is what gets caught -- this
+    # gate failed on two of three macOS runs while passing locally every time. So a child
+    # counts only once it has been seen on two consecutive polls. A real pool is still
+    # caught: it outlives every poll in the run.
+    previous: set[int] = set()
     env = dict(os.environ, POLARS_MAX_THREADS=str(threads), OPENBLAS_NUM_THREADS="1",
                OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
     with report.with_suffix(".log").open("w") as log:
@@ -29,7 +36,9 @@ def _measured(command, report, threads):
                 try:
                     root = psutil.Process(process.pid)
                     descendants = root.children(recursive=True)
-                    children = max(children, len(descendants))
+                    current = {member.pid for member in descendants}
+                    children = max(children, len(current & previous))
+                    previous = current
                     rss = 0
                     for member in [root, *descendants]:
                         try:
