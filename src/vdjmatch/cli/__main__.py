@@ -1000,6 +1000,8 @@ def build_parser() -> argparse.ArgumentParser:
     register_dist(sub)
     from .cohort import register as register_cohort
     register_cohort(sub)
+    from .cluster import register as register_cluster
+    register_cluster(sub)
     from .matrix_scale import register as register_matrix_scale
     register_matrix_scale(sub)
     from .pgen import register as register_pgen

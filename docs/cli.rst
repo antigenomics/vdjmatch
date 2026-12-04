@@ -3167,6 +3167,39 @@ resolved against whichever table is in use, so they keep their meaning. Cutoffs
 and E-values published against the deployed table do not transfer to another
 one and must be recalibrated.
 
+``vdjmatch cluster``
+--------------------
+
+Groups a receptor population by **density** rather than by a threshold, reading the
+long query/reference/distance table :ref:`vdjmatch dist <cli-dist>` writes. The
+distance is therefore the run's declared scoring rule, and one ``dist`` supports every
+clustering below its search radius with nothing recomputed.
+
+Connected components of a threshold graph merge two groups on a single bridging edge,
+so purity collapses as the threshold grows. DBSCAN chains only through *core* points --
+those with at least ``--min-points`` points within ``--eps``, the point itself included,
+which is DBSCAN's own ``minPts`` -- while a border point joins a cluster without
+extending it. ``--min-points 2`` asks for one neighbour and so reproduces single
+linkage exactly; separation begins at three.
+
+``--eps``
+   The radius, in the rule's distance units. Omit it and the radius is the Kneedle knee
+   of the k-distance curve: sort each point's distance to its k-th nearest neighbour
+   ascending, normalise both axes to the unit square, and take the point lying furthest
+   below the chord from first to last, which is where a convex increasing curve turns
+   upward.
+
+``--max-censored``
+   A k-distance curve read from an edge table built at too small a search radius is cut
+   off before it turns, and a knee taken from it reflects where the search stopped
+   rather than the population. When more than this share of the population has no k-th
+   neighbour inside the search radius, the knee is refused and the command says so.
+   Rebuild the edges at a larger ``dist --radius``, or pass ``--eps`` explicitly.
+
+Ties at the boundary are kept throughout: a neighbour exactly at ``--eps`` counts, and
+two points at equal distance are never separated.
+
+
 Calibrated distance
 ~~~~~~~~~~~~~~~~~~~
 

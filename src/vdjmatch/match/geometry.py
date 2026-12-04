@@ -747,16 +747,22 @@ def _trimmed_weight_rows(sequences, profiles, ctrim):
         raise ValueError('each junction requires an explicit weight profile or None')
     rows=[]
     for sequence,profile in zip(sequences,profiles):
-        core=sequence[3:-ctrim]
+        core_length=len(sequence)-3-ctrim
         if profile is None:
-            rows.append([WEIGHT_QUANTUM]*len(core)); continue
-        if len(profile)!=len(sequence) or any(not np.isfinite(w) or w<0 for w in profile):
+            rows.append([WEIGHT_QUANTUM]*core_length); continue
+        # One array pass per profile. The element-wise Python validation this replaces ran
+        # once per residue per reference per block -- twenty million calls on a catalogue
+        # search -- while the reference profiles are identical in every block.
+        values=np.asarray(profile,dtype=np.float64)
+        if values.size!=len(sequence) or not np.isfinite(values).all() or (values<0).any():
             raise ValueError('a weight profile must give one finite nonnegative weight per residue')
-        kept=list(profile[3:len(sequence)-ctrim])
-        total=float(sum(kept))
-        if not kept or total<=0:
-            rows.append([WEIGHT_QUANTUM]*len(core)); continue
-        rows.append([max(1,round(WEIGHT_QUANTUM*len(kept)*w/total)) for w in kept])
+        kept=values[3:len(sequence)-ctrim]
+        total=float(kept.sum())
+        if not kept.size or total<=0:
+            rows.append([WEIGHT_QUANTUM]*core_length); continue
+        scaled=np.rint(WEIGHT_QUANTUM*kept.size*kept/total).astype(np.int64)
+        np.maximum(scaled,1,out=scaled)
+        rows.append(scaled.tolist())
     return rows
 
 

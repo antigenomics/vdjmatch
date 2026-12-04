@@ -1,0 +1,107 @@
+"""Group a receptor population into clusters, by density rather than by a threshold.
+
+Reads the long query/reference/distance table `vdjmatch dist` writes, so the distance
+is the run's declared scoring rule and this verb never compares two receptors itself.
+That also means the pipeline composes: one `dist` supports every clustering below its
+search radius, with no distance recomputed.
+
+The method is DBSCAN. A threshold graph's connected components merge two groups on one
+bridging edge; DBSCAN chains only through dense points, so it does not. The radius is
+chosen by the Kneedle knee of the k-distance curve unless one is given outright, and
+both the rule and the resolved value are reported.
+"""
+from pathlib import Path
+
+from .rule_options import add_rule_options
+
+
+def register(subparsers):
+    parser = subparsers.add_parser("cluster", help=__doc__.splitlines()[0])
+    parser.add_argument("--edges", type=Path, required=True,
+                        help="long query/reference/distance table from `vdjmatch dist`")
+    parser.add_argument("--population", type=Path, required=True,
+                        help="every receptor in the population, one row each; a receptor "
+                             "no edge reaches is noise, never silently absent")
+    parser.add_argument("--id-col", default="receptor_id")
+    parser.add_argument("--min-points", type=int, default=2,
+                        help="points within eps, the point itself included, that make "
+                             "it core -- DBSCAN's minPts. Two asks for one neighbour and "
+                             "is exactly single linkage; separation begins at three")
+    parser.add_argument("--max-censored", type=float, default=0.25,
+                        help="largest share of the population allowed to have no k-th "
+                             "neighbour inside the search radius before the k-distance "
+                             "curve is called censored and the knee refused")
+    parser.add_argument("--eps", type=float, default=None,
+                        help="the radius, in the rule's distance units. Omit to take the "
+                             "Kneedle knee of the k-distance curve of this population")
+    parser.add_argument("--search-radius", type=float, default=None,
+                        help="the radius the edge table was built at. An eps above it "
+                             "would read truncated neighbourhoods, so it is refused")
+    parser.add_argument("--output", type=Path, required=True)
+    add_rule_options(parser)
+    parser.set_defaults(func=main)
+    return parser
+
+
+def main(args):
+    import numpy as np
+    import polars as pl
+
+    from ..match.cluster import (NOISE, censored_fraction, dbscan,
+                                 k_distance_curve, kneedle)
+
+    population = pl.read_csv(args.population, separator="\t", infer_schema_length=None)
+    if args.id_col not in population.columns:
+        raise ValueError(f"{args.id_col} absent from the population")
+    order = {key: i for i, key in enumerate(population[args.id_col].to_list())}
+    count = population.height
+
+    edges = (pl.read_csv(args.edges, separator="\t", infer_schema_length=None)
+               .filter(pl.col("query") != pl.col("reference")))
+    missing = set(edges["query"].to_list()) - set(order)
+    if missing:
+        raise ValueError(f"{len(missing)} edge endpoints are not in the population")
+
+    # Ascending neighbours per point, so the k-th distance is a lookup and the eps
+    # restriction later is a prefix rather than a rescan.
+    edges = edges.sort("distance")
+    grouped = edges.group_by("query", maintain_order=True).agg("reference", "distance")
+    distances = [np.empty(0) for _ in range(count)]
+    neighbours = [np.empty(0, dtype=np.int64) for _ in range(count)]
+    for row in grouped.iter_rows(named=True):
+        index = order[row["query"]]
+        distances[index] = np.asarray(row["distance"], dtype=np.float64)
+        neighbours[index] = np.asarray([order[r] for r in row["reference"]], dtype=np.int64)
+
+    curve = k_distance_curve(distances, args.min_points)
+    rule = "given"
+    eps = args.eps
+    if eps is None:
+        rule = "kneedle"
+        censored = censored_fraction(curve)
+        if censored > args.max_censored:
+            raise ValueError(
+                f"{censored:.1%} of the population has no k-th neighbour (k={args.min_points}) "
+                f"inside the search radius, so the k-distance curve is cut before it "
+                f"turns and its knee would be an artefact of where the search stopped. "
+                f"Rebuild the edges at a larger `dist --radius`, or pass --eps and say so.")
+        eps = kneedle(curve)
+        if not np.isfinite(eps):
+            raise ValueError(
+                "the k-distance curve has no knee, so eps cannot be selected from this "
+                "population; pass --eps and say so")
+    if args.search_radius is not None and eps > args.search_radius:
+        raise ValueError(
+            f"eps {eps} exceeds the search radius {args.search_radius} the edges were "
+            "built at, so the neighbourhoods are truncated")
+
+    labels = dbscan(distances, neighbours, eps, args.min_points)
+    clustered = labels != NOISE
+    table = population.select(args.id_col).with_columns(
+        cluster=pl.Series("cluster", np.where(clustered, labels, NOISE)))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    table.filter(pl.col("cluster") != NOISE).write_csv(args.output, separator="\t")
+    print(f"dbscan: eps {eps:g} ({rule}), min-points {args.min_points} -> "
+          f"{int(clustered.sum())} of {count} receptors in "
+          f"{int(len(set(labels[clustered])))} clusters -> {args.output}")
+    return 0
