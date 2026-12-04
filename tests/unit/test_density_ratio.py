@@ -125,3 +125,27 @@ def test_an_empty_control_pool_leaves_the_density_ratio_undefined_and_neutral():
     assert np.isfinite(empty).all()
     # With nothing to compare against, the score is the similarity term alone.
     assert np.all(empty <= 0)
+
+
+def test_inverse_rank_score_solves_the_transfer_decision():
+    from scipy.optimize import minimize_scalar
+
+    # At radii one and three the two classes contribute 1:1 and 3:2 keys.
+    # Both references at distance three enter the second ball.
+    target = np.array([[1., 3., 3., 8.]])
+    control = np.array([[1., 2., 7., 9.]])
+    local_weights = np.array([0.5, 3.5 / (3.5 + 2.5)])
+    mean_costs = np.array([1., 7. / 3.])
+    rank_weights = np.array([2. / 3., 1. / 3.])
+    unit = 2.
+
+    def loss(z):
+        relative_entropy = (z * np.log2(z / local_weights)
+                            + (1 - z) * np.log2((1 - z) / (1 - local_weights)))
+        return rank_weights @ (z * mean_costs / unit + relative_entropy)
+
+    optimum = minimize_scalar(loss, bounds=(0, 1), method="bounded",
+                              options={"xatol": 1e-13})
+    score, = neighborhood_score(target, control, arm="inverse-rank", distance_unit=unit)
+    assert optimum.success
+    assert np.log2(optimum.x / (1 - optimum.x)) == pytest.approx(score / unit, abs=1e-7)
