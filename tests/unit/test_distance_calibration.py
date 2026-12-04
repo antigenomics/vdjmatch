@@ -356,3 +356,40 @@ def test_calibration_still_refuses_when_no_target_has_both_kinds_of_pair():
     with pytest.raises(ValueError, match="same-target and different-target"):
         calibrate_catalogue(junctions, ["TRBV7-9*01"] * 3, ["AAA", "BBB", "CCC"],
                             species="human", threads=1, allow_short=True)
+
+
+def test_the_calibration_report_does_not_create_the_run_directory():
+    """It writes into a run directory; creating one is what killed every replay.
+
+    The calibration is computed before scoring, so if the report creates the output
+    directory it exists by the time `score` reaches its deliberate
+    `out.mkdir(exist_ok=False)` -- the guard that refuses to overwrite a finished run --
+    and every `--calibrated-distance` run died there with FileExistsError. The guard is
+    correct, so the report waits for it.
+    """
+    import ast
+    import inspect
+    from pathlib import Path
+
+    import vdjmatch.cli.score as score
+
+    # The body, not the docstring -- which mentions mkdir precisely to explain this.
+    body = ast.parse(inspect.getsource(score._write_calibration_report).lstrip()).body[0]
+    calls = [n.func.attr for n in ast.walk(body)
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+    assert "mkdir" not in calls, (
+        "_write_calibration_report must not create the run directory")
+
+    # And the call must sit after the mkdir that creates it, not before.
+    tree = ast.parse(Path(score.__file__).read_text())
+    main = next(n for n in ast.walk(tree)
+                if isinstance(n, ast.FunctionDef) and n.name == "main")
+    report_lines = [n.lineno for n in ast.walk(main)
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                    and n.func.id == "_write_calibration_report"]
+    mkdir_lines = [n.lineno for n in ast.walk(main)
+                   if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                   and n.func.attr == "mkdir"]
+    assert report_lines and mkdir_lines
+    assert min(report_lines) > min(mkdir_lines), (
+        "the report is written after the run directory is created, not before")

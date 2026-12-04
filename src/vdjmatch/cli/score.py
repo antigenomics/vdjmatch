@@ -549,7 +549,14 @@ def _catalogue_calibration(fixed, groups, peptides, context, *, locus, threads,
 
 
 def _write_calibration_report(calibrations, output_dir):
-    """Record what the calibration measured, which is what a replay has to report."""
+    """Record what the calibration measured, which is what a replay has to report.
+
+    Writes into an existing run directory and does not create one. Creating it here is
+    what made every ``--calibrated-distance`` run die at the end: the calibration is
+    computed before scoring, so the report landed first and the deliberate
+    ``out.mkdir(exist_ok=False)`` that refuses to overwrite a finished run then found its
+    own directory already present. The guard is right; the report just has to wait for it.
+    """
     import polars as pl
 
     rows = []
@@ -564,7 +571,6 @@ def _write_calibration_report(calibrations, output_dir):
                     shrinkage_weight=float(evidence.shrinkage[position, b]),
                     catalogue_pairs=float(evidence.pair_counts[b]),
                 ))
-    output_dir.mkdir(parents=True, exist_ok=True)
     pl.DataFrame(rows).write_csv(output_dir / "calibration.tsv", separator="\t")
 
 
@@ -1174,6 +1180,7 @@ def main(args):
     # The 1.3.2/1.3.3 fast paths are gated on properties of the run, so the
     # receipt must say which route this search actually took.
     reset_paths_taken()
+    calibration_report = None
     if paired_marginals:
         calibrations = None
         if getattr(args, "calibrated_distance", False):
@@ -1184,7 +1191,7 @@ def main(args):
                     cost_table_scale=distance_options.get("cost_table_scale"))
                 for lane, (lane_fixed, lane_targets, lane_groups, *_) in catalogues.items()
             }
-            _write_calibration_report(calibrations, args.output_dir)
+            calibration_report = calibrations
         blocks = _paired_neighborhood_blocks(queries, catalogues, context, arm=neighborhood,
                                              threads=args.threads, exclude_exact=args.exclude_exact,
                                              distance_options=distance_options, target_indices=target_indices,
@@ -1212,7 +1219,7 @@ def main(args):
                 fixed, groups, list(targets["epitope"]), context, locus=locus,
                 threads=args.threads,
                 cost_table_scale=distance_options.get("cost_table_scale"))
-            _write_calibration_report({locus: calibration}, args.output_dir)
+            calibration_report = {locus: calibration}
         blocks = _neighborhood_blocks(
             queries, fixed, targets, groups, backgrounds, context, arm=neighborhood,
             calibration=calibration,
@@ -1244,6 +1251,8 @@ def main(args):
     if digests != {name: sha256(path) for name, path in inputs.items()}:
         raise ValueError("score inputs changed during replay")
     out.mkdir(parents=True, exist_ok=False)
+    if calibration_report is not None:
+        _write_calibration_report(calibration_report, out)
     if base is not None:
         np.savez(out / "base.npz", base=base)
     junctions = [pl.col("cdr3" + c).alias(JUNCTION_COLUMNS[c]) for c in chains]
