@@ -117,6 +117,10 @@ jobs:
         # data files combine.
         env:
           COVERAGE_PROCESS_START: ${{ github.workspace }}/pyproject.toml
+          # Absolute, or each subprocess writes its `.coverage.<host>.<pid>` into its own
+          # working directory -- including the temporary directories tests assert stay
+          # empty.
+          COVERAGE_FILE: ${{ github.workspace }}/.coverage
         run: |
           pip install coverage pytest-cov
           python -c 'import vdjtools, pytest, sys; raise SystemExit(pytest.main(sys.argv[1:]))' \
