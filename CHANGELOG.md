@@ -25,7 +25,11 @@ the score is counts only: `log2(k*N_0 / (N_e*n_0(r)))`, bits of local target den
 background. It fixes the neighbourhood size and lets the radius move, which is what makes
 targets of very different reference counts answer the same question. `k` is not fitted:
 `KNN_K = 2` is DBSCAN's minPts less the point itself. Measured on TCRvdb it is behind the
-default everywhere; shipped as a comparator, not promoted.
+default everywhere. Measured on the LLL-LLW-ELA mini-database, whose three targets differ
+in reference mass by 10.3x, it does what the ratio form predicts and still loses: recall
+rises on both minority classes (+0.0687 and +0.1839, the larger gain on the smaller class)
+and falls 0.3308 on the dominant one, macro recall 0.5126 -> 0.4865. Shipped as a
+comparator, not promoted.
 
 **`--score-matrix rearrangement` reaches `score`.** The name resolves per run to
 `rearrangement-<species>-<locus>`, the log-odds table of the recombination model that made
