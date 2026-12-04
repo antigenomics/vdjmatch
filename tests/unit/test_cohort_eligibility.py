@@ -49,6 +49,13 @@ def test_a_repeated_clone_does_not_qualify_a_peptide(tmp_path, monkeypatch):
     assert table.height == 1
 
 
+def test_the_balanced_cap_is_off_by_default(tmp_path, monkeypatch):
+    # The ordinary cohort is a floor only. Capping from above discards evidence a query
+    # would otherwise match, so nothing does it unless --balanced-cap asks by name.
+    table = _run(tmp_path, monkeypatch, _rows({"AAAAAAAAA": 50}), min_records=30, cap=0)
+    assert table.height == 50
+
+
 def test_the_cap_takes_the_stable_key_order_not_a_sample(tmp_path, monkeypatch):
     first = _run(tmp_path, monkeypatch, _rows({"AAAAAAAAA": 50}), min_records=30, cap=10)
     shuffled = _rows({"AAAAAAAAA": 50})[::-1]

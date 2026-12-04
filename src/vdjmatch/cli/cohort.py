@@ -1,4 +1,10 @@
-"""Export the eligible benchmark cohort from a release, as a flat joinable table."""
+"""Export a reference cohort from a release, as a flat joinable table.
+
+The ordinary use is a floor: keep the peptides a release actually supports, by requiring
+a minimum number of source records. Limiting a peptide **from above** is a different thing
+entirely -- it balances a multi-class benchmark so a large class cannot dominate a metric --
+and it is off unless `--balanced-cap` asks for it by name.
+"""
 from pathlib import Path
 
 from .rule_options import add_rule_options  # noqa: F401  (kept for a uniform verb surface)
@@ -13,7 +19,7 @@ V_CALL = {"a": "v_call_alpha", "b": "v_call_beta"}
 
 def register(subparsers):
     parser = subparsers.add_parser(
-        "cohort", help="eligible benchmark cohort from a release, as a flat table")
+        "cohort", help="a reference cohort from a release, as a flat table")
     parser.add_argument("--vdjdb", "--reference", dest="vdjdb", type=Path, required=True)
     parser.add_argument("--species", choices=tuple(ORGANISM), default="human")
     parser.add_argument("--locus", choices=tuple(CHAINS), default="TRB")
@@ -21,11 +27,15 @@ def register(subparsers):
                         choices=("curated-benchmark", "all-valid"),
                         default="curated-benchmark")
     parser.add_argument("--min-records", type=int, default=30,
-                        help="source records a peptide needs, counted before the receptor "
-                             "key is deduplicated, for the group to be eligible")
-    parser.add_argument("--cap", type=int, default=0,
-                        help="at most this many distinct receptors per eligible peptide, "
-                             "taken in the table's own stable key order; 0 keeps all")
+                        help="the floor, and the ordinary option: source records a peptide "
+                             "needs, counted before the receptor key is deduplicated, for "
+                             "that peptide to be kept")
+    parser.add_argument("--balanced-cap", dest="cap", type=int, default=0,
+                        help="BENCHMARK BALANCING, off by default: keep at most this many "
+                             "distinct receptors per peptide, in the table's own stable key "
+                             "order, so one large class cannot dominate a multi-class "
+                             "metric. This is not an annotation-time filter -- capping a "
+                             "reference discards evidence a query would otherwise match")
     parser.add_argument("--mhc-class", choices=("MHCI", "MHCII"), default=None)
     parser.add_argument("--output", type=Path, required=True)
     parser.set_defaults(func=run)
@@ -67,8 +77,8 @@ def run(args):
                   .unique(subset=["epitope", *key], maintain_order=True)
                   .sort("epitope", *key))
     if args.cap:
-        # The stable key order above is the selection rule: deterministic, reproducible,
-        # and independent of how the release happens to be ordered on disk.
+        # Balancing only. The stable key order above is the selection rule: deterministic,
+        # reproducible, and independent of how the release happens to be ordered on disk.
         cohort = cohort.filter(pl.int_range(pl.len()).over("epitope") < args.cap)
 
     flat = cohort.select(

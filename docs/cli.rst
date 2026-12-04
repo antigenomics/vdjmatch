@@ -2957,22 +2957,33 @@ table that says ``human`` selects its rows rather than silently selecting none.
 vdjmatch cohort
 ---------------
 
-The eligible benchmark cohort from a release, as one flat table to feed
-``vdjmatch dist`` or a rival. Eligibility counts **source records** per peptide,
-before the receptor key is deduplicated --- a peptide carried by one clone observed
-thirty times is not thirty observations of the peptide:
+A reference cohort from a release, as one flat table to feed ``vdjmatch dist`` or a
+rival. The ordinary use is a **floor**: keep the peptides the release actually
+supports. ``--min-records`` counts **source records** per peptide, before the
+receptor key is deduplicated --- a peptide carried by one clone observed thirty times
+is not thirty observations of the peptide:
 
 .. code-block:: sh
 
    vdjmatch cohort --reference release.zip \
-     --species human --locus TRB --min-records 30 --cap 300 \
+     --species human --locus TRB --min-records 30 \
      --output cohort.tsv
 
-``--cap`` keeps at most that many distinct receptors per eligible peptide, taken in
-the table's own stable key order. That order is the selection rule: deterministic,
-reproducible, and independent of how the release happens to be laid out on disk, so
-no seed is needed and no run can quietly draw a different sample. ``--cap 0`` keeps
-every receptor.
+Limiting a peptide **from above** is a different thing, and it is off unless asked
+for by name. ``--balanced-cap`` keeps at most that many distinct receptors per
+peptide so that one large class cannot dominate a multi-class metric --- a
+benchmark-balancing device, not an annotation-time filter, because capping a
+reference discards evidence a query would otherwise have matched:
+
+.. code-block:: sh
+
+   vdjmatch cohort --reference release.zip \
+     --species human --locus TRB --min-records 30 --balanced-cap 300 \
+     --output balanced-cohort.tsv
+
+Receptors are taken in the table's own stable key order. That order is the selection
+rule: deterministic, reproducible, and independent of how the release happens to be
+laid out on disk, so no seed is needed and no run can quietly draw a different sample.
 
 Output carries ``receptor_id``, the peptide and its MHC context, the species and
 locus, and a junction and V call per chain (``--locus paired`` adds the alpha pair).
