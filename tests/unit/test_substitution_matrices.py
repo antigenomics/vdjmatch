@@ -239,3 +239,30 @@ def test_rearrangement_reaches_the_scoring_verbs_and_routes_by_species_and_locus
     assert resolve_matrix(None, "human", "TRB") is None
     with pytest.raises(ValueError, match="none is bundled"):
         resolve_matrix("rearrangement", "human", "paired")
+
+
+def test_the_score_verb_resolves_the_rearrangement_name_per_run():
+    """`rule_options` could resolve the name, but `score` -- the verb every benchmark lane
+    runs -- read the raw string and handed `rearrangement` to the geometry, which refuses
+    anything but `rearrangement-<species>-<locus>`. So the arm was unreachable exactly
+    where it had to be measured."""
+    import argparse
+    from pathlib import Path
+
+    from vdjmatch.cli import score
+    from vdjmatch.cli.rule_options import add_rule_options, resolve_matrix
+
+    source = Path(score.__file__).read_text()
+    assert "resolve_matrix(score_matrix, species, locus)" in source, (
+        "the score verb must resolve the model-routed name, not pass it through")
+
+    parser = argparse.ArgumentParser()
+    add_rule_options(parser)
+    assert "rearrangement" in next(a.choices for a in parser._actions if a.dest == "score_matrix")
+
+    for locus in ("TRA", "TRB"):
+        assert resolve_matrix("rearrangement", "human", locus) == f"rearrangement-human-{locus}"
+    # Two chains, two models, one geometry context: refused rather than scored with one
+    # chain's prior. The paired view of this arm is an open item, not a silent default.
+    with pytest.raises(ValueError, match="none is bundled"):
+        resolve_matrix("rearrangement", "human", "paired")

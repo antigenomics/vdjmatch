@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from . import cpu_budget
-from .rule_options import add_rule_options
+from .rule_options import add_rule_options, resolve_matrix
 from ..config import NEIGHBORHOOD_ARMS
 
 
@@ -1076,6 +1076,11 @@ def main(args):
     score_matrix = getattr(args, "score_matrix", None)
     if cost_table is not None and score_matrix is not None:
         raise ValueError("--neighborhood-cost-table and --score-matrix both set the table")
+    # `rearrangement` names the model of the receptors being compared rather than a fixed
+    # table, so it resolves here, against this run's species and locus. A paired run has
+    # two models and one context, so it raises rather than scoring both chains with one
+    # chain's prior; resolve_matrix says so.
+    score_matrix = resolve_matrix(score_matrix, species, locus)
     table = cost_table if cost_table is not None else score_matrix
     context = precompute_v_loop_distances(species=species, v_regions=regions,
                                           **({"matrix": table} if table is not None else {}))
