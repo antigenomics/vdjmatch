@@ -79,3 +79,50 @@ def test_degenerate_inputs_raise_rather_than_return_a_number():
     with pytest.raises(ValueError):
         density_ratio_bits(np.array([1.]), np.array([-1.]), k=1, n_target=5,
                            n_background=5)
+
+
+def test_a_query_with_no_finite_radius_counts_no_neighbours():
+    """An unsupported query has no k-th target neighbour, so its radius is infinite.
+    Counting every background receptor as inside it would make the densest possible
+    background out of the queries the rule knows least about."""
+    import numpy as np
+
+    from vdjmatch.evalue.knn_density import count_within
+
+    distances = [np.array([1.0, 2.0, 3.0]), np.array([0.5, 4.0])]
+    assert list(count_within(distances, np.array([np.inf, 1.0]))) == [0.0, 1.0]
+
+
+def test_one_radius_per_query_is_required():
+    import numpy as np
+    import pytest
+
+    from vdjmatch.evalue.knn_density import count_within
+
+    with pytest.raises(ValueError, match="one radius per query"):
+        count_within([np.array([1.0]), np.array([2.0])], np.array([1.0]))
+
+
+def test_the_density_ratio_is_reachable_as_a_neighbourhood_arm():
+    """The derived form is of no use while no verb can name it. `knn-density` is an
+    ordinary `--neighborhood` choice, so the arm is selectable wherever the hit-defined
+    ball is, and the two are compared by changing one word on the command line."""
+    import numpy as np
+
+    from vdjmatch.config import KNN_K, NEIGHBORHOOD_ARMS
+    from vdjmatch.evalue.neighborhood import neighborhood_score
+
+    assert "knn-density" in NEIGHBORHOOD_ARMS
+
+    # Query 0 sits inside the target cloud, query 1 inside the background cloud, and
+    # query 2 has only one target neighbour, so at k=2 it has no radius at all.
+    target = np.array([[1., 2., 9.], [8., 9., np.inf], [3., np.inf, np.inf]])
+    control = np.array([[7., 8., 9., 9.], [1., 2., 3., 4.], [5., 6., 7., 8.]])
+    bits = neighborhood_score(target, control, arm="knn-density")
+    assert bits[0] > 0 > bits[1], "the sign is which population crowds the query"
+    assert np.isnan(bits[2]), "no k-th target neighbour is not a score of zero"
+
+    # k is the only free number, and lowering it gives the short query a radius.
+    one = neighborhood_score(target, control, arm="knn-density", knn_k=1)
+    assert np.isfinite(one).all()
+    assert KNN_K == 2, "minPts less the point itself, as the clustering verb counts it"

@@ -1,5 +1,58 @@
 # Changelog
 
+## 1.5.0 — 4 December 2026
+
+**The shipped default is the rule the benchmarks report.** Until now the package compared
+receptors with `clipped` costs over `cdr12plus` at uniform position weight, while every
+number in the manuscript was measured with `--score-matrix vdjam --score-regions cdr12-fmu
+--score-position-weighting auto`. An ordinary annotation therefore did not score receptors
+the way VDJmatch is described as scoring them. The measured rule is now the default, so a
+benchmark lane and an ordinary run agree without the caller restating anything. The three
+names are measured choices, not tuned ones: `vdjam` is the published rearrangement-derived
+table, which unlike `clipped` admits a Karlin-Altschul scale; `cdr12-fmu` is the IMGT
+decomposition with the framework positions the contact atlas measures against MHC and no
+CDR2.5 pseudo-loop; `auto` shapes the junction by the non-templated share where the
+recombination model says the locus carries a D segment, and leaves it flat where it does
+not — including on a substituted geometry, which carries no per-position weights, so the
+default resolves there instead of refusing.
+
+To reproduce a pre-1.5.0 run, name the old rule: `--score-matrix clipped --score-regions
+cdr12plus --score-position-weighting uniform`.
+
+**`--neighborhood knn-density`.** The neighbourhood density as a ratio of two
+k-nearest-neighbour estimates read at the same radius, so the metric volume cancels and
+the score is counts only: `log2(k*N_0 / (N_e*n_0(r)))`, bits of local target density over
+background. It fixes the neighbourhood size and lets the radius move, which is what makes
+targets of very different reference counts answer the same question. `k` is not fitted:
+`KNN_K = 2` is DBSCAN's minPts less the point itself. Measured on TCRvdb it is behind the
+default everywhere. Measured on the LLL-LLW-ELA mini-database, whose three targets differ
+in reference mass by 10.3x, it does what the ratio form predicts and still loses: recall
+rises on both minority classes (+0.0687 and +0.1839, the larger gain on the smaller class)
+and falls 0.3308 on the dominant one, macro recall 0.5126 -> 0.4865. Shipped as a
+comparator, not promoted.
+
+**`--score-matrix rearrangement` reaches `score`.** The name resolves per run to
+`rearrangement-<species>-<locus>`, the log-odds table of the recombination model that made
+the receptors being compared. `rule_options` could resolve it but `score` — the verb every
+benchmark lane runs — read the option raw, so the arm was reachable in principle and
+unmeasurable in practice. A paired run raises rather than scoring two chains with one
+chain's prior.
+
+**`vdjmatch background`.** Draws a declared null from the rearrangement model
+(`vdjtools.model.generate`) or declares an observed control repertoire, writing both as
+the long query table `score` reads plus a receipt pinning model identity, engine and seed.
+`--seed` has no default: a background that cannot be redrawn is not a declared input.
+
+**`matrix-scale --write-cost-table`.** Writes a derived `rearrangement-*` table in the
+form the scoring verbs load, so the table a paper prints and the table a score uses are
+the same bytes.
+
+**Known defect.** Under `ndn` position weighting the explicit `--neighborhood-cost-table`
+path and the named-matrix path disagree: the per-position weights and the table scale
+interact, so a table scaled by a constant is not the same distance scaled by that
+constant. It affects only that diagnostic option, not the named-matrix path the default
+and every benchmark lane run on.
+
 ## 1.4.0 — 4 December 2026
 
 **Seven verbs for the de-novo score.** `dist` writes the long query/reference/distance

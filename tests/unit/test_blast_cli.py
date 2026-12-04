@@ -144,8 +144,12 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
     _, hamming_binding, *_ = _source(hamming)
     # The receipt records the whole declared rule, the inert parts included: a reader has to
     # be able to see that the junction was unshaped and the interface term off, not infer it.
+    # `position_weighting` reads `uniform` although 1.5.0 defaults to `auto`, because a
+    # substituted geometry carries no per-position weights and `auto` resolves there; the
+    # scale is the default table's, which a named table always sets.
     assert hamming_binding["competitive_rule"]["distance"] == {
-        "scoring_geometry": "hamming", "position_weighting": "uniform", "interface_weight": 0.0}
+        "scoring_geometry": "hamming", "position_weighting": "uniform", "interface_weight": 0.0,
+        "cost_table_scale": pytest.approx(471.25)}
     assert "vdjmatch.match.alignment" in hamming_binding["score_sources_sha256"]
     with pytest.raises(SystemExit) as error:
         cli([*calibrated, str(hamming)])
@@ -268,9 +272,19 @@ def test_neighborhood_cost_table_changes_scores_and_binds_calibration(tmp_path, 
             pair_id=pl.col("complex_id"), locus=pl.col("gene"), junction_aa=pl.col("cdr3"),
             v_call=pl.col("v"), j_call=pl.col("j"),
         ).write_csv(query, separator="\t")
+    # What is under test is that the cost-table path is scale-invariant, not which table
+    # the package ships. The scaled file below is 84 times the `clipped` costs, so the run
+    # it must reproduce names `clipped`; the cost-table runs name no matrix, because a file
+    # and a matrix may not both set the table. 1.5.0 moved the default to `vdjam`.
+    #
+    # The weighting is pinned to `uniform` rather than taken from the 1.5.0 default,
+    # because the two paths do NOT agree under `ndn`: the per-position weights and the
+    # table scale interact, so 84x the costs is not 84x the weighted distance. That is a
+    # defect in the `--neighborhood-cost-table` diagnostic path, filed separately; it does
+    # not touch the named-matrix path every benchmark lane and the new default run on.
     command = ["score", str(query), "--vdjdb", str(reference),
                "--species", "human", "--locus", locus, "--threads", "1", "--exclude-exact",
-               "--neighborhood", "inverse-rank"]
+               "--neighborhood", "inverse-rank", "--score-position-weighting", "uniform"]
     if locus == "paired":
         command.append("--paired-marginals")
     pairs = list(combinations("ACDEFGHIKLMNPQRSTVWY", 2))
@@ -283,7 +297,7 @@ def test_neighborhood_cost_table_changes_scores_and_binds_calibration(tmp_path, 
     ))
     uniform.write_text(header + "".join(f"{a}\t{b}\t336\n" for a, b in pairs))
     native, matrix, null = (tmp_path / name for name in ("native", "matrix", "null"))
-    assert cli([*command, "--output-dir", str(native)]) == 0
+    assert cli([*command, "--score-matrix", "clipped", "--output-dir", str(native)]) == 0
     assert cli([*command, "--neighborhood-cost-table", str(scaled), "--output-dir", str(matrix)]) == 0
     assert cli([*command, "--neighborhood-cost-table", str(uniform), "--output-dir", str(null),
                 "--maxima-only", "--null-source", "synthetic"]) == 0

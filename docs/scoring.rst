@@ -43,9 +43,10 @@ See :doc:`algorithms` for the computation and paired axes, and
 Target-specific distance and support ranks
 ------------------------------------------
 
-The experimental ``equal-tail`` command ranks a receptor against a specified
-peptide–MHC using the nearest reference distance :math:`D` and stem4 kernel
-support :math:`K`. The default distance uses clipped BLOSUM62. With
+The experimental equal-tail ranking, whose command surface was retired in 1.4.0
+and is in git at 6a69e91d, ranks a receptor against a specified peptide–MHC
+using the nearest reference distance :math:`D` and stem4 kernel support
+:math:`K`. The default distance uses clipped BLOSUM62. With
 ``--distance-geometry blosum62-double-cdr12``, :math:`D` uses full BLOSUM62
 and gives aligned CDR1 and CDR2 twice the weight of aligned CDR2.5.
 Each query and background key uses the selected distance. A linked distance
@@ -86,7 +87,7 @@ masses for discrete scores. Bayes' rule gives
 
    \Pr(Y_e=1\mid s)=\frac{\pi_e L_e(s)}{1-\pi_e+\pi_e L_e(s)}.
 
-The equal-tail command supplies the ranking score :math:`s`. Estimating the
+The equal-tail reduction supplies the ranking score :math:`s`. Estimating the
 two conditional distributions and the deployment prior requires additional
 data. Repeated reports can be recorded as the number of distinct publications
 linking the same junction, locus, species and compatible pMHC (or the same
@@ -215,7 +216,7 @@ positional weight. The junction carries :math:`w_J=3` times the weight of a germ
 loop, and one gap residue costs :math:`w_J c_{\max}` — one maximal substitution, not an
 independent constant. The standard clipped geometry uses unit
 interior weights with three N-terminal and two C-terminal residues excluded.
-The CLI's opt-in ``neighbours --junction-ends trim3`` excludes
+The CLI's opt-in ``evidence --junction-ends trim3`` excludes
 three residues at each end. Exact exclusion still compares full junctions.
 The existing empirical flank/core profile supplies a separate weighting
 alternative; it is not an exact gene-specific NDN boundary annotation.
@@ -284,7 +285,7 @@ Ambiguous or unmodelled calls are excluded and reported. Present species/locus
 metadata are filtered before gene resolution. With exact exclusion, all keys
 sharing the query full junction are removed from both counts and denominators.
 
-``neighbours --targets-from-sample --background`` writes these counts
+``evidence --targets-from-sample --background`` writes these counts
 and :math:`E_J` to a separate enrichment table. ``--position-weighting significance``
 uses the shipped full-length empirical decay profile, quantised to 0.01 with a
 minimum weight of 0.01; no additional terminal trim is applied. The default
@@ -487,7 +488,7 @@ comparison fixed. These choices are diagnostic, not an accuracy claim.
 Distance-local rank evidence (experimental)
 -------------------------------------------
 
-``neighbours --neighbour-weighting local-rank --background ...`` uses
+``evidence --neighbour-weighting local-rank --background ...`` uses
 fixed integer distance cutoffs from zero through ``--radius``. Both populations
 use the same upward distance bins, V-loop geometry and full-junction exclusion.
 The score is separate from the existing ``enrichment`` count ratio.
@@ -540,7 +541,7 @@ alternative and censoring construction above are this package's explicit model.
 Uncensored nearest-reference rank (experimental)
 ------------------------------------------------
 
-``neighbours --nearest-rank --unbounded-nearest --background ...``
+``evidence --nearest-rank --unbounded-nearest --background ...``
 adds a separate ``nearest_rank_score`` using uniform junction/V geometry.
 For each query, controls are counted at its exhaustive nearest target distance,
 including all distance ties. Linked receptors use the alpha+beta distance to
@@ -605,7 +606,7 @@ Reference-selected radii do not inherit fixed-radius probability guarantees.
 Conditional J usage diagnostic
 ------------------------------
 
-``neighbours --conditional-j`` requires ``--nearest-rank``,
+``evidence --conditional-j`` requires ``--nearest-rank``,
 ``--neighbour-weighting local-rank`` and ``--background vdjdb-other``.
 It exports ``j_conditioned_rank_score``: the existing nearest-conditioned
 rank evidence multiplied by a target/control J-usage ratio conditional on
@@ -630,7 +631,7 @@ probabilities describe their original statistic and do not transfer to this scor
 Reference-defined epitope rules (experimental)
 ----------------------------------------------
 
-``neighbours --epitope-rules --background vdjdb-other`` emits
+``evidence --epitope-rules --background vdjdb-other`` emits
 ``rule_v_score``, ``rule_rank_score`` and four reference-enriched motif scores.
 Spatial and overlap kernels remain diagnostic output fields.
 The V rule is estimated separately for each assayed target from distinct full
@@ -712,7 +713,7 @@ reference evidence. This option leaves existing comparator/rank fields
 unchanged and does not supply a new end-user call threshold.
 
 For rule tables without unused nearest-distance diagnostics, add ``--rules-only``
-to ``neighbours --epitope-rules --targets-from-sample --unbounded-nearest
+to ``evidence --epitope-rules --targets-from-sample --unbounded-nearest
 --background vdjdb-other --neighbour-weighting linear``. This projection writes
 ``queries.tsv`` and rule-only ``enrichment.tsv``, retaining ingestion availability
 and target-validation precedence. A valid target is matched when its fixed
@@ -722,40 +723,10 @@ projection requires the standard clipped/full/uniform geometry and excludes
 other diagnostics. Ordinary candidate outputs and scoring defaults stay on their
 existing route.
 
-Experimental original-based fixed refinement
---------------------------------------------
-
-``combine-evidence --fixed`` reports :math:`S=L+s\log B`, where :math:`L`
-is the full original log score and :math:`B` is conditional-rank evidence.
-The shared sparse weight is :math:`s=1-uc[1-(1-k)e]`: :math:`u` is original
-chain support, :math:`c` reference neighbour coverage, :math:`k` normalized
-knee shape, and :math:`e` the knee radius divided by that radius plus the
-matrix-relative reference radius. These reference features and missing
-dispositions are exported separately. One missing score uses the available
-component; two missing scores remain unsupported.
-
-The original term retains unit weight. The additional term is an empirical
-refinement of correlated evidence, with no independence or biological
-probability claim. A fresh raw-task comparison and matching selected-score
-null calibration are required before adoption.
-
-``combine-evidence --null-evidence NULL_TABLE --structure-conditioned`` instead
-places each component on its matching empirical null-tail scale and reports
-:math:`S=\max(-\log p_L,-\log p_R+\log s)`, with the reference-only weight
-:math:`s=1-c[1-(1-k)e]`. Query-local support does not switch routes; its
-information is already present in the component scores.
-Here :math:`p_L` and :math:`p_R` include conservative source tails, ties and
-no-hit null queries. At :math:`s=0` only original evidence contributes;
-a missing original score uses the available rank tail. Neither component
-available remains unsupported. This common unfitted selection avoids raw
-score-range domination while preserving the original normalized term. It is
-an experimental ranking statistic, not a combined P-value or a validated
-accuracy gain. Its complete selection requires separate null calibration.
-
 Experimental ordered class alignment
 ------------------------------------
 
-``neighbours --alphabet imgt`` uses the existing alignment engine with
+``evidence --alphabet imgt`` uses the existing alignment engine with
 the IMGT classes AILV, RHK, CM, ST, DE and NQ; G, F, P, W and Y remain separate.
 The cost between two classes is the minimum original clipped BLOSUM62 cost
 between their members, with zero within a class. Ambiguous symbols retain their
@@ -774,7 +745,7 @@ accuracy and selected-score calibration are required before adoption.
 Experimental local KF4 chemistry
 --------------------------------
 
-``neighbours --chemistry --background vdjdb-other`` emits a separate
+``evidence --chemistry --background vdjdb-other`` emits a separate
 local-chemistry component, requiring the existing ``bench`` extra. It preserves
 the original distance and rank outputs. Ordered four-residue windows come from
 full anchored junctions trimmed by three residues at each end. Every reference
@@ -798,42 +769,6 @@ remain explicit. Reference keys without local windows are counted separately.
 These are experimental ranking values, with no component P/E-value or binding
 probability. Complete raw-task accuracy and selected-score calibration remain
 required before adoption.
-
-Frozen reference-class score selection (experimental)
------------------------------------------------------
-
-``vdjmatch score-policy components.tsv --policy reference-policy.tsv
---output-prefix selected`` applies a separately frozen reference-only class
-model to final continuous component scores. It preserves row order and identities;
-``--original-column`` names the fallback column (default ``original_score``).
-The table requires species, locus and epitope plus the columns used by the
-declared classes. The policy's companion ``manifest.json`` must identify a
-reference-model asset without benchmark inputs and pin the policy table hash.
-
-The fast reference classes use ``v_only`` → ``rule_v_score``,
-``motif_only`` → ``rule_exact3_score / rule_v_score``, and
-``v_and_motif`` → ``rule_exact3_score``. The joint exact-three-mer score already
-contains the V ratio; division recovers its conditional motif factor and requires
-a finite positive denominator. ``no_supported_axis``, absent profiles and
-unavailable components retain the configured finite fallback with an explicit
-status. All paired fast-class routes retain that fallback. For native annotation
-tables use ``--original-column default_score``: this includes linked and available
-unlinked marginal evidence; a linked-only score is not an equivalent fallback.
-
-The older policy labels remain supported: ``V_dominant`` selects the V ratio;
-``junction_projection_dominant`` selects
-V-weighted complete conditional-distance rank. ``general_fallback`` or an absent
-profile retains the original score. An unavailable selected component remains
-missing: raw scores from different components cannot be mixed across queries.
-The original column stays available separately. These older labels retain their
-original missing-component and paired-policy behavior.
-
-This command performs no receptor search, fitting or default promotion. It writes
-continuous ``policy_score``, the selected column and an explicit disposition;
-component P-values, E-values and posteriors do not transfer to this selected rule.
-Every component table must be rebuilt freshly through its producing CLI for a
-fresh manuscript-table rebuild. Its final all-label/axis calibration is separate.
-
 
 Execution-owned diagnostic reductions
 -------------------------------------

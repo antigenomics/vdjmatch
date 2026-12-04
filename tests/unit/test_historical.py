@@ -197,50 +197,6 @@ def test_candidate_density_population_puncture_matches_physical_removal():
 
 
 
-def _paired_cli_inputs(tmp_path):
-    import polars as pl
-    alpha, alpha_mut = 'CAVRDSNYQLIW', 'CAVRDTNYQLIW'
-    beta, beta_mut = 'CASSLGQAYEQYF', 'CASSLGRAYEQYF'
-    sample, reference, control, alpha_control, prior, prefix = [tmp_path/n for n in
-        ('pairs.tsv','r.tsv','c.tsv','ca.tsv','prior.tsv','out')]
-    raw=pl.DataFrame({'query_id':['a1','b1','a2','b2','a3','a4','b4'],
-        'clone_id':['one','one','two','two','missing','invalid','invalid'],
-        'junction_aa':[alpha,beta_mut,alpha_mut,beta,alpha,'CAXF',beta_mut],
-        'locus':['TRA','TRB','TRA','TRB','TRA','TRA','TRB'],
-        'v_call':['TRAV1','TRBV19','TRAV1','TRBV19','TRAV1','TRAV1','TRBV19'],
-        'j_call':['TRAJ1','TRBJ1-1','TRAJ1','TRBJ1-1','TRAJ1','TRAJ1','TRBJ1-1'],
-        'species':['human']*7,'epitope':['E']*7,'mhc_a':['HLA-A*02']*7,
-        'mhc_b':['B2M']*7,'mhc_class':['MHCI']*7,'binder':[1,1,0,0,1,1,1]})
-    raw.write_csv(sample,separator='\t')
-    pl.DataFrame({'cdr3':[alpha,beta], 'gene':['TRA','TRB'], 'v':['TRAV1','TRBV19'],
-        'j':['TRAJ1','TRBJ1-1'],'species':['HomoSapiens']*2,'epitope':['E']*2,
-        'mhc_a':['HLA-A*02:01']*2,'mhc_b':['B2M']*2,'mhc_class':['MHCI']*2}).write_csv(reference,separator='\t')
-    pl.DataFrame({'junction_aa':[beta,beta_mut]}).write_csv(control,separator='\t')
-    pl.DataFrame({'junction_aa':[alpha,alpha_mut]}).write_csv(alpha_control,separator='\t')
-    pl.DataFrame({'cdr3':[beta,beta_mut,beta_mut],'v':['TRBV19']*3,'j':['TRBJ1-1']*3}).write_csv(prior,separator='\t')
-    args=['historical-density',str(sample),'--vdjdb',str(reference),'--locus','paired',
-          '--targets-from-sample','--control',str(control),'--alpha-control',str(alpha_control),
-          '--germline-background',str(prior),'--output-prefix',str(prefix)]
-    return raw,sample,prefix,args
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def test_original_blosum_kernel_is_self_normalised_likelihood():
     from seqtree import SubstitutionMatrix
     from vdjmatch.match.regions import significance_weights

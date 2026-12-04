@@ -14,7 +14,15 @@ from pathlib import Path
 
 
 GRADED_FAMILIES = ('unit', 'v-unit', 'weighted', 'v-weighted')
-NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper")
+#: ``knn-density`` fixes the neighbourhood size and lets the radius move, so two targets
+#: of very different reference counts are asked the same question; every other arm fixes
+#: a hit-defined ball instead. See :mod:`vdjmatch.evalue.knn_density`.
+NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper", "knn-density")
+
+#: Default neighbourhood size for ``knn-density``: DBSCAN's minPts less the point itself,
+#: the same k the clustering verb selects a radius for, and the smallest k at which a
+#: neighbourhood is more than the single nearest hit.
+KNN_K = 2
 
 
 @dataclasses.dataclass

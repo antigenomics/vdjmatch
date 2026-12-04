@@ -109,6 +109,18 @@ jobs:
       # number does not differ by interpreter. The floor is in pyproject.toml.
       - name: Coverage floor
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        # COVERAGE_PROCESS_START is what makes a subprocess measurable. A large part of
+        # the CLI is tested by running `python -m vdjmatch.cli` rather than by calling
+        # main() in process, and without this those runs are invisible: `cli/evalue.py`
+        # reads 33% unmeasured and 100% measured. The floor is only meaningful once it
+        # counts them, and `parallel` in pyproject.toml is what lets the per-process
+        # data files combine.
+        env:
+          COVERAGE_PROCESS_START: ${{ github.workspace }}/pyproject.toml
+          # Absolute, or each subprocess writes its `.coverage.<host>.<pid>` into its own
+          # working directory -- including the temporary directories tests assert stay
+          # empty.
+          COVERAGE_FILE: ${{ github.workspace }}/.coverage
         run: |
           pip install coverage pytest-cov
           python -c 'import vdjtools, pytest, sys; raise SystemExit(pytest.main(sys.argv[1:]))' \

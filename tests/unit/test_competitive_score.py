@@ -105,9 +105,10 @@ def test_frozen_paired_base_masks_hits_in_both_lists_and_preserves_unsupported_r
     query = fixed.head(1)
     queries = pl.concat([query, query.with_columns(pl.lit(None, dtype=pl.String).alias("nativea"))]
                         ).with_row_index("query_id")
-    # Equal-tail also imports the native function. Load it before stubbing so
-    # other tests cannot inherit this test's one-row distance matrix.
-    assert equal_tail.paired_distance_matrix is geometry.paired_distance_matrix
+    # Only `geometry` holds the native function now: `evalue.equal_tail` imported it for
+    # the block traversal that went with the retired `equal-tail` verb, so there is no
+    # second binding another test could inherit this one-row distance matrix through.
+    assert not hasattr(equal_tail, "paired_distance_matrix")
     monkeypatch.setattr(geometry, "paired_distance_matrix", lambda *args, **kwargs: np.array([[0, 4, 9]]))
     monkeypatch.setattr(score, "_regional_corrections", lambda _, locus: (
         np.array(["a" if locus == "TRA" else "b"]), np.zeros((1, 1))))

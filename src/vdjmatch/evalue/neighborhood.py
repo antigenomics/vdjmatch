@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-from ..config import NEIGHBORHOOD_ARMS
+from ..config import KNN_K, NEIGHBORHOOD_ARMS
 
 #: Base of the logarithm in the rank budget ``k = max(1, ceil(log_base N))``.
 #:
@@ -86,7 +86,7 @@ def neighborhood_curve(target, control, *, distance_unit=1.0, control_weights=No
 
 
 def neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weights=None,
-                       target_weights=None, calibration=None):
+                       target_weights=None, calibration=None, knn_k=KNN_K):
     """Return one combined score without calculating other arms or diagnostics.
 
     The inverse-rank taper preserves hard-ball similarity and tapers target
@@ -102,18 +102,19 @@ def neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weigh
     """
     return _neighborhood_score(target, control, arm=arm, distance_unit=distance_unit,
                                control_weights=control_weights, target_weights=target_weights,
-                               calibration=calibration)
+                               calibration=calibration, knn_k=knn_k)
 
 
 def _neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weights=None,
-                        target_weights=None, ranked=None, control_bins=False, calibration=None):
+                        target_weights=None, ranked=None, control_bins=False, calibration=None,
+                        knn_k=KNN_K):
     if arm not in NEIGHBORHOOD_ARMS:
         raise ValueError(f"neighborhood score arm must be one of {', '.join(NEIGHBORHOOD_ARMS)}")
     distinct = arm == "inverse-rank-distinct"
     return _neighborhood(target, control, distance_unit, control_weights,
                          "inverse-rank" if distinct else arm, distinct_radii=distinct,
                          target_weights=target_weights, ranked=ranked, control_bins=control_bins,
-                         calibration=calibration)
+                         calibration=calibration, knn_k=knn_k)
 
 
 def inverse_rank_neighborhood(target, control, *, distance_unit=1.0, control_weights=None, distinct_radii=False):
@@ -358,7 +359,8 @@ def _ranked_neighborhood_score(aggregates, width, other_width, arm, *, target=No
 
 
 def _neighborhood(target, control, distance_unit, control_weights, arm, *, distinct_radii=False,
-                  target_weights=None, ranked=None, control_bins=False, calibration=None):
+                  target_weights=None, ranked=None, control_bins=False, calibration=None,
+                  knn_k=KNN_K):
     import numpy as np
 
     target = np.asarray(target, dtype=float)
@@ -408,6 +410,19 @@ def _neighborhood(target, control, distance_unit, control_weights, arm, *, disti
                              target_weights=target_weights, ranked=ranked, control_bins=control_bins,
                              calibration=calibration)
     supported = eligible_counts > 0
+    if arm == "knn-density":
+        # One question everywhere: fix the neighbourhood size and let the radius move,
+        # rather than fixing a hit-defined ball whose size differs per query and per
+        # target. Both densities are read at the same radius, so the metric volume
+        # cancels and nothing but counts enters the score. See `evalue.knn_density`.
+        from .knn_density import count_within, density_ratio_bits, kth_distance
+        record_path("radius:knn-density")
+        if not n or not m:
+            return np.full(len(target), np.nan)
+        rows = [np.sort(row[np.isfinite(row)]) for row in target]
+        radius = kth_distance(rows, knn_k)
+        background = count_within([np.sort(row[np.isfinite(row)]) for row in control], radius)
+        return density_ratio_bits(radius, background, k=knn_k, n_target=n, n_background=m)
     # The hard and early arms take a single kth-distance cutoff rather than the
     # rank ladder, so they never reach the integer-radius counter.
     record_path("radius:kth-cutoff")

@@ -6,15 +6,18 @@ import polars as pl
 from vdjmatch.cli import cohort
 
 
-def _run(tmp_path, monkeypatch, rows, *, min_records, cap):
+def _run(tmp_path, monkeypatch, rows, *, min_records, cap,
+         reference_population="curated-benchmark", mhc_class=None, all_valid=None):
     frame = pl.DataFrame(rows)
     out = tmp_path / "cohort.tsv"
     args = SimpleNamespace(vdjdb=tmp_path / "unused.zip", species="human", locus="TRB",
-                           reference_population="curated-benchmark", min_records=min_records,
-                           cap=cap, mhc_class=None, output=out)
+                           reference_population=reference_population, min_records=min_records,
+                           cap=cap, mhc_class=mhc_class, output=out)
 
     import vdjmatch.db as db
     from vdjmatch.cli import score
+    if all_valid is not None:
+        monkeypatch.setattr(score, "_all_valid", all_valid)
     monkeypatch.setattr(db, "load", lambda *a, **k: frame)
     monkeypatch.setattr(score, "_reference_keys", lambda raw, model, locus: (raw, None))
     monkeypatch.setattr("vdjmatch.match.geometry.load_v_loops", lambda species: None)
@@ -68,3 +71,33 @@ def test_the_cap_applies_per_peptide(tmp_path, monkeypatch):
     table = _run(tmp_path, monkeypatch, _rows({"AAAAAAAAA": 50, "BBBBBBBBB": 40}),
                  min_records=30, cap=10)
     assert table.group_by("epitope").len()["len"].to_list() == [10, 10]
+
+
+def test_the_mhc_class_filter_restricts_the_cohort(tmp_path, monkeypatch):
+    """Class is a stratum with its own contact geometry, so a run can ask for one."""
+    rows = _rows({"AAAAAAAAA": 30}) + [
+        dict(r, mhc_class="MHCII", mhc_a="HLA-DRA*01:01", mhc_b="HLA-DRB1*01:01")
+        for r in _rows({"BBBBBBBBB": 30})]
+    both = _run(tmp_path, monkeypatch, rows, min_records=30, cap=0)
+    assert set(both["epitope"]) == {"AAAAAAAAA", "BBBBBBBBB"}
+    only_one = _run(tmp_path, monkeypatch, rows, min_records=30, cap=0, mhc_class="MHCII")
+    assert set(only_one["epitope"]) == {"BBBBBBBBB"}
+    assert only_one.height == 30
+
+
+def test_all_valid_is_an_explicit_historical_reproduction(tmp_path, monkeypatch):
+    """Ordinary annotation reads the curated records. Reading every valid record instead
+    is a reproduction of an older population and has to be asked for by name, so the
+    widening goes through its own function rather than a default."""
+    widened = []
+
+    def _all_valid(raw):
+        widened.append(raw.height)
+        return raw
+
+    rows = _rows({"AAAAAAAAA": 30})
+    _run(tmp_path, monkeypatch, rows, min_records=30, cap=0)
+    assert widened == [], "the curated default must not widen the population"
+    _run(tmp_path, monkeypatch, rows, min_records=30, cap=0,
+         reference_population="all-valid", all_valid=_all_valid)
+    assert widened == [30]

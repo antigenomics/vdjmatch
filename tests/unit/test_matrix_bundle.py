@@ -72,3 +72,54 @@ def test_cli_explicit_core_preserves_evidence(tmp_path,paired):
             assert_frame_equal(left,right)
     manifest=json.loads((tmp_path/'explicit-core.manifest.json').read_text())
     assert manifest['core_matrix_sha256']==hashlib.sha256(table.read_bytes()).hexdigest()
+
+
+def test_the_rearrangement_table_can_be_written_in_the_form_the_scorer_loads(tmp_path):
+    """A table the verb reports on must be one the scorer can actually be given.
+
+    Every other table has a file somewhere -- BLOSUM62 and the MJ matrix ship with
+    seqtree, VDJAM with this package. The rearrangement table is derived from a bundled
+    model at call time, so without an export there is no path from `matrix-scale`'s
+    verdict to `--neighborhood-cost-table`.
+    """
+    from vdjmatch.cli.__main__ import main
+    from vdjmatch.match.scoring import load_cost_table
+
+    junctions = tmp_path / "j.tsv"
+    junctions.write_text("cdr3\nCASSLAPGATNEKLFF\nCASSQDRGQETQYF\nCSARDRTGNGYTF\n")
+    prefix = tmp_path / "out"
+    assert main(["matrix-scale", "--matrix", "rearrangement-human-TRB",
+                 "--junctions", str(junctions), "--output-prefix", str(prefix),
+                 "--write-cost-table", "rearrangement-human-TRB"]) == 0
+
+    from vdjmatch.match.geometry import amino_acids
+
+    # The loader pads to the scorer's 24-symbol alphabet -- B, Z, X and the stop are
+    # positions the table says nothing about -- so the written table is read back over
+    # the twenty standard residues it actually carries.
+    costs = load_cost_table(f"{prefix}.rearrangement-human-TRB.cost.tsv")
+    full = amino_acids()
+    index = [full.index(a) for a in "ACDEFGHIKLMNPQRSTVWY"]
+    assert len(costs) == len(full) and all(len(row) == len(full) for row in costs)
+    assert all(costs[i][i] == 0 for i in index), "a residue costs nothing against itself"
+    assert all(costs[i][j] == costs[j][i] for i in index for j in index)
+    assert min(costs[i][j] for i in index for j in index) == 0
+    assert max(costs[i][j] for i in index for j in index) > 0
+
+
+def test_only_a_rearrangement_table_is_exportable(tmp_path):
+    """The other tables are files already; writing a second copy would be a second
+    source of truth for the same matrix."""
+    import pytest
+
+    from vdjmatch.cli.__main__ import main
+
+    junctions = tmp_path / "j.tsv"
+    junctions.write_text("cdr3\nCASSLAPGATNEKLFF\nCASSQDRGQETQYF\n")
+    with pytest.raises(SystemExit):
+        main(["matrix-scale", "--matrix", "blosum62", "--junctions", str(junctions),
+              "--output-prefix", str(tmp_path / "a"), "--write-cost-table", "blosum62"])
+    with pytest.raises(SystemExit):
+        main(["matrix-scale", "--matrix", "blosum62", "--junctions", str(junctions),
+              "--output-prefix", str(tmp_path / "b"),
+              "--write-cost-table", "rearrangement-human-TRG"])

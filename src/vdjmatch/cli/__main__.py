@@ -1046,6 +1046,8 @@ def build_parser() -> argparse.ArgumentParser:
     register_score(sub)
     from .blast import register as register_blast
     register_blast(sub)
+    from .background import register as register_background
+    register_background(sub)
     from .reference_pairing import register as register_reference_pairing
     register_reference_pairing(sub)
     from .reference_density import register as register_reference_density

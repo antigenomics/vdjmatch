@@ -24,6 +24,11 @@ def register(subparsers):
                         help="leading residues excluded, as the junction term excludes them")
     parser.add_argument("--anchor-trim", type=int, default=1,
                         help="trailing residues excluded, as the junction term excludes them")
+    parser.add_argument("--write-cost-table", metavar="MATRIX",
+                        help="also write that table in the integer `aa.1 aa.2 cost` form "
+                             "`--neighborhood-cost-table` reads, so a table this verb "
+                             "reports on can actually be scored with. Only a bundled "
+                             "rearrangement model has no other way to produce one")
     parser.add_argument("--output-prefix", required=True)
     parser.set_defaults(func=main)
     return parser
@@ -88,7 +93,33 @@ def main(a):
     out.write_csv(path, separator="\t")
     print(out)
     print(f"wrote {path}")
+    if getattr(a, "write_cost_table", None):
+        print(f"wrote {_write_costs(a.write_cost_table, a.output_prefix)}")
     return 0
+
+
+def _write_costs(name, prefix):
+    """The named table as integer costs, in the format the scorer loads.
+
+    Costs, not similarities: `max - S` on half-bit quanta, which is the orientation
+    `load_cost_table` and the native engine both expect, with zero on the diagonal.
+    """
+    from ..match.geometry import REARRANGEMENT_MODELS, REARRANGEMENT_PREFIX
+    from ..match.rearrangement import write_cost_table
+
+    if not name.startswith(REARRANGEMENT_PREFIX):
+        raise ValueError("--write-cost-table takes a rearrangement-<species>-<locus> "
+                         "model; every other table already has a file")
+    from vdjtools.model import load_bundled
+
+    species, _, locus = name[len(REARRANGEMENT_PREFIX):].partition("-")
+    if (species, locus) not in REARRANGEMENT_MODELS:
+        known = ", ".join(f"{s}-{l}" for s, l in sorted(REARRANGEMENT_MODELS))
+        raise ValueError(f"unknown rearrangement model {species}-{locus}; known: {known}")
+    bundled, organism = REARRANGEMENT_MODELS[(species, locus)]
+    path = f"{prefix}.{name}.cost.tsv"
+    write_cost_table(path, load_bundled(bundled, organism=organism))
+    return path
 
 
 def _scores(name, symbols):

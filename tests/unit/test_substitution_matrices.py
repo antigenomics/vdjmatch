@@ -162,24 +162,27 @@ def test_the_named_matrix_reaches_the_native_geometry(species, locus):
     assert scale > 0 and quantum >= 1
 
 
-def test_the_uncapped_table_is_reachable_as_an_equal_tail_geometry():
+def test_the_uncapped_table_is_reachable_from_the_scoring_cli():
     """The arm must be runnable through the published CLI, not only from the library.
 
-    `equal-tail` is the command the LLL-LLW-ELA mini-assignment runs, and it is the only
-    benchmark lane where VDJmatch computes its own junction distance -- the TCRvdb and
-    measured-NLV lanes score a rectangle of distances supplied by the native comparator,
-    so a substitution table cannot reach them. The choice and the context it resolves to
-    are pinned together.
+    `score --reference-format labels` is what the LLL-LLW-ELA mini-assignment runs: the
+    three-pMHC assay is read as a fixed mini-database and queried through the ordinary
+    target scorer. It is also the only benchmark lane where VDJmatch computes its own
+    junction distance -- the TCRvdb and measured-NLV lanes score a rectangle of distances
+    supplied by the native comparator, so a substitution table cannot reach them. The
+    choice and the context it resolves to are pinned together.
+
+    This used to read `equal-tail`'s parser, which 1.4.0 retired; the lane had already
+    moved to `score`, so the assertion was being made against a command nobody runs.
     """
     import argparse
 
-    from vdjmatch.cli.equal_tail import register
+    from vdjmatch.cli.rule_options import add_rule_options
     from vdjmatch.match.geometry import precompute_v_loop_distances
 
     parser = argparse.ArgumentParser()
-    register(parser.add_subparsers())
-    choices = next(a.choices for a in parser._subparsers._group_actions[0].choices['equal-tail']._actions
-                   if a.dest == 'distance_geometry')
+    add_rule_options(parser)
+    choices = next(a.choices for a in parser._actions if a.dest == 'score_matrix')
     assert 'minmax' in choices
 
     deployed = precompute_v_loop_distances()
@@ -236,3 +239,56 @@ def test_rearrangement_reaches_the_scoring_verbs_and_routes_by_species_and_locus
     assert resolve_matrix(None, "human", "TRB") is None
     with pytest.raises(ValueError, match="none is bundled"):
         resolve_matrix("rearrangement", "human", "paired")
+
+
+def test_the_score_verb_resolves_the_rearrangement_name_per_run():
+    """`rule_options` could resolve the name, but `score` -- the verb every benchmark lane
+    runs -- read the raw string and handed `rearrangement` to the geometry, which refuses
+    anything but `rearrangement-<species>-<locus>`. So the arm was unreachable exactly
+    where it had to be measured."""
+    import argparse
+    from pathlib import Path
+
+    from vdjmatch.cli import score
+    from vdjmatch.cli.rule_options import add_rule_options, resolve_matrix
+
+    source = Path(score.__file__).read_text()
+    assert "resolve_matrix(score_matrix, species, locus)" in source, (
+        "the score verb must resolve the model-routed name, not pass it through")
+
+    parser = argparse.ArgumentParser()
+    add_rule_options(parser)
+    assert "rearrangement" in next(a.choices for a in parser._actions if a.dest == "score_matrix")
+
+    for locus in ("TRA", "TRB"):
+        assert resolve_matrix("rearrangement", "human", locus) == f"rearrangement-human-{locus}"
+    # Two chains, two models, one geometry context: refused rather than scored with one
+    # chain's prior. The paired view of this arm is an open item, not a silent default.
+    with pytest.raises(ValueError, match="none is bundled"):
+        resolve_matrix("rearrangement", "human", "paired")
+
+
+def test_the_shipped_default_is_the_rule_the_benchmarks_report():
+    """The package shipped `clipped`/`cdr12plus`/`uniform` while every reported number was
+    measured on `vdjam`/`cdr12-fmu`/`auto`, so an ordinary annotation did not compare
+    receptors the way the manuscript says VDJmatch compares them. 1.5.0 makes the measured
+    rule the default; this pins the three names together so they cannot drift apart again.
+    """
+    import argparse
+
+    from vdjmatch.cli import score
+    from vdjmatch.cli.rule_options import DEFAULT_RULE
+
+    assert DEFAULT_RULE == {"matrix": "vdjam", "regions": "cdr12-fmu", "weighting": "auto"}
+
+    parser = argparse.ArgumentParser()
+    subparsers = parser.add_subparsers()
+    score.register(subparsers)
+    defaults = {a.dest: a.default for a in subparsers.choices["score"]._actions}
+    # The matrix stays unset in the parser so a named table can still be told from an
+    # unnamed one; `score` resolves the unnamed case to the default.
+    assert defaults["score_matrix"] is None
+    assert defaults["score_regions"] == DEFAULT_RULE["regions"]
+    assert defaults["score_position_weighting"] == DEFAULT_RULE["weighting"]
+    assert "default: vdjam" in next(
+        a.help for a in subparsers.choices["score"]._actions if a.dest == "score_matrix")
