@@ -126,3 +126,63 @@ def test_the_density_ratio_is_reachable_as_a_neighbourhood_arm():
     one = neighborhood_score(target, control, arm="knn-density", knn_k=1)
     assert np.isfinite(one).all()
     assert KNN_K == 2, "minPts less the point itself, as the clustering verb counts it"
+
+
+def test_the_target_count_enters_as_exactly_minus_log2_of_itself():
+    r"""`N_e` is an additive shift in bits, which is what makes the prior family exact.
+
+    The density ratio is a likelihood, so assigning a receptor to a target is a posterior
+    question and the target prior has to be named: `P(e|q) \propto \hat\rho_e(q)\,\pi_e`.
+    Writing `\pi_e \propto N_e^\alpha` and substituting `\hat\rho_e = (k/N_e)/V(r)` gives
+
+        score_alpha = log2[ k*N0 / (N_e^(1-alpha) * n0(r)) ] = score_0 + alpha*log2(N_e)
+
+    so the two arms this package ships are one formula at its two ends: `alpha = 1` is a
+    prior proportional to the reference count, where `N_e` cancels and the expression is
+    the catalogue-frequency behaviour the inverse-rank ladder has, and `alpha = 0` is the
+    uniform prior, which is this module as written.
+
+    That reparameterisation is exact only because `N_e` enters as a clean additive
+    `-log2(N_e)` and touches nothing else -- not the radius, not the background count, not
+    the Jeffreys rate. This pins it, so a future change that makes the target count
+    interact with anything else fails here rather than silently invalidating the algebra.
+    """
+    import numpy as np
+
+    from vdjmatch.evalue.knn_density import density_ratio_bits
+
+    radius = np.array([2.0, 5.0, 11.0, np.inf])
+    background = np.array([0.0, 3.0, 40.0, 0.0])
+    common = dict(target_kth=radius, background_within=background, k=2, n_background=5000)
+
+    one = density_ratio_bits(**common, n_target=1)
+    for n_target in (7, 87, 233, 898, 108063):
+        shifted = density_ratio_bits(**common, n_target=n_target) + np.log2(n_target)
+        np.testing.assert_allclose(shifted[:3], one[:3], rtol=0, atol=1e-12)
+        assert np.isnan(shifted[3]) and np.isnan(one[3]), (
+            "a query with no k-th target neighbour stays nan at every target count")
+
+
+def test_the_alpha_family_interpolates_between_the_two_shipped_arms():
+    """`alpha = 1` removes the target count entirely; `alpha = 0` keeps all of it."""
+    import numpy as np
+
+    from vdjmatch.evalue.knn_density import density_ratio_bits
+
+    radius = np.array([3.0, 9.0])
+    background = np.array([1.0, 12.0])
+    counts = np.array([87, 898])          # two targets of very different mass
+    common = dict(target_kth=radius, background_within=background, k=2, n_background=5000)
+
+    base = np.array([density_ratio_bits(**common, n_target=int(n))[i]
+                     for i, n in enumerate(counts)])
+    # alpha = 1: the count is fully credited back, so the two targets are compared on
+    # their neighbourhoods alone and the 10.3x mass difference has no effect left.
+    at_one = base + 1.0 * np.log2(counts)
+    neutral = np.array([density_ratio_bits(**common, n_target=1)[i]
+                        for i in range(len(counts))])
+    np.testing.assert_allclose(at_one, neutral, rtol=0, atol=1e-12)
+    # A fraction in between credits back exactly that fraction, monotonically.
+    half = base + 0.5 * np.log2(counts)
+    assert np.all(base <= half) and np.all(half <= at_one), (
+        "the family is monotone in alpha for a positive target count")
