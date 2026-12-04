@@ -79,3 +79,25 @@ def test_degenerate_inputs_raise_rather_than_return_a_number():
     with pytest.raises(ValueError):
         density_ratio_bits(np.array([1.]), np.array([-1.]), k=1, n_target=5,
                            n_background=5)
+
+
+def test_a_query_with_no_finite_radius_counts_no_neighbours():
+    """An unsupported query has no k-th target neighbour, so its radius is infinite.
+    Counting every background receptor as inside it would make the densest possible
+    background out of the queries the rule knows least about."""
+    import numpy as np
+
+    from vdjmatch.evalue.knn_density import count_within
+
+    distances = [np.array([1.0, 2.0, 3.0]), np.array([0.5, 4.0])]
+    assert list(count_within(distances, np.array([np.inf, 1.0]))) == [0.0, 1.0]
+
+
+def test_one_radius_per_query_is_required():
+    import numpy as np
+    import pytest
+
+    from vdjmatch.evalue.knn_density import count_within
+
+    with pytest.raises(ValueError, match="one radius per query"):
+        count_within([np.array([1.0]), np.array([2.0])], np.array([1.0]))

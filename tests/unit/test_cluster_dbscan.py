@@ -225,3 +225,39 @@ def test_strength_is_scale_invariant_and_zero_on_a_line():
     curve = 24.0 * np.linspace(0, 1, 300) ** 3
     assert kneedle_strength(curve) == pytest.approx(kneedle_strength(curve * 977), abs=1e-12)
     assert kneedle_strength(np.linspace(0, 10, 50)) == 0.0
+
+
+def test_a_point_short_of_k_neighbours_is_noise_at_every_finite_radius():
+    """Its k-distance is infinite rather than its last observed neighbour's. Taking the
+    nearest it happens to have would put a point with one neighbour on the curve beside
+    a point with k, and the knee would read a population that is partly censored as if
+    it were whole."""
+    import numpy as np
+
+    from vdjmatch.match.cluster import k_distance_curve
+
+    curve = k_distance_curve([np.array([1.0, 2.0, 3.0]), np.array([0.5]), np.array([])], 3)
+    assert curve[0] == 3.0
+    assert np.isinf(curve[1]) and np.isinf(curve[2])
+    assert list(curve) == sorted(curve), "the curve is sorted ascending"
+
+
+def test_k_below_one_is_refused():
+    import numpy as np
+    import pytest
+
+    from vdjmatch.match.cluster import k_distance_curve
+
+    with pytest.raises(ValueError, match="k >= 1"):
+        k_distance_curve([np.array([1.0])], 0)
+
+
+def test_a_curve_of_fewer_than_three_points_has_no_knee():
+    """Kneedle measures deviation from the chord between the ends; with two points there
+    is nothing between them to deviate."""
+    import numpy as np
+
+    from vdjmatch.match.cluster import kneedle
+
+    assert np.isnan(kneedle(np.array([1.0, 5.0])))
+    assert np.isnan(kneedle(np.array([1.0, np.inf, np.inf])))

@@ -191,3 +191,47 @@ def test_the_radius_can_be_left_unset(tmp_path):
                  "--locus", "TRB", "--junction-col", "junction_aa", "--v-col", "v_call",
                  "--id-col", "id", "--reference-id-col", "id", "--output", str(out)]) == 0
     assert pl.read_csv(out, separator="\t").height > 14
+
+
+def test_a_radius_that_admits_no_pair_writes_an_empty_table_rather_than_nothing(tmp_path):
+    """A query with no reference inside the radius is still a query that was asked. The
+    table is written with its header so the next stage reads a population of zero edges
+    rather than a missing file."""
+    population = _population(tmp_path)
+    out = tmp_path / "none.tsv"
+    assert main(["dist", str(population), "--reference", str(population), "--species", "human",
+                 "--locus", "TRB", "--radius", "-1", "--junction-col", "junction_aa",
+                 "--v-col", "v_call", "--id-col", "id", "--reference-id-col", "id",
+                 "--output", str(out)]) == 0
+    pairs = pl.read_csv(out, separator="\t")
+    assert pairs.height == 0
+    assert pairs.columns == ["query", "reference", "distance"]
+
+
+def test_the_scoring_matrix_reaches_the_native_engine(tmp_path):
+    """`--score-matrix` has to be handed to the engine as well as to the prepared
+    context, or the two disagree about the table and the engine refuses the mismatch."""
+    population = _population(tmp_path)
+    out = tmp_path / "mj.tsv"
+    assert main(["dist", str(population), "--reference", str(population), "--species", "human",
+                 "--locus", "TRB", "--junction-col", "junction_aa", "--v-col", "v_call",
+                 "--id-col", "id", "--reference-id-col", "id", "--score-matrix", "mj",
+                 "--output", str(out)]) == 0
+    mj = pl.read_csv(out, separator="\t")
+    deployed = pl.read_csv(_edges(tmp_path, population, 10_000, "deployed.tsv"), separator="\t")
+    assert (mj.filter(pl.col("query") == pl.col("reference"))["distance"] == 0).all()
+    # A different substitution table is a different geometry, not a rescaling of one.
+    assert mj["distance"].to_list() != deployed["distance"].to_list()
+
+
+def test_an_explicit_eps_is_still_held_to_the_search_radius(tmp_path, capsys):
+    """`--eps-factor` scales a selected knee; an eps given outright is not scaled, but
+    both are refused above the radius the edges were built at."""
+    population = _population(tmp_path)
+    edges = _edges(tmp_path, population, 40)
+    table = _cluster(tmp_path, population, edges, "--eps", "12", "--min-points", "3",
+                     "--search-radius", "40")
+    assert table.height > 0
+    _refused(capsys, "exceeds the search radius",
+             lambda: _cluster(tmp_path, population, edges, "--eps", "41",
+                              "--search-radius", "40", name="over.tsv"))

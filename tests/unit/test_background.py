@@ -75,3 +75,73 @@ def test_the_seed_has_no_default(tmp_path):
 def test_an_empty_background_is_refused(tmp_path):
     with pytest.raises(SystemExit):
         _draw(tmp_path, "z", "--locus", "TRB", "-n", "0", "--seed", "1")
+
+
+def _control(tmp_path, name, junctions, genes, locus="TRB"):
+    """A control repertoire in the vdjtools layout the ISALGO AIRR Control files use."""
+    path = tmp_path / name
+    pl.DataFrame({
+        "count": [10] * len(junctions), "freq": [0.1] * len(junctions),
+        "cdr3nt": ["TGT" * len(j) for j in junctions], "cdr3aa": junctions,
+        "v": genes, "d": [""] * len(junctions),
+        "j": [f"{locus}J1-1"] * len(junctions),
+    }).write_csv(path, separator="\t")
+    return path
+
+
+BETA = ["CASSLAPGATNEKLFF", "CASSQDRGQETQYF", "CSARDRTGNGYTF", "CASSFSTCSANYGYTF",
+        "CASRGQGAGELFF", "CASSPDRGQETQYF"]
+ALPHA = ["CAVNRDDKIIF", "CAVSGGSNYKLTF", "CAGPGSNTGKLIF", "CAMRTRNAGNMLTF"]
+
+
+def test_a_declared_control_is_read_through_the_owning_normaliser(tmp_path):
+    path = _control(tmp_path, "c.tsv", BETA, ["TRBV7-9"] * len(BETA))
+    drawn, manifest = _draw(tmp_path, "c", "--locus", "TRB", "--seed", "7",
+                            "--from-control", str(path))
+    assert manifest["source"] == "control"
+    assert manifest["sampler"] is None and manifest["productive_only"] is None
+    receipt = manifest["models"]["TRB"]
+    assert receipt["reader"] == "evalue.mock_reference.control_events"
+    assert receipt["rows"] == len(BETA) and receipt["seed"] is None
+    assert len(receipt["sha256"]) == 64
+    # Read abundance is not carried: every row counts once, whatever its count column says.
+    assert drawn.height == len(BETA)
+    assert set(drawn["junction_aa"]) == set(BETA)
+
+
+def test_subsampling_a_control_is_reproducible_and_records_its_seed(tmp_path):
+    path = _control(tmp_path, "c.tsv", BETA, ["TRBV7-9"] * len(BETA))
+    first, manifest = _draw(tmp_path, "s1", "--locus", "TRB", "--seed", "7", "-n", "3",
+                            "--from-control", str(path))
+    again, _ = _draw(tmp_path, "s2", "--locus", "TRB", "--seed", "7", "-n", "3",
+                     "--from-control", str(path))
+    other, _ = _draw(tmp_path, "s3", "--locus", "TRB", "--seed", "8", "-n", "3",
+                     "--from-control", str(path))
+    assert first.height == 3 and manifest["models"]["TRB"]["seed"] == 7
+    assert first["junction_aa"].to_list() == again["junction_aa"].to_list()
+    assert first["junction_aa"].to_list() != other["junction_aa"].to_list()
+
+
+def test_a_paired_control_takes_one_repertoire_per_chain(tmp_path):
+    alpha = _control(tmp_path, "a.tsv", ALPHA, ["TRAV12-2"] * len(ALPHA), locus="TRA")
+    beta = _control(tmp_path, "b.tsv", BETA, ["TRBV7-9"] * len(BETA))
+    drawn, manifest = _draw(tmp_path, "ab", "--locus", "paired", "--seed", "7",
+                            "--from-control", str(alpha), "--from-control", str(beta))
+    # The chains were never observed together, so the pairing is the row order and
+    # nothing else, and it reaches only as far as the shorter repertoire.
+    assert manifest["pairing"] == "independent per-chain draws paired at random"
+    assert manifest["queries"] == len(ALPHA) and manifest["rows"] == 2 * len(ALPHA)
+    assert set(manifest["models"]) == {"TRA", "TRB"}
+    assert drawn["pair_id"].n_unique() == len(ALPHA)
+
+
+def test_the_number_of_controls_must_match_the_number_of_chains(tmp_path):
+    beta = _control(tmp_path, "b.tsv", BETA, ["TRBV7-9"] * len(BETA))
+    with pytest.raises(SystemExit):
+        _draw(tmp_path, "bad", "--locus", "paired", "--seed", "7",
+              "--from-control", str(beta))
+
+
+def test_a_generated_background_must_say_how_many(tmp_path):
+    with pytest.raises(SystemExit):
+        _draw(tmp_path, "nosize", "--locus", "TRB", "--seed", "7")

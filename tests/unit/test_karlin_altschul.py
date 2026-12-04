@@ -112,3 +112,37 @@ def test_the_cli_refuses_an_unknown_rearrangement_model(tmp_path):
 
     with pytest.raises(ValueError, match="unknown rearrangement model"):
         _scores("rearrangement-human-IGH", STANDARD)
+
+
+def test_the_composition_is_read_off_the_scored_core_and_refuses_an_empty_one():
+    """lambda is a property of the table *and* the composition it is evaluated against,
+    so the residues counted have to be the ones the junction term actually scores: the
+    anchors it trims contribute nothing to the sum and so nothing to p."""
+    import pytest
+
+    from vdjmatch.cli.matrix_scale import composition
+    from vdjmatch.match.rearrangement import STANDARD
+
+    counts, scored = composition(["CASSLGGEEGYTF"], cys_trim=3, anchor_trim=1,
+                                 symbols=STANDARD)
+    assert scored == len("CASSLGGEEGYTF") - 4
+    assert counts.sum() == scored
+    assert counts[STANDARD.index("C")] == 0, "the trimmed cysteine is not scored"
+
+    # Trimming more than a junction holds leaves nothing, which is not a composition.
+    with pytest.raises(ValueError, match="no scored residue"):
+        composition(["CASF"], cys_trim=3, anchor_trim=1, symbols=STANDARD)
+    with pytest.raises(ValueError, match="trims must be nonnegative"):
+        composition(["CASSLGGEEGYTF"], cys_trim=-1, anchor_trim=1, symbols=STANDARD)
+
+
+def test_a_missing_junction_column_is_named(tmp_path):
+    import pytest
+
+    from vdjmatch.cli.__main__ import main
+
+    junctions = tmp_path / "j.tsv"
+    junctions.write_text("junction_aa\nCASSLGGEEGYTF\n")
+    with pytest.raises(SystemExit):
+        main(["matrix-scale", "--matrix", "blosum62", "--junctions", str(junctions),
+              "--junction-column", "cdr3", "--output-prefix", str(tmp_path / "x")])
