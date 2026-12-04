@@ -21,12 +21,23 @@ Two parameters, each with a selection rule rather than a fitted value:
     the honest baseline to measure the rest of the axis against rather than a default
     to prefer.
 
-:math:`\varepsilon` (``--eps`` or the knee rule)
+:math:`\varepsilon` (``--eps``, or the knee rule times ``--eps-factor``)
     The Kneedle knee of the k-distance curve: sort every point's distance to its k-th
     nearest neighbour ascending, normalise both axes to the unit square, and take the
-    point of greatest vertical distance above the chord from first to last. That is how
+    point of greatest vertical distance below the chord from first to last. That is how
     DBSCAN's own literature picks :math:`\varepsilon`, and it reads the radius off the
     population rather than off a benchmark outcome.
+
+    The raw knee over-merges, and measurably so: on the mouse TRB catalogue (4,435
+    receptors over 28 epitopes) it lands at 12.1 to 15.4 weighted units, where one
+    component already holds 1,361 to 3,684 receptors and modal-epitope purity has fallen
+    to 0.10--0.34. The separating region is 4 to 8 units, purity 0.65 to 0.91. So
+    :math:`\varepsilon := \text{knee} \times f`, with :math:`f` taken from
+    ``mir.bench.metrics.cluster``, the owning implementation, which records the same
+    correction and the same magnitude (~0.3--0.4) for a PCA embedding of a different
+    receptor representation. The factor is adopted, not fitted here; our measurement
+    puts the separating region at knee times 0.33 to 0.43 across ``k`` of 3, 4 and 6,
+    which is the stable operating region that value sits in.
 
 Ties at the boundary are kept: ``<=`` throughout, so a neighbour exactly at
 :math:`\varepsilon` counts, and two points at identical distance are never split.
@@ -38,11 +49,27 @@ import numpy as np
 #: A cluster of one is not a cluster.
 MIN_POINTS = 2
 
+#: The raw Kneedle knee sits above the density scale that separates antigens, in this
+#: metric as in ``mir.bench.metrics.cluster``'s PCA embedding, so the knee is scaled by
+#: this fraction. Adopted from that owning implementation; see the module docstring for
+#: the measurement that puts our own separating region in the same place.
+EPS_FACTOR = 0.4
+
 NOISE = -1
 
 
 def k_distance_curve(neighbours: list[np.ndarray], k: int) -> np.ndarray:
-    """Each point's distance to its k-th nearest neighbour, ascending.
+    """Each point's distance to its k-th nearest *listed* neighbour, ascending.
+
+    ``k`` counts the rows of ``neighbours[i]``, which hold **other** points only -- the
+    caller strips the self-match before building them. DBSCAN's ``minPts`` counts the
+    point *itself*, so the distance that decides whether a point is core at ``minPts``
+    is its ``minPts - 1``-th **other** neighbour, and that is the ``k`` to ask for here.
+    Passing ``minPts`` straight through reads the curve one neighbour too far out and
+    selects an ``eps`` that is systematically too large, which over-merges -- the same
+    off-by-one ``mir.bench.metrics.estimate_dbscan_eps`` documents from the other side,
+    where sklearn keeps the zero-distance self-match in column 0 and the k-th other
+    neighbour is column ``k`` of a ``k+1``-neighbour query.
 
     A point with fewer than ``k`` neighbours inside the search radius has no k-th
     distance; it is returned as infinity, which places it past every knee and leaves it
@@ -84,7 +111,13 @@ def kneedle(curve: np.ndarray) -> float:
     y = (finite - finite[0]) / (finite[-1] - finite[0])
     below = x - y
     index = int(np.argmax(below))
-    if below[index] <= 0:
+    if below[index] <= 0 or finite[index] <= finite[0]:
+        # A knee sitting at the curve's floor is the degenerate case: a receptor
+        # population with many identical or near-identical junctions opens with a long
+        # run of zero distances, and the point furthest below the chord falls inside
+        # that run. Its value is the minimum, so the curve has not turned by it and it
+        # carries no density information -- taking it would set eps to the floor and
+        # reduce DBSCAN to exact matching while reporting a selected radius.
         return float("nan")
     return float(finite[index])
 

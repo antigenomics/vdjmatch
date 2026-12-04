@@ -31,6 +31,11 @@ def register(subparsers):
                         help="largest share of the population allowed to have no k-th "
                              "neighbour inside the search radius before the k-distance "
                              "curve is called censored and the knee refused")
+    parser.add_argument("--eps-factor", type=float, default=None,
+                        help="the knee is scaled by this fraction, because the raw knee "
+                             "sits above the density scale that separates antigens. "
+                             "Defaults to the value `mir.bench.metrics.cluster` records "
+                             "for the same correction. Ignored when --eps is given")
     parser.add_argument("--eps", type=float, default=None,
                         help="the radius, in the rule's distance units. Omit to take the "
                              "Kneedle knee of the k-distance curve of this population")
@@ -47,8 +52,8 @@ def main(args):
     import numpy as np
     import polars as pl
 
-    from ..match.cluster import (NOISE, censored_fraction, dbscan,
-                                 k_distance_curve, kneedle)
+    from ..match.cluster import (EPS_FACTOR, MIN_POINTS, NOISE, censored_fraction,
+                                 dbscan, k_distance_curve, kneedle)
 
     population = pl.read_csv(args.population, separator="\t", infer_schema_length=None)
     if args.id_col not in population.columns:
@@ -73,23 +78,34 @@ def main(args):
         distances[index] = np.asarray(row["distance"], dtype=np.float64)
         neighbours[index] = np.asarray([order[r] for r in row["reference"]], dtype=np.int64)
 
-    curve = k_distance_curve(distances, args.min_points)
+    if args.min_points < MIN_POINTS:
+        raise ValueError(f"--min-points is DBSCAN's minPts and counts the point itself, "
+                         f"so it must be at least {MIN_POINTS}")
+    # minPts counts the point itself; these rows do not, so the deciding distance is
+    # the (minPts - 1)-th other neighbour. See `k_distance_curve`.
+    curve = k_distance_curve(distances, args.min_points - 1)
     rule = "given"
     eps = args.eps
+    factor = EPS_FACTOR if args.eps_factor is None else args.eps_factor
     if eps is None:
-        rule = "kneedle"
+        rule = f"kneedle x {factor:g}"
         censored = censored_fraction(curve)
         if censored > args.max_censored:
             raise ValueError(
-                f"{censored:.1%} of the population has no k-th neighbour (k={args.min_points}) "
+                f"{censored:.1%} of the population has no {args.min_points - 1}-th neighbour "
                 f"inside the search radius, so the k-distance curve is cut before it "
                 f"turns and its knee would be an artefact of where the search stopped. "
                 f"Rebuild the edges at a larger `dist --radius`, or pass --eps and say so.")
         eps = kneedle(curve)
         if not np.isfinite(eps):
+            floor = float(np.min(curve[np.isfinite(curve)])) if np.isfinite(curve).any() else float("nan")
             raise ValueError(
-                "the k-distance curve has no knee, so eps cannot be selected from this "
-                "population; pass --eps and say so")
+                f"the k-distance curve has no knee above its floor ({floor:g}), so eps "
+                f"cannot be selected from this population. A long run of identical "
+                f"junctions holds the curve at the floor and the Kneedle point falls "
+                f"inside it, which would set eps to the floor and reduce DBSCAN to "
+                f"exact matching. Raise --min-points, or pass --eps and say so")
+        eps *= factor
     if args.search_radius is not None and eps > args.search_radius:
         raise ValueError(
             f"eps {eps} exceeds the search radius {args.search_radius} the edges were "

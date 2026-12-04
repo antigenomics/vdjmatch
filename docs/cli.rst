@@ -3171,7 +3171,7 @@ one and must be recalibrated.
 --------------------
 
 Groups a receptor population by **density** rather than by a threshold, reading the
-long query/reference/distance table :ref:`vdjmatch dist <cli-dist>` writes. The
+long query/reference/distance table ``vdjmatch dist`` writes. The
 distance is therefore the run's declared scoring rule, and one ``dist`` supports every
 clustering below its search radius with nothing recomputed.
 
@@ -3187,7 +3187,22 @@ linkage exactly; separation begins at three.
    of the k-distance curve: sort each point's distance to its k-th nearest neighbour
    ascending, normalise both axes to the unit square, and take the point lying furthest
    below the chord from first to last, which is where a convex increasing curve turns
-   upward.
+   upward. ``minPts`` counts the point itself, so the distance read is that of the
+   ``minPts - 1``-th *other* neighbour; asking the curve for ``minPts`` instead reads one
+   neighbour too far out and selects a radius that is systematically too large.
+
+``--eps-factor``
+   The knee is scaled by this fraction before use, because the raw knee sits above the
+   density scale that separates antigens. On the mouse TRB catalogue (4,435 receptors,
+   28 epitopes) the raw knee lands at 12.1 to 15.4 weighted units, where one component
+   already holds 1,361 to 3,684 receptors and modal-epitope purity has fallen to 0.098
+   to 0.341; the separating region is 4 to 8 units at purity 0.65 to 0.91. The default
+   is the value ``mir.bench.metrics.cluster`` records for the same correction on a PCA
+   embedding of a different receptor representation -- adopted from that owning
+   implementation rather than fitted here. Scaled, the selected radius is 4.84, 5.52 and
+   6.16 units at ``--min-points`` 3, 4 and 6, giving purity 0.865, 0.857 and 0.838 at
+   retention 0.313, 0.299 and 0.255: one stable operating region rather than three
+   different answers. Ignored when ``--eps`` is given.
 
 ``--max-censored``
    A k-distance curve read from an edge table built at too small a search radius is cut
