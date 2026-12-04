@@ -3214,6 +3214,77 @@ linkage exactly; separation begins at three.
 Ties at the boundary are kept throughout: a neighbour exactly at ``--eps`` counts, and
 two points at equal distance are never separated.
 
+``vdjmatch evalue``
+-------------------
+
+Reports the Karlin-Altschul tail per query, and the check that it is calibrated. With
+:math:`N` distinct keys in the target population and :math:`M` in the declared control, a
+query with :math:`n_{\text{control}}` control neighbours inside the search ball is
+expected to have
+
+.. math:: E = \frac{N}{M}\, n_{\text{control}}
+
+target neighbours by the background process alone; anything above that is the
+antigen-driven convergence the annotation reads. The claim needs no labels to test, so
+the verb writes both the predicted ``E`` and the observed ``n_target`` for every query
+and reports their agreement.
+
+Measured on 20,000 human TRB queries against the MHC class I catalogue
+(:math:`N` = 22,843 distinct junctions) with the pinned ISALGO AIRR Control human TRB
+lane as background (:math:`M` = 906,792 distinct junctions, seed 20260722), exact hits
+punctured on both sides:
+
+.. list-table::
+   :header-rows: 1
+
+   * - radius
+     - queries with a target hit
+     - median E
+     - max ``n_target``
+     - Spearman
+     - Pearson (log1p)
+   * - 1
+     - 6,024 of 20,000
+     - 0.0756
+     - 33
+     - 0.5169
+     - 0.6851
+   * - 2
+     - 13,130 of 20,000
+     - 1.184
+     - 220
+     - 0.8574
+     - 0.8912
+   * - 3
+     - 17,561 of 20,000
+     - 18.39
+     - 988
+     - 0.9447
+     - 0.9429
+
+The agreement covers **every** query, not only those with a hit: a query the background
+predicts few neighbours for and which then has none is the prediction coming true at the
+low end, and dropping it would keep only the cases the formalism finds easiest.
+
+``--radius``
+   Search radius in edits. The budget is built by
+   :func:`vdjmatch.match.scope.graded_search_params`, which owns that construction --
+   a hand-built ``SearchParams`` leaves the per-operation edit limits at zero and returns
+   no hits at any penalty.
+
+``--exclude-exact``
+   Punctures distance-0 hits on both sides. This is a hit-list filter only: no key leaves
+   either population, so :math:`N` and :math:`M` are unchanged.
+
+Query rows are the caller's: one output row per input row, in input order, duplicates
+kept. Only the two reference populations collapse to distinct keys, because :math:`N` and
+:math:`M` are key counts.
+
+This is not ``vdjmatch blast``. ``blast`` calibrates the complete open-set decision --
+target selection, acceptance cutoff and abstention -- against a background replayed
+through the whole scorer, and takes two score directories to do it. ``evalue`` reports
+the per-query tail the formalism predicts, from three sequence columns.
+
 
 Calibrated distance
 ~~~~~~~~~~~~~~~~~~~
