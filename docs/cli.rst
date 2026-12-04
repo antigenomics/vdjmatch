@@ -3148,6 +3148,18 @@ default, so an ordinary run is unchanged:
    decomposition with no CDR2.5 pseudo-loop: CDR1, CDR2 and :math:`F_\mu`, the
    framework positions the structural atlas measures against MHC.
 
+``--score-mhc-class``
+   Restrict the measured contact weights to one MHC class, ``MHCI`` or
+   ``MHCII``. The atlas does not measure one set of contacts for both: HV4, the
+   fourth hypervariable region at IMGT 81--86, carries 7.49% of the human TRA
+   MHC-facing contacts on class I against 2.54% on class II, while mouse TRA
+   runs the other way at 2.73% against 8.50%, so the direction flips with the
+   locus and a pooled weight falls between the two strata rather than
+   summarising them. Unset by default, which pools them. Routing changes the
+   *shape* of the V-loop block and not its scale, and on the clustering lanes it
+   measured no gain worth promoting, so it is offered for lanes that are already
+   stratified by class rather than recommended for an ordinary run.
+
 These options change the distance unit. One maximal substitution costs four
 units in the deployed table and 1885 in ``vdjam``; the scoring rule's margins,
 caps and bonuses are written as multiples of one maximal substitution and are

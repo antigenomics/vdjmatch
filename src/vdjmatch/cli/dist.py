@@ -78,7 +78,8 @@ def main(args):
     context = precompute_v_loop_distances(
         species=args.species,
         **{k: v for k, v in (("matrix", args.score_matrix),
-                             ("v_regions", args.score_regions)) if v is not None})
+                             ("v_regions", args.score_regions),
+                             ("mhc_class", args.score_mhc_class)) if v is not None})
     scale = deployed_scale(context)
     loci = loci_for(chains)
     shaped = junction_shaping(args.score_position_weighting, args.species, loci)
