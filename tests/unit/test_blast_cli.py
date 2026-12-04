@@ -25,7 +25,7 @@ def score_directory(directory, scores, *, null_source=None, excluded=False):
     manifest = dict(
         inputs_sha256=dict(reference="reference", queries=directory.name),
         outputs_sha256={name: sha256(directory / name) for name in ("maxima.tsv", "targets.tsv")},
-        species="mouse", exact_hits_excluded=excluded, reference_keys=1,
+        score_geometry={"matrix": "clipped"}, species="mouse", exact_hits_excluded=excluded, reference_keys=1,
         v_loop_model_sha256="model", source_sha256="scorer", region_weights={"cdr1": 1},
         competitive_rule={"margin": 6}, software={"vdjmatch": "test"}, queries=len(scores),
         null_source=null_source,
@@ -421,3 +421,33 @@ def test_inverse_rank_support_preserves_abstention(tmp_path):
     with np.load(output / "base.npz") as matrix:
         assert matrix.files == ["base"]
         np.testing.assert_equal(matrix["base"][:, 0], matrix["base"][:, 1])
+
+
+def test_public_blast_requires_the_same_native_scoring_geometry(tmp_path, capsys):
+    from pathlib import Path
+    from vdjmatch.cli.__main__ import main as cli
+
+    examples = Path(__file__).resolve().parents[2] / "examples" / "inputs"
+    score = ["score", str(examples / "database_queries.tsv"), "--reference", str(examples / "reference.tsv"),
+             "--reference-format", "labels", "--species", "human", "--locus", "TRB", "--threads", "1",
+             "--neighborhood", "inverse-rank", "--maxima-only", "--null-source", "synthetic",
+             "--score-position-weighting", "uniform"]
+    for matrix in ("vdjam", "clipped"):
+        assert cli([*score, "--score-matrix", matrix, "--output-dir", str(tmp_path / matrix)]) == 0
+    blast = ["blast", str(tmp_path / "vdjam"), "--target-fpr", ".5", "--confidence", ".9",
+             "--output-prefix", str(tmp_path / "calls"), "--null-dir"]
+    with pytest.raises(SystemExit):
+        cli([*blast, str(tmp_path / "clipped")])
+    assert "must match in locus, reference, model, scorer" in capsys.readouterr().err
+    assert cli([*blast, str(tmp_path / "vdjam")]) == 0
+    calls = pl.read_csv(tmp_path / "calls.calls.tsv", separator="\t")
+    assert calls["null_tail_count"].to_list() == [1, 2, 3]
+
+    # Two legacy exports can both omit the identity. Equality of missing fields
+    # cannot establish that the same geometry produced their scores.
+    path = tmp_path / "vdjam" / "manifest.json"
+    manifest = json.loads(path.read_text())
+    del manifest["score_geometry"]
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="regenerate"):
+        _source(path.parent)

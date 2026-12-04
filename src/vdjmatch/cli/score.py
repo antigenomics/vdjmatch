@@ -1001,17 +1001,36 @@ def _target_axis(targets):
     return pl.DataFrame({"target": pl.Series(labels, dtype=pl.String), "mhc_class": targets["mhc_class"]})
 
 
-def _score_binding(reference_keys, exclude_exact, *, species="mouse", locus="paired",
-                   reference_population="curated-benchmark", tie_policy="abstain"):
+def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", locus="paired",
+                   reference_population="curated-benchmark", tie_policy="abstain",
+                   distance_options=None, calibration_sha256=None):
+    from hashlib import sha256 as digest
     from importlib.metadata import version
     from importlib.resources import files
     from ..db.cache import sha256
+
+    # Compare resolved scoring inputs. A file path alone would change across machines
+    # and a table name alone would survive a change to the actual residue costs.
+    options = distance_options or {}
+    matrix = context["matrix"]
+    geometry = {
+        "matrix": "custom" if isinstance(matrix, Path) else matrix,
+        "costs_sha256": digest(context["costs"].astype("<i4", copy=False).tobytes()).hexdigest(),
+        "v_regions": context["v_regions"],
+        "mhc_class": context["mhc_class"],
+        "distance": options.get("scoring_geometry", "native"),
+        "position_weighting": options.get("position_weighting", "uniform"),
+        "interface_weight": options.get("interface_weight", 0.0),
+        "maximum_substitution_cost": context["distance_units"][0],
+        "calibration_sha256": calibration_sha256,
+    }
 
     return {
         "species": species, "locus": locus, "reference_population": reference_population,
         "tie_policy": tie_policy,
         "literal_tie_min_score": LITERAL_MIN_SCORE if tie_policy == "literal" else None,
         "exact_hits_excluded": exclude_exact, "reference_keys": reference_keys,
+        "score_geometry": geometry,
         "software": {package: version(package) for package in ("vdjmatch", "seqtree", "vdjtools")},
         "v_loop_model_sha256": sha256(Path(str(files("vdjmatch.resources") / "vloops" / f"{species}_v_loops.tsv"))),
         "source_sha256": sha256(Path(__file__)),
@@ -1283,7 +1302,9 @@ def main(args):
         maxima = maxima.with_columns(
             pl.Series("relative_support", relative_support(maxima["score"].to_numpy())).fill_nan(None))
     maxima.write_csv(out / "maxima.tsv", separator="\t")
-    binding = _score_binding(fixed.height, args.exclude_exact, species=species, locus=locus,
+    binding = _score_binding(fixed.height, args.exclude_exact, context=context, species=species, locus=locus,
+                             distance_options=distance_options,
+                             calibration_sha256=sha256(out / "calibration.tsv") if calibration_report is not None else None,
                              reference_population=reference_population, tie_policy=tie_policy)
     if neighborhood:
         from seqtree import _core

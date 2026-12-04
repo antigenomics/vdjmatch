@@ -56,8 +56,10 @@ def _source(directory):
     if (manifest.get("species") not in ("mouse", "human") or "withholding_folds" in manifest
             or "withhold_peptides" in manifest.get("inputs_sha256", {})):
         raise ValueError("ordered VDJmatch calibration requires ordinary score populations")
+    if not isinstance(manifest.get("score_geometry"), dict) or not manifest["score_geometry"]:
+        raise ValueError("score manifest lacks the scoring geometry; regenerate the score directory before calibration")
     try:
-        keys = ("species", "exact_hits_excluded", "reference_keys", "region_weights", "competitive_rule",
+        keys = ("score_geometry", "species", "exact_hits_excluded", "reference_keys", "region_weights", "competitive_rule",
                 "software", "v_loop_model_sha256", "source_sha256")
         binding = {key: manifest[key] for key in keys}
         if "neighborhood" in binding["competitive_rule"]:
@@ -120,7 +122,10 @@ def _calibrate(queries, binding, nulls, null_binding, source, target_fpr, confid
     from .ordered_calls import fit_ordered_calls
 
     if binding != null_binding:
-        raise ValueError("query and null VDJmatch inputs must match in locus, reference, model, scorer, tie and exact-hit policy")
+        differing = sorted(key for key in binding.keys() | null_binding.keys()
+                           if binding.get(key) != null_binding.get(key))
+        raise ValueError("query and null VDJmatch inputs must match in locus, reference, model, scorer, "
+                         f"tie and exact-hit policy (differing fields: {', '.join(differing)})")
     if not source or "null_source" not in nulls.columns or set(nulls["null_source"]) != {source}:
         raise ValueError("null population must match its score --null-source declaration")
     recipe = fit_ordered_calls(nulls, target_fpr, confidence)

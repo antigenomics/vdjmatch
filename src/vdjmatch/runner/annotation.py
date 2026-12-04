@@ -211,7 +211,7 @@ def _score_population(sample, part, reference, context, threads, reference_popul
         .otherwise(pl.lit("no_neighbours")).alias("status")
     ).drop("maximum")
     return query, disposition, _score_binding(
-        fixed.height, exclude_exact, species=species, locus=locus,
+        fixed.height, exclude_exact, context=context, species=species, locus=locus,
         reference_population=reference_population, tie_policy=tie_policy), axis
 
 
@@ -465,6 +465,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
                     tables.setdefault(kind, []).append(_restore(table, mapping))
                 manifests.append({"score_model": "vdjmatch", "locus": population,
                                   "tie_policy": binding["tie_policy"],
+                                  "score_geometry": binding["score_geometry"],
                                   # Which build, not only which inputs. The manifest named
                                   # the reference by digest from the start, and named
                                   # nothing about the code that read it, so two runs a

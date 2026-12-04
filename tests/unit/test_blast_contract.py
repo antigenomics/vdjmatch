@@ -19,7 +19,7 @@ from vdjmatch.cli.__main__ import main
 from vdjmatch.db.cache import sha256
 
 BINDING = dict(
-    species="human", exact_hits_excluded=False, reference_keys=4,
+    score_geometry={"matrix": "clipped"}, species="human", exact_hits_excluded=False, reference_keys=4,
     region_weights={"cdr1": 1.0}, competitive_rule="inverse-rank",
     software={"vdjmatch": "1.4.0"}, v_loop_model_sha256="a" * 64,
     source_sha256="b" * 64, locus="TRB", reference_population="curated-benchmark",
@@ -128,7 +128,7 @@ def test_a_null_run_that_never_declared_its_source_cannot_calibrate(tmp_path, ca
 
 
 def test_a_query_and_null_scored_by_different_rules_cannot_calibrate(tmp_path, capsys):
-    for differs in ({"locus": "TRA"}, {"exact_hits_excluded": True},
+    for differs in ({"score_geometry": {"matrix": "vdjam"}}, {"locus": "TRA"}, {"exact_hits_excluded": True},
                     {"competitive_rule": "hard"}, {"reference_population": "all-valid"},
                     {"inputs_sha256": {"reference": "e" * 64, "queries": "d" * 64}}):  # noqa: E501
         queries, nulls = _pair(tmp_path / str(sorted(differs)[0]), **differs)
