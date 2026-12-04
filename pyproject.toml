@@ -63,6 +63,7 @@ markers = [
 [tool.coverage.run]
 source = ["src/vdjmatch"]
 branch = true
+parallel = true
 
 [tool.coverage.report]
 # Measured 3 December 2026: 91.5% over 19,069 statements. The floor is set below that

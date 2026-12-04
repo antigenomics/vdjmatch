@@ -51,6 +51,7 @@ tmp/
 /attic/
 # Coverage writes a data file; it is a computed artifact and never an input.
 .coverage
+.coverage.*
 htmlcov/
 # The appendix carried its own .gitignore; it went with the historical document.
 appendix/*.aux

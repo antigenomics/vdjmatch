@@ -3295,6 +3295,44 @@ through the whole scorer, and takes two score directories to do it. ``evalue`` r
 the per-query tail the formalism predicts, from three sequence columns.
 
 
+Declaring a background
+~~~~~~~~~~~~~~~~~~~~~~
+
+``vdjmatch background`` writes the query table a calibration run needs, from one
+of the two declared backgrounds, with a receipt that says which.
+
+The first is drawn: ancestral sampling over the rearrangement model's Bayes net,
+through :func:`vdjtools.model.generate`, which is the same model whose marginals
+the generation probability reads off. These are real rearrangements carrying no
+specificity, which is exactly what a false-call rate has to be measured on. The
+seed is required rather than defaulted --- a background nobody can redraw is not
+a declared input --- and the receipt records the model's file digests beside it.
+
+The second is observed: ``--from-control`` reads a control repertoire through
+:func:`vdjmatch.evalue.mock_reference.control_events`, the module that already
+owns turning raw control rows into junction/V/J events. Read abundance is not
+carried: the gate counts receptors the rule was asked about, and a clonotype
+seen a thousand times is still one receptor to search. Omitting ``-n`` declares
+the whole repertoire; giving it subsamples, with the seed.
+
+Either way a paired background is an independent draw per chain, paired at
+random. That is the whole of the pairing, and it is deliberate: a modelled
+pairing would put structure into the population the gate exists to measure
+against, and the two control files were never observed together either.
+
+.. code-block:: console
+
+   $ vdjmatch background --species human --locus TRB -n 100000 --seed 20261204 \
+       --output-dir null/generated-human-TRB
+   $ vdjmatch background --species human --locus TRB --seed 20260722 \
+       --from-control HomoSapiens.TRB.txt.gz \
+       --output-dir null/control-human-TRB
+
+Each directory holds ``queries.tsv``, which ``vdjmatch score --null-source``
+takes, and ``manifest.json``. The two backgrounds are reported separately and
+never pooled: they answer the same question about different populations.
+
+
 Calibrated distance
 ~~~~~~~~~~~~~~~~~~~
 
