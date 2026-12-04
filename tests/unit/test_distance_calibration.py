@@ -312,3 +312,47 @@ def test_a_ragged_second_chain_is_refused():
     with pytest.raises(ValueError, match="the same keys"):
         calibrate_catalogue(junctions, v_genes, targets,
                             second_chain=(alpha_junctions[:3], alpha_v))
+
+
+def test_a_singleton_target_takes_the_pooled_curve_rather_than_aborting():
+    """A target with one catalogue key has no same-target pair, and that is not an error.
+
+    Every release carries a long tail of peptides seen once. Estimating a curve per
+    target and then refusing to proceed when one of them has nothing to estimate from
+    defeats the shrinkage: the empirical-Bayes weight for a target that contributed no
+    pairs is exactly zero, so it takes the pooled curve whole. Before this, one singleton
+    anywhere in the catalogue aborted the whole calibration with "calibration needs both
+    same-target and different-target pairs", which is what blocked the C1 replay.
+    """
+    import numpy as np
+
+    from vdjmatch.evalue.calibration import calibrate_catalogue
+
+    junctions = ["CASSLGQAYEQYF", "CASSLGQGYEQYF", "CASSPRDRGYTF", "CASSPRDRGYTY",
+                 "CASSWWWWWWF"]
+    v_genes = ["TRBV7-9*01"] * len(junctions)
+    targets = ["AAA", "AAA", "BBB", "BBB", "ONLY-ONE"]
+
+    evidence = calibrate_catalogue(junctions, v_genes, targets, species="human",
+                                   threads=1, allow_short=True)
+
+    lonely = evidence.targets.index("ONLY-ONE")
+    assert np.allclose(evidence.curves[lonely], evidence.pooled), (
+        "a target with no pairs of its own must take the pooled curve")
+    assert np.all(evidence.shrinkage[lonely] == 0.0), (
+        "its empirical-Bayes weight is zero, not merely small")
+    assert evidence.curves.shape[0] == len(evidence.targets), (
+        "every catalogue target keeps a row, degenerate or not")
+
+
+def test_calibration_still_refuses_when_no_target_has_both_kinds_of_pair():
+    """The guard belongs on the population, not on one target: it must still fire."""
+    import pytest
+
+    from vdjmatch.evalue.calibration import calibrate_catalogue
+
+    # Every key carries a different peptide, so no same-target pair exists anywhere.
+    junctions = ["CASSLGQAYEQYF", "CASSPRDRGYTF", "CASSWWWWWWF"]
+    with pytest.raises(ValueError, match="same-target and different-target"):
+        calibrate_catalogue(junctions, ["TRBV7-9*01"] * 3, ["AAA", "BBB", "CCC"],
+                            species="human", threads=1, allow_short=True)

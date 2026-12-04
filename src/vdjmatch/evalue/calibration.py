@@ -325,9 +325,23 @@ def calibrate_catalogue(junctions, v_genes, targets, *, edges=None, second_chain
         empty = ", ".join(str(int(b)) for b in np.flatnonzero(occupied == 0))
         raise ValueError(f"bins {empty} hold no catalogue pair; "
                          "widen them to span the occupied distance range")
-    estimates = np.stack([log_odds(s, o) for s, o in zip(binned_same, binned_different)])
-    variances = np.stack([log_odds_variance(s, o) for s, o in zip(binned_same, binned_different)])
-    curves, pooled, _, weight = shrink(estimates, variances)
+    # A target with no same-target pair anywhere -- one catalogue key carrying that
+    # peptide, of which the long tail of any release has many -- has no curve of its own
+    # to estimate. That is not a failure of the calibration, it is the case empirical
+    # Bayes exists to cover: its own estimate carries no information, so it takes the
+    # pooled curve whole, at shrinkage weight exactly zero. Estimating it anyway would
+    # hand `shrink` a curve made entirely of pseudocounts and let it pull the pooled
+    # curve toward a target that contributed no pairs.
+    usable = np.flatnonzero((binned_same.sum(axis=1) > 0) & (binned_different.sum(axis=1) > 0))
+    if not len(usable):
+        raise ValueError("calibration needs both same-target and different-target pairs")
+    estimates = np.stack([log_odds(binned_same[i], binned_different[i]) for i in usable])
+    variances = np.stack([log_odds_variance(binned_same[i], binned_different[i]) for i in usable])
+    shrunk, pooled, _, usable_weight = shrink(estimates, variances)
+    curves = np.repeat(pooled[None, :], len(names), axis=0)
+    weight = np.zeros_like(curves)
+    curves[usable] = shrunk
+    weight[usable] = usable_weight
     evidence = DistanceEvidence(edges, curves, names, pooled)
     evidence.shrinkage = weight
     evidence.pair_counts = occupied
