@@ -3,7 +3,7 @@ from pathlib import Path
 
 from . import cpu_budget
 from .rule_options import DEFAULT_RULE, add_rule_options, resolve_matrix
-from ..config import NEIGHBORHOOD_ARMS
+from ..config import NEIGHBORHOOD_ARMS, TRANSFER_DISTANCE_UNITS
 
 
 REGION_WEIGHTS = {"cdr1": 1 + 1 / 256, "cdr2": 3 / 4 + 1 / 256, "cdr25": 3 / 2 + 1 / 256}
@@ -625,7 +625,7 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
     # Fractional and weighted sums retain the original NumPy reduction order.
     native_scores = (weights is None and options.get("scoring_geometry", "native") == "native"
                      and options.get("cost_table_scale") is None)
-    if arm in ("inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper"):
+    if arm in ("inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper", *TRANSFER_DISTANCE_UNITS):
         ranked_type = getattr(gapblock, "RankedNeighborhood", None)
         extended = hasattr(ranked_type, "control_bins")
         if extended or (ranked_type is not None and native_scores and source_masks is None):
