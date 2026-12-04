@@ -124,13 +124,13 @@ This separates marginal chain evidence from excess pairing dependence. Independe
 Masked four-mers as an information-retrieval score
 --------------------------------------------------
 
-The implemented ``motif-evidence`` diagnostic uses the MF–IKF recipe; its equations below specify the calculation without requiring that precursor code. Map amino acids to the eleven classes AILV, RHK, CM, ST, DE, NQ, G, F, P, W and Y. Slide a four-residue window along the full junction and replace each of its four positions in turn by a wildcard. Let :math:`\mathcal T(x)` be the resulting set of distinct tokens; repeated occurrences of one token in a junction count once. V alleles are pooled to gene identity; the reduction acts on amino acids, not on V-gene names.
+The MF–IKF recipe below specifies the calculation in full; the motif-evidence diagnostic that implemented it was retired in 1.4.0 and is in git at 6a69e91d, so nothing here requires that code. Map amino acids to the eleven classes AILV, RHK, CM, ST, DE, NQ, G, F, P, W and Y. Slide a four-residue window along the full junction and replace each of its four positions in turn by a wildcard. Let :math:`\mathcal T(x)` be the resulting set of distinct tokens; repeated occurrences of one token in a junction count once. V alleles are pooled to gene identity; the reduction acts on amino acids, not on V-gene names.
 
 For token :math:`t`, let :math:`x_{lve}(t)` count distinct reference junctions with length :math:`l`, V gene :math:`v` and full-pMHC label :math:`e` containing :math:`t`. Write :math:`x_{ve}=\sum_lx_{lve}`, :math:`x_e=\sum_{l,v}x_{lve}` and :math:`x(t)=\sum_e x_e(t)` over the declared labelled reference universe of :math:`X` keys. A key includes its target label, so a receptor with several labels contributes to several labelled keys. The fixed support set is
 
 .. math:: \mathcal S_{ve}(t)=\{l:x_{lve}(t)\ge2,\ x_{ve}(t)\ge3,\ x_e(t)\ge5\}.
 
-For the exact-retained ``motif-evidence`` diagnostic the score is
+For the exact-retained motif diagnostic the score is
 
 .. math::
     S_e^{\rm motif}(q)=\frac{1}{L_q}
@@ -278,7 +278,7 @@ With :math:`B=199`, a plus-one tail cannot be smaller than :math:`1/200=0.005`. 
 Implementation entry points
 ---------------------------
 
-Use :doc:`cli` for ``motif-evidence`` and ``reference-structure --control``. The latter produces pointwise selection bits in ``.genes.tsv`` and conditional/marginal information in ``.information.tsv``.
+Use :doc:`cli` for ``reference-structure --control``, which produces pointwise selection bits in ``.genes.tsv`` and conditional/marginal information in ``.information.tsv``.
 See :doc:`score-formalism` for the frozen default and :doc:`control-calibration`
 for the two control directions. The information-directed selector is a
 proposed analysis.

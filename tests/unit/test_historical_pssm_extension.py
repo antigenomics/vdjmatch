@@ -90,7 +90,6 @@ def test_no_length_switch_unchanged_original_and_invalid_id_retention():
 def test_missing_positional_kernel_fails_before_control_loading(monkeypatch):
     from types import SimpleNamespace
     from vdjmatch.match.unified import historical_pssm_extension
-    from vdjmatch.cli.__main__ import main
     def old_count(queries,refs,thresholds,threads=0):
         raise AssertionError('old native code must not be called')
     monkeypatch.setattr(gapblock,'count_batch',old_count)
@@ -99,11 +98,6 @@ def test_missing_positional_kernel_fails_before_control_loading(monkeypatch):
     control=SimpleNamespace(ref_seqs=controls)
     with pytest.raises(RuntimeError,match='requires positional seqtree'):
         historical_pssm_extension(pl.DataFrame(),pl.DataFrame(),control)
-    with pytest.raises(SystemExit) as error:
-        main(['historical-density','absent.tsv','--vdjdb','absent-reference.tsv','--locus','TRB',
-              '--epitope','E','--mhc-a','HLA-A*02:01','--pool-reference','--gapped-extension',
-              '--gap-geometry','historical-pssm','--output-prefix','unused'])
-    assert error.value.code==2
 
 
 def test_stale_native_binding_is_rejected(monkeypatch):

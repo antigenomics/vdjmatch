@@ -212,8 +212,8 @@ into a P-value by rescaling it, or substitute a component probability.
 Retained methods
 ----------------
 
-``historical-density`` and ``match`` expose earlier scoring models. Their
-reference-count, density and probability fields have different definitions.
+``match`` exposes an earlier scoring model. Its reference-count, density and
+probability fields have their own definitions.
 Their field definitions are in ``vdjmatch COMMAND --help``; :doc:`scoring` covers
 the current kernel and the retained alternative formulas.
 

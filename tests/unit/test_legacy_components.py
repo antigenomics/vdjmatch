@@ -114,15 +114,9 @@ def test_missing_model_and_empty_queries_are_explicit():
 
 
 
-def test_first_hit_rule_of_three_and_legacy_rejects_alternate_parameters(tmp_path):
-    from vdjmatch.cli.__main__ import main
+def test_first_hit_rule_of_three(tmp_path):
     q,r,_,bg=inputs()
     control=Index.build(['CWWWWWWWWWWWWF'],'aa')
     out=legacy_components(q.head(1),r,control,bg)
     assert out['first_hit_n_control'].to_list()==[0,0]
     assert out['first_hit_E'].to_list()==[120.,120.]
-    args=['historical-density',str(tmp_path/'missing'),'--vdjdb',str(tmp_path/'missingref'),
-          '--locus','TRB','--legacy-components','--germline-background',str(tmp_path/'bg'),
-          '--puncture-populations','--output-prefix',str(tmp_path/'out')]
-    with pytest.raises(SystemExit) as error:main(args)
-    assert error.value.code==2

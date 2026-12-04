@@ -162,24 +162,27 @@ def test_the_named_matrix_reaches_the_native_geometry(species, locus):
     assert scale > 0 and quantum >= 1
 
 
-def test_the_uncapped_table_is_reachable_as_an_equal_tail_geometry():
+def test_the_uncapped_table_is_reachable_from_the_scoring_cli():
     """The arm must be runnable through the published CLI, not only from the library.
 
-    `equal-tail` is the command the LLL-LLW-ELA mini-assignment runs, and it is the only
-    benchmark lane where VDJmatch computes its own junction distance -- the TCRvdb and
-    measured-NLV lanes score a rectangle of distances supplied by the native comparator,
-    so a substitution table cannot reach them. The choice and the context it resolves to
-    are pinned together.
+    `score --reference-format labels` is what the LLL-LLW-ELA mini-assignment runs: the
+    three-pMHC assay is read as a fixed mini-database and queried through the ordinary
+    target scorer. It is also the only benchmark lane where VDJmatch computes its own
+    junction distance -- the TCRvdb and measured-NLV lanes score a rectangle of distances
+    supplied by the native comparator, so a substitution table cannot reach them. The
+    choice and the context it resolves to are pinned together.
+
+    This used to read `equal-tail`'s parser, which 1.4.0 retired; the lane had already
+    moved to `score`, so the assertion was being made against a command nobody runs.
     """
     import argparse
 
-    from vdjmatch.cli.equal_tail import register
+    from vdjmatch.cli.rule_options import add_rule_options
     from vdjmatch.match.geometry import precompute_v_loop_distances
 
     parser = argparse.ArgumentParser()
-    register(parser.add_subparsers())
-    choices = next(a.choices for a in parser._subparsers._group_actions[0].choices['equal-tail']._actions
-                   if a.dest == 'distance_geometry')
+    add_rule_options(parser)
+    choices = next(a.choices for a in parser._actions if a.dest == 'score_matrix')
     assert 'minmax' in choices
 
     deployed = precompute_v_loop_distances()

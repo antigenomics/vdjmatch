@@ -5,7 +5,7 @@ Use ``vdjmatch annotate --help`` for ordinary VDJmatch annotation and
 ``vdjmatch COMMAND --help`` for options specific to another command.
 Start with :ref:`cli-annotate` for the query and reference input contract.
 
-For ``annotate`` and ``neighbours``, choose an output prefix whose generated files
+For ``annotate`` and ``evidence``, choose an output prefix whose generated files
 are separate from the inputs. For example, keep ``queries.tsv`` as the input and use
 ``--output-prefix results/sample``. The command rejects a collision such as an
 input at ``results/sample.queries.tsv`` with that prefix.
@@ -474,7 +474,7 @@ retaining the winner, strongest competing peptide, score ties and exact-label
 ambiguity. Tables retained in memory grow with query count rather than the
 query-by-target product. ``--details`` additionally writes candidate and full
 all-label enrichment TSVs for continuous accuracy or detailed inspection.
-The advanced ``neighbours`` kernel route enables compact output with
+The advanced ``evidence`` kernel route enables compact output with
 ``--selection-only``; its default detailed exports remain unchanged.
 ``evidence --evidence-only`` exports all-label enrichment, selection and query
 dispositions (plus linked and full-reference marginal evidence for pairs), while
@@ -496,9 +496,10 @@ With ``--details``, ``.paired-evidence.tsv`` keeps those three scores together. 
 three component labels/statuses and ``has_support``; missing linked references
 cannot veto a supported marginal. There is no inferred joint probability.
 
-The original PSSM-density scorer remains available as ``historical-density``. Existing
-advanced alternatives remain in ``historical-density`` and ``neighbours``;
-see their installed ``--help`` for options. Enrichment exports all/V-weighted/
+The advanced alternatives remain in ``evidence``; see its installed ``--help``
+for options. The original PSSM-density scorer was a command of its own until
+1.4.0, which retired the surfaces that only reproduced an arm the deployed score
+does not use; it is in git at 6a69e91d. Enrichment exports all/V-weighted/
 same-V-only ladder scores with bounded and rare-control denominators. These
 alternatives need calibration of their complete selection procedures.
 ``--kernel-scorer`` selects ``v-bounded`` (default), ``all-bounded``,
@@ -955,7 +956,7 @@ Experimental background enrichment
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 For single-chain declared-target comparisons, add ``--targets-from-sample
---background real --control RAW_TABLE`` to ``neighbours``. The same
+--background real --control RAW_TABLE`` to ``evidence``. The same
 control-table interface supports ``--background generative``; this flag declares
 its origin and does not generate sequences. ``--background vdjdb-other`` builds
 controls from other-peptide annotations in the selected species/locus reference,
@@ -1105,7 +1106,7 @@ seqtree BLOSUM Gram penalties are a different metric.
 Exhaustive clipped BLOSUM62 geometry nearest reference
 ------------------------------------------------------
 
-``neighbours --targets-from-sample --unbounded-nearest`` reports the
+``evidence --targets-from-sample --unbounded-nearest`` reports the
 minimum native clipped BLOSUM62 geometry distance over every usable, nonexcluded reference in each
 query's declared compatible pMHC union. A minimum may exceed ``--radius``;
 ``n_neighbours`` continues to count only references within that radius. With
@@ -1121,7 +1122,7 @@ statuses. Without this flag, the original radius-ball candidate output is
 unchanged. The new flag requires ``--targets-from-sample``.
 
 For nearest-reference ranking with resolved V alleles, use
-``neighbours --targets-from-sample --resolved-v-nearest``. This selects an
+``evidence --targets-from-sample --resolved-v-nearest``. This selects an
 unbounded minimum with the full alphabet, clipped BLOSUM62, three N-terminal
 and two C-terminal residues trimmed, and unit weight for the three aligned V
 loops. Query and reference junctions must be canonical and at least five
@@ -1153,19 +1154,6 @@ entire valid reference release, add ``--reference-population all-valid``.
 The Python functions ``vdjmatch.match.geometry.distance_matrix`` and
 ``paired_distance_matrix`` accept ``matrix="blosum62", v_regions="double-cdr12"``;
 ``allow_short=True`` enables the same five-residue minimum on resolved inputs.
-
-Shared original calculations across cohorts
--------------------------------------------
-
-``historical-density --locus paired --targets-from-sample --cohort-column cohort``
-shares the existing per-target chain searches across observations while computing
-paired rank fusion separately for each explicit cohort. The raw column must be
-nonempty, agree across linked rows, and avoid canonical input and score names.
-The option also emits original single-chain scores and separate chain statuses;
-isolated chain rows retain their identities and stay outside paired ranks.
-Without the option, existing output columns and rank cohorts are unchanged.
-The supplied prior remains the original beta background for both chains.
-No combined paired P-value or new confidence interpretation is introduced.
 
 For commands with an explicit thread budget, the CLI caps the Polars thread pool
 at that budget and honors a smaller parent ``POLARS_MAX_THREADS`` allocation.
@@ -1388,7 +1376,7 @@ Only ``--calibration-score score`` is compatible; component E/P values cannot
 calibrate this final scalar. Its outputs are calls, calibration cases, truth,
 source-record target support and a geometry/model/source-hashed manifest.
 Calibration must bind this scorer, selection and reference policy.
-Unresolved V calls use the same fixed co-locus template as ``neighbours``;
+Unresolved V calls use the same fixed co-locus template as ``evidence``;
 calls retain original V identities and geometry-imputation flags.
 
 Paired reference nulls require both ``--locus paired`` and
@@ -1473,7 +1461,7 @@ filters principal accuracy/ranking evaluations with a recommended cutoff.
 Fixed V/J versus NDN geometry
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The experimental ``neighbours --position-weighting ndn`` arm requires
+The experimental ``evidence --position-weighting ndn`` arm requires
 ``vdjmatch[ndn]`` and a seqtree native build with per-input positional weights.
 Use it with ``--background`` and default ``--junction-ends trim32``. It weights
 verified ARDA V/J junction flanks by0.1 and NDN by1, retaining the clipped
@@ -1494,7 +1482,7 @@ experimental ranking contrast, with no default annotation or confidence change.
 Fixed V-loop information contrast
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``neighbours --v-loop-weight 0`` is an experimental CDR3-only
+``evidence --v-loop-weight 0`` is an experimental CDR3-only
 contrast against the default ``--v-loop-weight 1``. Both retain identical
 query/reference/control V-call eligibility, full identity keys and optional
 exact puncturing. Only CDR1/CDR2/CDR2.5 distance offsets are removed;
@@ -1523,7 +1511,7 @@ The strongest confirmed normalized Kneedle bend wins. Outputs ``.radii.tsv``,
 junction/resolved-V keys define the search population; paired mode uses genuine
 linked receptors and the summed distance to the same reference pair. Source
 observation counts and unavailable keys remain explicit.
-Unresolved V calls receive the fixed co-locus template used by ``neighbours``.
+Unresolved V calls receive the fixed co-locus template used by ``evidence``.
 The nearest-distance table retains ``original_v0`` (and ``original_v1`` for
 pairs) and geometry-imputation flags; imputation does not merge original keys.
 
@@ -1533,7 +1521,7 @@ coverage units and the knee-radius ratio. The manifest records this geometry;
 radii from different matrices are not interchangeable. ``pam250``, ``mj`` and
 ``vdjam`` are also supported by the existing distance backend.
 
-``neighbours --reference-radius`` applies this selection to each
+``evidence --reference-radius`` applies this selection to each
 compatible reference union in the chosen target set. It requires uniform geometry,
 V loops, ``--nearest-rank --unbounded-nearest``,
 ``--neighbour-weighting local-rank --background vdjdb-other``, and
@@ -1843,7 +1831,8 @@ single-wildcard four-mer presence within V genes, both pooled over lengths and
 at each exact junction length. Each row retains motif-present counts and full
 key denominators on both sides, ``presence_bits`` and the binary
 ``motif_information_bits``. The fixed eleven-class alphabet, all four masks and
-full-junction windows match ``motif-evidence``. Repeated windows count once per
+full-junction windows match the motif diagnostic of :doc:`selection-information`.
+Repeated windows count once per
 key; V alleles and alternative J annotations do not multiply a key. Only
 reference-observed tokens are listed. Empty control strata and unobserved motif
 presence/absence are explicit unavailable states; no infinite evidence or
@@ -2174,7 +2163,7 @@ chain (or genuine paired receptors with ``--locus paired``), pooling MHC by
 epitope. Eligibility uses valid source records before
 exact-hit filtering; sparse labels remain search candidates. Models remain
 fixed. Unresolved V calls receive the fixed co-locus template used by
-``neighbours``, with original V/J query identities and imputation flags retained.
+``evidence``, with original V/J query identities and imputation flags retained.
 Unavailable junctions and absent linked target populations remain explicit.
 
 .. code-block:: sh
@@ -2197,7 +2186,7 @@ This skips the fixed rules and historical components. The geometry is unchanged:
 BLOSUM62, trim3 junction ends, stem depth4 and the standard kernel ladder.
 These are continuous relative evidence scores; they have no transferred
 P-value or E-value calibration. All six exports exactly match the detailed
-``neighbours`` CLI under the same MHC-pooled population.
+``evidence`` CLI under the same MHC-pooled population.
 
 For a baseline-preserving candidate, add ``--v-model-policy resolved-first``
 with ``--kernel-only``. Queries whose original V calls resolve use the fixed
@@ -3054,6 +3043,14 @@ the composition BLOSUM62 was published against.
        --matrix rearrangement-human-TRB \
        --junctions vdjdb.txt --junction-column cdr3 \
        --output-prefix tables
+
+``--write-cost-table rearrangement-<species>-<locus>`` also writes that table in
+the integer ``aa.1 aa.2 cost`` form ``--neighborhood-cost-table`` reads. Every
+other table is already a file --- BLOSUM62 and the Miyazawa--Jernigan matrix ship
+with seqtree, VDJAM with this package --- but the rearrangement table is derived
+from a bundled model at call time, so without the export there is no path from
+this verb's verdict to a run that uses it. Costs, not similarities: the maximum
+score minus the score, on half-bit quanta, with zero on the diagonal.
 
 ``--matrix`` is repeatable and accepts ``blosum62``, ``pam250``, ``mj``,
 ``vdjam``, ``rearrangement-<species>-<locus>``, a cost-table path, or a named

@@ -170,7 +170,6 @@ Legacy scoring routes
      node [shape=box, style=rounded, fontname="Helvetica", fontsize=11, color="#D55E00"];
      input [label="Query junction + V/J\nReference receptors + declared background"];
      search [label="Legacy sequence-neighbour search"];
-     original [label="historical-density\nPosition-weighted substitution penalty\nV similarity and background-normalised density"];
      originalout [label="Historical density / log ranking score"];
      match [label="match\nAligned neighbour evidence\nCandidate aggregation and ambiguity"];
      matchout [label="Legacy candidate ranking\nFixed-ball expected count and tail (when available)"];
@@ -179,9 +178,8 @@ Legacy scoring routes
      search -> match -> matchout;
    }
 
-``historical-density`` reproduces the retained density model. ``match`` is a
-separate older annotation interface. Their probability fields belong to their
-own models. See :doc:`score-formalism` for the ordinary ``annotate`` score.
+``match`` is a separate older annotation interface, and its probability fields
+belong to its own model. See :doc:`score-formalism` for the ordinary ``annotate`` score.
 
 Calibration for exported score tables
 -------------------------------------
@@ -237,11 +235,10 @@ Reference structure for scoring weights
      sum -> calibration [style=dashed];
    }
 
-``reference-structure`` exports morphology and exact exclusion effects;
-``combine-evidence --three-channel`` normalizes the components and applies explicit
-weights. Solid stages are implemented. Dashed stages remain the scoring
-investigation: the reference-to-weight rule and final selection calibration need
-verification before adoption. Neither command reads query binding labels.
+``reference-structure`` exports morphology and exact exclusion effects. Solid
+stages are implemented. Dashed stages remain the scoring investigation: the
+reference-to-weight rule and final selection calibration need verification
+before adoption. The command does not read query binding labels.
 
 Database presence and a label-independent P-value
 -------------------------------------------------

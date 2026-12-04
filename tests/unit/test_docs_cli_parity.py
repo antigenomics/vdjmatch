@@ -39,3 +39,46 @@ def test_documentation_names_no_unregistered_subcommand(documentation):
     assert not named - registered, (
         f"docs/cli.rst documents command(s) the parser does not register: {', '.join(sorted(named - registered))}"
     )
+
+
+def test_no_document_advertises_a_retired_verb():
+    """A verb a cli module still declares, but the parser no longer registers, must not
+    be named anywhere a reader is told what they can run.
+
+    1.4.0 retired thirteen command surfaces by deleting their `register` calls and
+    leaving the modules, because live code imports functions from them. Four of the
+    retired names stayed in the documentation afterwards -- `historical-density`,
+    `combine-evidence`, `score-policy` and the `neighbours` alias of `evidence` -- and
+    nothing noticed, because the forward check only asks whether a registered command
+    is documented. This asks the other question, and over every page rather than
+    `cli.rst` alone. `releases.rst` is exempt: it says what past releases shipped, and
+    that stays true after a command is retired.
+    """
+    import ast
+    import re
+
+    registered = set(subcommands())
+    declared = set()
+    for module in sorted((DOCS.parents[1] / "src" / "vdjmatch" / "cli").glob("*.py")):
+        for node in ast.walk(ast.parse(module.read_text())):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "add_parser" and node.args
+                    and isinstance(node.args[0], ast.Constant)
+                    and isinstance(node.args[0].value, str)):
+                declared.add(node.args[0].value)
+    retired = declared - registered
+    assert retired, "no verb is declared but unregistered; this check has nothing to guard"
+
+    offenders = {}
+    for page in sorted(DOCS.parent.glob("*.rst")):
+        if page.name == "releases.rst":
+            continue
+        text = " ".join(page.read_text().split())
+        named = {name for name in retired
+                 if re.search(rf"``(?:vdjmatch )?{re.escape(name)}(?:``| )", text)}
+        if named:
+            offenders[page.name] = sorted(named)
+    assert not offenders, (
+        "documentation names retired command(s) a reader cannot run: "
+        + "; ".join(f"{page}: {', '.join(names)}" for page, names in offenders.items())
+    )
