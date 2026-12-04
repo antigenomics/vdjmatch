@@ -5,9 +5,11 @@ Synthetic junctions only; this does not recompute a scientific benchmark.
 """
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
+
+from vdjtools.cores import kernel_threads
 import time
 
 import polars as pl
@@ -115,15 +117,19 @@ def counted(*args,**kwargs):
     calls.append(kwargs['threads'])
     return score_matrix(*args,**kwargs)
 gapblock.score_matrix=counted
+from vdjtools.cores import kernel_threads
 mode,source,reference,prefix,threads,expected_batches=sys.argv[1:]
 threads=int(threads)
+# An explicit request is capped to this process's allocation, so the native batch sees
+# the resolved budget. A CI runner grants fewer cores than a development workstation.
+budget=kernel_threads(threads)
 if mode=='library':
     from vdjmatch import annotate_repertoires
     annotate_repertoires(source,reference=reference,output_prefix=prefix,threads=threads)
 else:
     from vdjmatch.cli.__main__ import main
     assert main(['annotate','--metadata',source,'--vdjdb',reference,'--threads',str(threads),'-o',prefix])==0
-assert calls==[threads]*int(expected_batches), calls
+assert calls==[budget]*int(expected_batches), (calls, threads, budget)
 print(json.dumps({'native_batches':len(calls), 'native_thread_arguments':sorted(set(calls))}))
 ''')
     baseline = None
@@ -139,7 +145,9 @@ print(json.dumps({'native_batches':len(calls), 'native_thread_arguments':sorted(
             assert manifest['population_service_calls']==(3 if paired else 1)
             assert manifest['input_samples']==len(names)
             assert manifest['input_chain_rows']==rows_per_sample*(6 if input_format=='mixed' else len(names)*(2 if paired else 1))
-            assert manifest['native_threads']==threads
+            # The manifest records what the run actually used, which is the resolved
+            # budget rather than the number asked for.
+            assert manifest['native_threads']==kernel_threads(threads)
             assert manifest['table_threads']<=threads
             tables = {}
             for kind in ("queries", "selection"):
