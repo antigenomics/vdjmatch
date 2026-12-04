@@ -998,6 +998,8 @@ def build_parser() -> argparse.ArgumentParser:
     annotation.set_defaults(func=_cmd_annotate, selection_only=True)
     from .dist import register as register_dist
     register_dist(sub)
+    from .cohort import register as register_cohort
+    register_cohort(sub)
     from .matrix_scale import register as register_matrix_scale
     register_matrix_scale(sub)
     from .pgen import register as register_pgen

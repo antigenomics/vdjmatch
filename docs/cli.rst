@@ -2954,6 +2954,31 @@ itself as a fixed mini-database --- without a caller having to fabricate a relea
 archive to get there. Species spellings are mapped onto the catalogue's own, so a
 table that says ``human`` selects its rows rather than silently selecting none.
 
+vdjmatch cohort
+---------------
+
+The eligible benchmark cohort from a release, as one flat table to feed
+``vdjmatch dist`` or a rival. Eligibility counts **source records** per peptide,
+before the receptor key is deduplicated --- a peptide carried by one clone observed
+thirty times is not thirty observations of the peptide:
+
+.. code-block:: sh
+
+   vdjmatch cohort --reference release.zip \
+     --species human --locus TRB --min-records 30 --cap 300 \
+     --output cohort.tsv
+
+``--cap`` keeps at most that many distinct receptors per eligible peptide, taken in
+the table's own stable key order. That order is the selection rule: deterministic,
+reproducible, and independent of how the release happens to be laid out on disk, so
+no seed is needed and no run can quietly draw a different sample. ``--cap 0`` keeps
+every receptor.
+
+Output carries ``receptor_id``, the peptide and its MHC context, the species and
+locus, and a junction and V call per chain (``--locus paired`` adds the alpha pair).
+``--reference-population all-valid`` reproduces the historical unfiltered population;
+the default applies the shared curation.
+
 vdjmatch dist
 -------------
 
