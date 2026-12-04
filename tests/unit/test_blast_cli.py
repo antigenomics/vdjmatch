@@ -121,6 +121,12 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
         assert cli([*command, "--neighborhood", arm, "--output-dir", str(tmp_path / arm),
                     "--maxima-only", "--null-source", "synthetic"]) == 0
         assert not (tmp_path / arm / "base.npz").exists()
+        maxima = pl.read_csv(tmp_path / arm / "maxima.tsv", separator="\t")
+        if arm == "inverse-rank":
+            assert (maxima["relative_support"] > 0).all()
+            np.testing.assert_equal(maxima["relative_support"].to_numpy(), np.exp2(maxima["score"].to_numpy()))
+        else:
+            assert "relative_support" not in maxima.columns
     full, binding, *_ = _source(tmp_path / "query")
     compact, compact_binding, *_ = _source(tmp_path / "hard")
     assert binding == compact_binding
@@ -388,3 +394,30 @@ def test_scoped_neighborhood_keeps_unsearched_same_peptide_memberships(tmp_path,
     with pytest.raises(SystemExit) as error:
         cli([*cmd, "--search-targets", str(p), "--output-dir", str(tmp_path / "duplicate")])
     assert error.value.code == 2
+
+
+def test_inverse_rank_support_preserves_abstention(tmp_path):
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    import numpy as np
+    from vdjmatch.cli.__main__ import main as cli
+
+    examples = Path(__file__).resolve().parents[2] / "examples" / "inputs"
+    source = (examples / "reference.tsv").read_text().splitlines()
+    # Two distinct pMHC labels have precisely the same reference population.
+    entries = [row for row in source[1:] if "DEMO_A" in row]
+    duplicate = [row.replace("DEMO_A", "DEMO_B") for row in entries]
+    reference = tmp_path / "reference.zip"
+    with ZipFile(reference, "w") as archive:
+        archive.writestr("vdjdb.txt", "\n".join([source[0], *entries, *duplicate]) + "\n")
+    output = tmp_path / "scores"
+    assert cli(["score", str(examples / "cohort" / "sample_a.tsv"), "--vdjdb", str(reference),
+                "--species", "human", "--locus", "TRB", "--threads", "1",
+                "--neighborhood", "inverse-rank", "--output-dir", str(output)]) == 0
+    maxima = pl.read_csv(output / "maxima.tsv", separator="\t")
+    assert maxima["tied"].all() and maxima["maximum"].is_finite().all()
+    assert maxima["relative_support"].null_count() == maxima["score"].null_count() == maxima.height
+    with np.load(output / "base.npz") as matrix:
+        assert matrix.files == ["base"]
+        np.testing.assert_equal(matrix["base"][:, 0], matrix["base"][:, 1])

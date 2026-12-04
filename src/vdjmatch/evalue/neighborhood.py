@@ -117,6 +117,23 @@ def _neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weig
                          calibration=calibration, knn_k=knn_k)
 
 
+def relative_support(score, *, distance_unit=1.0):
+    """Convert inverse-rank log scores to dimensionless positive relative support.
+
+    Return NaN for nonfinite scores or exponents outside [-1074, 1024), the
+    float64 range for this display. Keep the original score for comparisons.
+    """
+    import numpy as np
+
+    if not np.isfinite(distance_unit) or distance_unit <= 0:
+        raise ValueError("distance unit must be finite and positive")
+    values = np.asarray(score, dtype=np.float64)
+    with np.errstate(over="ignore", under="ignore"):
+        exponent = values / distance_unit
+        representable = (exponent >= -1074) & (exponent < 1024)
+        return np.exp2(np.where(representable, exponent, np.nan))
+
+
 def inverse_rank_neighborhood(target, control, *, distance_unit=1.0, control_weights=None, distinct_radii=False):
     """Return harmonic averages of ball similarity, enrichment and their combined score.
 
@@ -126,9 +143,13 @@ def inverse_rank_neighborhood(target, control, *, distance_unit=1.0, control_wei
     within the ball. The enrichment uses fixed target and control exposures.
     With distinct_radii, visit at most the same number of distinct target
     radii and weight each by its order among those radii.
+    The plain rule also returns relative_support, computed from the final score.
     """
-    return _neighborhood(target, control, distance_unit, control_weights, "inverse-rank-evidence",
-                         distinct_radii=distinct_radii)
+    result = _neighborhood(target, control, distance_unit, control_weights, "inverse-rank-evidence",
+                           distinct_radii=distinct_radii)
+    if not distinct_radii:
+        result["relative_support"] = relative_support(result["score"], distance_unit=distance_unit)
+    return result
 
 
 # Which reduction and radius paths actually ran. The fast paths added in 1.3.2

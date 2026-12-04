@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from vdjmatch.evalue import neighborhood_curve
+from vdjmatch.evalue import neighborhood_curve, relative_support
 from vdjmatch.evalue.neighborhood import inverse_rank_neighborhood, neighborhood_score
 
 
@@ -318,3 +318,16 @@ def test_taper_keeps_dense_float64_arithmetic():
             np.maximum(old, 0, out=old)
             expected = old.sum(axis=1) if weights is None else old @ weights
             assert _tapered_count(distances, radius, unit, weights).tobytes() == expected.tobytes()
+
+
+def test_relative_support_scale_and_float64_limits():
+    scores = np.array([-2148., -4., 0., 4., 2048., -2150., -np.inf, np.nan])
+    expected = [np.finfo(float).smallest_subnormal, .25, 1., 4., np.nan, np.nan, np.nan, np.nan]
+    np.testing.assert_equal(relative_support(scores, distance_unit=2), expected)
+    assert np.isfinite(relative_support(np.nextafter(1024., 0.)))
+    assert np.isnan(relative_support(1., distance_unit=np.finfo(float).smallest_subnormal))
+    for unit in (0., -1., np.nan, np.inf):
+        with pytest.raises(ValueError, match="distance unit"):
+            relative_support(0., distance_unit=unit)
+    evidence = inverse_rank_neighborhood([[1., 3.]], [[2., 4.]], distance_unit=2)
+    np.testing.assert_equal(evidence["relative_support"], np.exp2(evidence["score"] / 2))

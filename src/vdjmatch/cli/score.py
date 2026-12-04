@@ -1277,6 +1277,11 @@ def main(args):
         fold_status = {"motif_reference_keys": member_rows["reference_key"].n_unique()}
     else:
         fold_status = {"withholding_folds": len(folds)}
+    if (neighborhood == "inverse-rank" and not reference_balanced and not paired_marginals
+            and not getattr(args, "calibrated_distance", False)):
+        from ..evalue import relative_support
+        maxima = maxima.with_columns(
+            pl.Series("relative_support", relative_support(maxima["score"].to_numpy())).fill_nan(None))
     maxima.write_csv(out / "maxima.tsv", separator="\t")
     binding = _score_binding(fixed.height, args.exclude_exact, species=species, locus=locus,
                              reference_population=reference_population, tie_policy=tie_policy)

@@ -3100,6 +3100,31 @@ contract. Both manifests record ``reduction_paths``, naming the reduction and
 radius route the search actually took, so a timing can be attributed to a code
 path rather than guessed from wall time.
 
+For plain ``--neighborhood inverse-rank``, ``maxima.tsv`` also gives the
+called winner's dimensionless ``relative_support``, :math:`R=2^{S/u}`.
+Here :math:`S` is the existing ``score`` and the CLI distance unit :math:`u`
+is one. A score of zero gives unit support, and a one-unit increase doubles
+support. Ranking, ties and E-value calibration use the original score.
+An abstention has a blank ``score`` and blank ``relative_support``.
+The calibrated-distance, reference-balanced and paired-marginal variants
+retain their own output schema.
+
+To obtain support for any assayed target, select its column using
+``targets.tsv`` and the query rows using ``queries.tsv``:
+
+.. code-block:: python
+
+   import numpy as np
+   from vdjmatch.evalue import relative_support
+
+   with np.load("run/base.npz") as scores:
+       support = relative_support(scores["base"][query_rows, target_columns])
+
+The helper accepts a scalar or an array and a finite positive ``distance_unit``.
+It returns NaN for an unsupported target or when :math:`S/u` falls outside
+:math:`[-1074,1024)` in float64. The TSV leaves this field blank in either
+case. A finite ``score`` still gives :math:`\log_2 R=S/u` at either extreme.
+
 ``vdjmatch blast`` reports the winning label for each query of such a run, with its
 E-value against a matched null source and its abstention when the evidence does not
 clear the declared false-call rate.
