@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.5.1 — 4 December 2026
+
+**The declared scoring rule now reaches every scoring path.** `--score-matrix`,
+`--score-regions` and `--score-position-weighting` were accepted, recorded in the run
+manifest, and then ignored by three of the four paths that open distance blocks:
+`--maxima-only` (`_winner_maxima`), the plain competitive path (`_base_scores`) and
+`--withhold-peptides` (`_withheld_scores`). Each built its distances with the built-in
+clipped geometry whatever the caller named. Only the `--neighborhood` path honoured them.
+
+The defect predates 1.5.0 and was invisible while the shipped default was clipped on both
+sides. Making `vdjam` the default in 1.5.0 put a different table in the precomputed V loops
+than in the distance, so the silence became an error — `vdjmatch score --locus paired`
+raised "precomputed V loops require matching substitution costs". The 1.5.0 wheel smoke
+test caught it and the publish job uploaded nothing, so 1.5.0 was tagged but never
+installable; 1.5.1 is the first release of that work to reach PyPI.
+
+**No published number is affected.** Every benchmark lane runs `--neighborhood`, which
+always received the options. What was wrong is what an ordinary `--maxima-only` or
+competitive run did with a named rule, and from 1.5.0 that run raised rather than scoring
+quietly with the wrong table.
+
+Two tests pin it: one asserts each of the three functions takes `distance_options`, and one
+parses `cli/score.py` and fails on any `_distance_blocks` call that forwards no part of the
+rule, so a new path cannot reintroduce the gap by omission.
+
 ## 1.5.0 — 4 December 2026
 
 **The shipped default is the rule the benchmarks report.** Until now the package compared
