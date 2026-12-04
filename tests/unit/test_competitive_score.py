@@ -268,16 +268,23 @@ def test_paired_withholding_filters_target_labels_and_competitor_memberships(mon
         (np.array([1]), np.array(["P"])),
     ]
 
-    def fake_base_scores(part, fixed, members, others, context, *, threads, exclude_exact):
+    rule = {"scoring_geometry": "native", "position_weighting": "ndn"}
+
+    def fake_base_scores(part, fixed, members, others, context, *, threads, exclude_exact,
+                         distance_options=None):
         assert part["query_id"].to_list() == ["01"]
         assert members == [[1], [3]]
         assert [x.tolist() for x in others] == [[3], [1]]
         assert exclude_exact
+        # The declared rule has to survive the fold split: a withheld fold is the same
+        # receptors scored against fewer targets, never a different geometry.
+        assert distance_options == rule
         return np.array([[-3, -5]])
 
     monkeypatch.setattr(score, "_base_scores", fake_base_scores)
     result = score._withheld_scores(
-        queries, None, targets, groups, backgrounds, None, folds=folds, threads=1, exclude_exact=True)
+        queries, None, targets, groups, backgrounds, None, folds=folds, threads=1, exclude_exact=True,
+        distance_options=rule)
     np.testing.assert_array_equal(result, [[-np.inf, -3, -np.inf, -5], [-np.inf] * 4])
     with pytest.raises(ValueError, match="every query ID"):
         score._withholding_folds(holdouts, ["01"], {"H", "P", "Q"})

@@ -201,7 +201,8 @@ def _withholding_folds(path, query_ids, reference_peptides):
     return folds
 
 
-def _withheld_scores(queries, fixed, targets, groups, backgrounds, context, *, folds, threads, exclude_exact):
+def _withheld_scores(queries, fixed, targets, groups, backgrounds, context, *, folds, threads, exclude_exact,
+                     distance_options=None):
     import numpy as np
 
     result = np.full((queries.height, targets.height), -np.inf)
@@ -215,7 +216,7 @@ def _withheld_scores(queries, fixed, targets, groups, backgrounds, context, *, f
             remaining.append(np.unique(keys[~np.isin(peptide, excluded)]))
         result[np.ix_(rows, columns)] = _base_scores(
             queries[rows], fixed, [groups[column] for column in columns], remaining, context,
-            threads=threads, exclude_exact=exclude_exact)
+            threads=threads, exclude_exact=exclude_exact, distance_options=distance_options)
     return result
 
 
@@ -423,7 +424,7 @@ def _shortlisted_competitor(native, rows, background, rank, shortlist):
 
 
 def _base_scores(queries, fixed, groups, backgrounds, context, *, threads, exclude_exact,
-                 locus="paired", sources=None):
+                 locus="paired", sources=None, distance_options=None):
     import numpy as np
     from ..evalue.competitive import reduced_hits
 
@@ -432,7 +433,8 @@ def _base_scores(queries, fixed, groups, backgrounds, context, *, threads, exclu
         return result
     rule = RULES[locus]
     for rows, native, hits in _distance_blocks(queries, fixed, context, threads=threads,
-                                               exclude_exact=exclude_exact, columns=fixed.height, locus=locus):
+                                               exclude_exact=exclude_exact, columns=fixed.height, locus=locus,
+                                               **(distance_options or {})):
         shortlist = _native_shortlist(native)
         block_rows = np.arange(len(rows))
         for column, (members, background) in enumerate(zip(groups, backgrounds, strict=True)):
@@ -890,8 +892,16 @@ def _most_specific(order, labels):
 
 
 def _winner_maxima(queries, fixed, groups, backgrounds, context, labels, null_source, *, threads, exclude_exact,
-               locus="paired", sources=None, literal_keys=None, with_runner_up=False):
-    """Retain complete-query maxima without keeping a query-by-target table."""
+               locus="paired", sources=None, literal_keys=None, with_runner_up=False,
+               distance_options=None):
+    """Retain complete-query maxima without keeping a query-by-target table.
+
+    ``distance_options`` is the run's declared scoring rule and must reach the distance
+    the same way it reaches the neighbourhood path. Dropping it here silently scored every
+    ``--maxima-only`` run with the built-in clipped geometry whatever rule the caller
+    named; it only became visible once 1.5.0 made the default rule a different table from
+    the one the precomputed V loops are built against.
+    """
     import numpy as np
 
     from json import loads
@@ -914,7 +924,8 @@ def _winner_maxima(queries, fixed, groups, backgrounds, context, labels, null_so
         adjustment = None if sources is None else RULES[locus]["source_bonus"] * np.concatenate(sources)
         for rows, native, hits in _distance_blocks(queries, fixed, context, threads=threads,
                                                    exclude_exact=exclude_exact,
-                                                   columns=max(fixed.height, len(members)), locus=locus):
+                                                   columns=max(fixed.height, len(members)), locus=locus,
+                                                   **(distance_options or {})):
             second = np.full(len(rows), -np.inf) if with_runner_up else None
             maximum[rows], winners[rows], tied[rows], resolved = _competitive_winners(
                 native, hits, members, starts, membership_groups, backgrounds,
@@ -1216,15 +1227,18 @@ def main(args):
     elif maxima_only:
         maxima = _winner_maxima(queries, fixed, groups, backgrounds, context, labels, null_source,
                             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, sources=sources,
-                            literal_keys=literal_keys, with_runner_up=with_runner_up)
+                            literal_keys=literal_keys, with_runner_up=with_runner_up,
+                            distance_options=distance_options)
     elif args.withhold_peptides is None:
         base = _base_scores(queries, fixed, groups, backgrounds, context,
-                            threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, sources=sources)
+                            threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, sources=sources,
+                            distance_options=distance_options)
     else:
         folds = _withholding_folds(args.withhold_peptides, queries["query_id"],
                                    set(raw["epitope"].drop_nulls()) - {""})
         base = _withheld_scores(queries, fixed, targets, groups, backgrounds, context,
-                                folds=folds, threads=args.threads, exclude_exact=args.exclude_exact)
+                                folds=folds, threads=args.threads, exclude_exact=args.exclude_exact,
+                                distance_options=distance_options)
     if base is not None and not neighborhood:
         maxima = _maxima_table(queries["query_id"], base, labels, null_source)
     if digests != {name: sha256(path) for name, path in inputs.items()}:
