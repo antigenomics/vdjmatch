@@ -219,3 +219,20 @@ def test_mouse_and_human_rearrangement_costs_differ():
     human = _rearrangement_costs("rearrangement-human-TRB")
     mouse = _rearrangement_costs("rearrangement-mouse-TRB")
     assert not np.array_equal(human, mouse)
+
+
+def test_rearrangement_reaches_the_scoring_verbs_and_routes_by_species_and_locus():
+    """The species/locus log-odds table existed in the geometry but no comparing verb
+    could name it, so nothing the manuscript reports through the CLI could use it."""
+    from vdjmatch.cli.rule_options import TABLES, resolve_matrix
+    from vdjmatch.match.geometry import REARRANGEMENT_MODELS, _substitution_costs
+
+    assert "rearrangement" in TABLES
+    for species, locus in REARRANGEMENT_MODELS:
+        name = resolve_matrix("rearrangement", species, locus)
+        assert name == f"rearrangement-{species}-{locus}"
+        assert _substitution_costs("full", name).shape == (24, 24)
+    assert resolve_matrix("clipped", "human", "TRB") == "clipped"
+    assert resolve_matrix(None, "human", "TRB") is None
+    with pytest.raises(ValueError, match="none is bundled"):
+        resolve_matrix("rearrangement", "human", "paired")
