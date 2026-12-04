@@ -50,7 +50,7 @@ def test_marginal_oracle_and_raw_identity(tmp_path,model_path,monkeypatch):
                                      'unselected_species','unselected_locus']
     assert np.array_equal(out['pgen'].head(2).cast(pl.Float64).to_numpy(),expected)
     assert out['pgen'].tail(4).null_count()==4
-    assert calls==[([seq],{'mismatches':0,'threads':4})]
+    assert calls==[([seq],{'mismatches':0,'threads':kernel_threads(4)})]
     assert manifest['model']['collapse_alleles'] is False
     assert manifest['counts']['native_rows']==1
     assert len(manifest['model']['sha256'])==64 and manifest['counts']['input_rows']==6

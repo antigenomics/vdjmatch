@@ -5,6 +5,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
+from vdjtools.cores import kernel_threads
 
 
 def inputs(tmp_path,paired):
@@ -61,7 +62,10 @@ def test_detailed_old_new_all_fields_and_native_batch_budget(tmp_path,monkeypatc
         calls.clear();batches.clear()
         monkeypatch.setattr(cli,'_grouped_detailed_eligible',eligibility)
         assert main(args+['--threads',str(threads),'--output-prefix',str(new)])==0
-        assert calls==[threads]*(3 if paired else 1)
+        # `calls` records what reached the native batch, which is the resolved budget:
+        # an explicit request is capped to this process's allocation, and a CI runner
+        # grants fewer cores than this workstation.
+        assert calls==[kernel_threads(threads)]*(3 if paired else 1)
         assert batches and all(actual==expected for actual,expected in batches)
         old_files=sorted(tmp_path.glob(old.name+'*.tsv'))
         assert old_files

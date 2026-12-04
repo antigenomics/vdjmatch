@@ -252,10 +252,15 @@ def test_normalize_unpivots_the_paired_full_export():
 def test_duplicate_junctions_share_search_but_keep_query_evidence():
     from vdjmatch.match.engine import _search_unique_junctions
 
+    from vdjtools.cores import kernel_threads
+
     class Probe:
         def search_batch(self, queries, params, threads):
             assert queries == ["CASSF", "CAVF"]
-            assert threads == 4
+            # The engine passes the resolved budget, not the number requested: an explicit
+            # count is capped to this process's allocation. On a CI runner with fewer cores
+            # than this workstation, 4 resolves below 4.
+            assert threads == kernel_threads(4)
             return [["beta"], []]
 
     result = _search_unique_junctions(Probe(), ["CASSF", "CAVF", "CASSF"], None, 4)

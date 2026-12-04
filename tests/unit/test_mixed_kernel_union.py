@@ -167,7 +167,10 @@ def test_detailed_union_equals_separate_fresh_services_three_native_batches(tmp_
     monkeypatch.setattr(geometry,'grouped_total_distance_count_batch',count)
     result=annotate_repertoires(paths,output_prefix=tmp_path/'union',**options)
     assert [pair for pair,_,_ in calls]==[False,False,True]
-    assert all(n==threads for _,n,_ in calls)
+    # The resolved budget reaches the native call; an explicit request is capped to
+    # this process's allocation, which is smaller on a CI runner than here.
+    from vdjtools.cores import kernel_threads
+    assert all(n==kernel_threads(threads) for _,n,_ in calls)
     assert result['manifest']['mixed_chain_union']
     assert set(result['output_paths'])==set(pieces)
     for kind,frames in pieces.items():
