@@ -34,10 +34,16 @@ def _population(tmp_path):
 
 def _edges(tmp_path, population, radius, name="edges.tsv"):
     out = tmp_path / name
+    # The planted families are laid out in the `clipped` unit with a flat junction, which
+    # is what these radii mean. 1.5.0 moved the shipped rule to vdjam/cdr12-fmu/auto, so
+    # the rule is named here: what is under test is DBSCAN on a known population, not
+    # which rule the package ships.
     assert main(["dist", str(population), "--reference", str(population),
                  "--species", "human", "--locus", "TRB", "--radius", str(radius),
                  "--junction-col", "junction_aa", "--v-col", "v_call",
                  "--id-col", "id", "--reference-id-col", "id",
+                 "--score-matrix", "clipped", "--score-regions", "cdr12",
+                 "--score-position-weighting", "uniform",
                  "--output", str(out)]) == 0
     return out
 

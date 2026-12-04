@@ -266,3 +266,29 @@ def test_the_score_verb_resolves_the_rearrangement_name_per_run():
     # chain's prior. The paired view of this arm is an open item, not a silent default.
     with pytest.raises(ValueError, match="none is bundled"):
         resolve_matrix("rearrangement", "human", "paired")
+
+
+def test_the_shipped_default_is_the_rule_the_benchmarks_report():
+    """The package shipped `clipped`/`cdr12plus`/`uniform` while every reported number was
+    measured on `vdjam`/`cdr12-fmu`/`auto`, so an ordinary annotation did not compare
+    receptors the way the manuscript says VDJmatch compares them. 1.5.0 makes the measured
+    rule the default; this pins the three names together so they cannot drift apart again.
+    """
+    import argparse
+
+    from vdjmatch.cli import score
+    from vdjmatch.cli.rule_options import DEFAULT_RULE
+
+    assert DEFAULT_RULE == {"matrix": "vdjam", "regions": "cdr12-fmu", "weighting": "auto"}
+
+    parser = argparse.ArgumentParser()
+    subparsers = parser.add_subparsers()
+    score.register(subparsers)
+    defaults = {a.dest: a.default for a in subparsers.choices["score"]._actions}
+    # The matrix stays unset in the parser so a named table can still be told from an
+    # unnamed one; `score` resolves the unnamed case to the default.
+    assert defaults["score_matrix"] is None
+    assert defaults["score_regions"] == DEFAULT_RULE["regions"]
+    assert defaults["score_position_weighting"] == DEFAULT_RULE["weighting"]
+    assert "default: vdjam" in next(
+        a.help for a in subparsers.choices["score"]._actions if a.dest == "score_matrix")

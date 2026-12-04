@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from . import cpu_budget
-from .rule_options import add_rule_options, resolve_matrix
+from .rule_options import DEFAULT_RULE, add_rule_options, resolve_matrix
 from ..config import NEIGHBORHOOD_ARMS
 
 
@@ -1076,6 +1076,14 @@ def main(args):
     score_matrix = getattr(args, "score_matrix", None)
     if cost_table is not None and score_matrix is not None:
         raise ValueError("--neighborhood-cost-table and --score-matrix both set the table")
+    if cost_table is None and hasattr(args, "score_matrix"):
+        # The parser leaves the matrix unset so a named table can still be told from an
+        # unnamed one; an unnamed one is the benchmarked rule, which 1.5.0 ships as the
+        # default so an ordinary annotation and a benchmark lane compare receptors alike.
+        # A caller that never declared a rule at all -- a hand-built namespace from inside
+        # the package, which is how the paired ranking verb reaches this -- carries no
+        # `score_matrix` attribute and keeps the geometry it asked for.
+        score_matrix = score_matrix or DEFAULT_RULE["matrix"]
     # `rearrangement` names the model of the receptors being compared rather than a fixed
     # table, so it resolves here, against this run's species and locus. A paired run has
     # two models and one context, so it raises rather than scoring both chains with one
@@ -1084,8 +1092,15 @@ def main(args):
     table = cost_table if cost_table is not None else score_matrix
     context = precompute_v_loop_distances(species=species, v_regions=regions,
                                           **({"matrix": table} if table is not None else {}))
+    weighting = getattr(args, "score_position_weighting", "uniform")
+    if weighting == "auto" and (distance_rule or "native") != "native":
+        # `auto` means "shape the junction where it applies". A substituted geometry --
+        # Hamming, Levenshtein, the edit bridge -- carries no per-position weights, so
+        # that is a place it does not apply, and the default must resolve there rather
+        # than refuse. Naming `ndn` outright against such a geometry still raises.
+        weighting = "uniform"
     distance_options = {"scoring_geometry": distance_rule or "native",
-                        "position_weighting": getattr(args, "score_position_weighting", "uniform"),
+                        "position_weighting": weighting,
                         "interface_weight": getattr(args, "score_interface_weight", 0.0)}
     if table is not None:
         # Whatever the table, distances reach the reducer in the deployed unit, so the
