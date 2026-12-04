@@ -47,6 +47,7 @@ def literal_min_score(unit=DEPLOYED_UNIT):
 RULES = {locus: lane_rules(locus) for locus in LANE_CONSTANTS}
 CHAINS = {"paired": "ab", "TRA": "a", "TRB": "b"}
 JUNCTION_COLUMNS = {"a": "junction_aa_alpha", "b": "junction_aa_beta"}
+V_CALL_COLUMNS = {"a": "v_call_alpha", "b": "v_call_beta"}
 LITERAL_MIN_SCORE = literal_min_score()
 
 
@@ -1212,14 +1213,22 @@ def main(args):
     if base is not None:
         np.savez(out / "base.npz", base=base)
     junctions = [pl.col("cdr3" + c).alias(JUNCTION_COLUMNS[c]) for c in chains]
-    queries.select("query_id", *junctions).write_csv(out / "queries.tsv", separator="\t")
+    # The queries' resolved V alleles travel with their junctions for the same reason the
+    # references' do: a matched rival comparison is run from these files and nothing else.
+    query_genes = [pl.col("native" + c).alias(V_CALL_COLUMNS[c]) for c in chains]
+    queries.select("query_id", *junctions, *query_genes).write_csv(
+        out / "queries.tsv", separator="\t")
     target_axis.write_csv(out / "targets.tsv", separator="\t")
     if folds is None:
         exported_groups = groups if target_indices is None else [groups[i] for i in target_indices]
+        # The resolved V alleles travel with the junctions. A matched rival comparison needs
+        # the same reference population this search used, gene calls included, and this file
+        # is the only place it is written down.
+        genes = [pl.col("native" + c).alias(V_CALL_COLUMNS[c]) for c in chains]
         member_rows = pl.DataFrame({
             "reference_key": np.concatenate(exported_groups),
             "target": np.repeat(labels, [len(group) for group in exported_groups]),
-        }).join(fixed.select("reference_key", *junctions), on="reference_key",
+        }).join(fixed.select("reference_key", *junctions, *genes), on="reference_key",
                 validate="m:1", maintain_order="left")
         member_rows.write_csv(out / "memberships.tsv", separator="\t")
         fold_status = {"motif_reference_keys": member_rows["reference_key"].n_unique()}
