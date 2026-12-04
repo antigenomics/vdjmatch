@@ -34,8 +34,19 @@ comparator; neither is a reason to introduce a chemistry-driven replacement.
 Reuse `match.regions.significance_weights/significance_pssm` and the existing
 historical matcher. Mode availability is not evidence of improved accuracy.
 
-For the frozen **vX default score**, see the
+For the **VDJmatch score**, see the
 [score and decision equations](https://docs.isalgo.dev/vdjmatch/vx-formalism.html).
+Since 1.5.0 the shipped default rule is `--score-matrix vdjam
+--score-regions cdr12-fmu --score-position-weighting auto`, which is the rule
+the benchmarks are reported on, so an ordinary annotation and a benchmark lane
+compare receptors the same way without restating it. `vdjam` is the
+rearrangement-derived log-odds table and admits a Karlin--Altschul scale
+(lambda = 0.002139 nats/unit) that `clipped`, the pre-1.5 default, does not;
+`cdr12-fmu` is CDR1, CDR2 and the MHC-facing framework positions the contact
+atlas measures, with no CDR2.5 pseudo-loop. Reproducing a pre-1.5.0 run needs
+the old rule named explicitly. Measured-and-not-promoted alternatives
+(`minmax`, the `rearrangement` swap, `--neighborhood knn-density`,
+`--calibrated-distance`) ship disabled; see `ISSUES_local.md`.
 Keep TCRvdb, measured NLV, and ELA–LLW–LLL as separate benchmark cohorts.
 TCRvdb was compiled without those two experimental series. Their records
 may be present in VDJdb, so verify reference and model exposure separately.
@@ -194,7 +205,7 @@ queries, selections = result["queries"], result["selection"]
   when the intended population cannot be inferred, including incomplete pair cohorts.
 - Keep `sample_id` and source identities when joining outputs. Retain no-support,
   invalid and missing-chain dispositions; these are not experimentally negative labels.
-- Ordinary human and mouse annotation defaults to vX. Use one matching
+- Ordinary human and mouse annotation defaults to the VDJmatch score. Use one matching
   `--vx-null-dir` per primary locus for calibrated calls. Without a bank,
   `score` ranks evidence and `selection_status` marks ambiguous or unsupported
   queries. Paired inputs report marginal TRA/TRB evidence in separate ranking

@@ -36,7 +36,19 @@ exact-hit exclusion masks hits and leaves the reference model fixed.
 Receptor distance
 -----------------
 
-For one chain, let :math:`B(a,b)` be the BLOSUM62 substitution score and
+Residues are compared by a substitution cost table. Since version 1.5.0 the
+shipped default is ``vdjam``, the rearrangement-derived log-odds table: its
+expected score on the pinned release is negative, so a Karlin--Altschul scale
+exists at :math:`\lambda=0.002139` nats per distance unit and the junction term
+is a log-likelihood ratio that may be stated in bits. ``vdjmatch matrix-scale``
+reports the scale of any table.
+
+The ``clipped`` table below was the default through 1.4 and is the geometry the
+published comparator uses, so it remains the historical reference and an
+available ``--score-matrix`` choice. It admits **no** such scale: its expected
+score is :math:`+0.452574`, strictly positive, so no positive root exists.
+
+For it, let :math:`B(a,b)` be the BLOSUM62 substitution score and
 :math:`B^\star=\max_{a\neq b} B(a,b)=4` its largest off-diagonal value.
 The native comparison charges zero for identical residues. For distinct
 canonical residues it charges
@@ -93,23 +105,59 @@ the aligned index pairs :math:`(i,j)\in\pi`, the junction cost is
    D_J(q,r)=4d+\min_{\pi\in\Pi(q,r)}
       \sum_{(i,j)\in\pi}\delta(q_i,r_j).
 
-Let :math:`D_1,D_2,D_{\rm FR3}` be the costs for CDR1, CDR2 and
-the short FR3 segment historically indexed as CDR2.5. Each sums
-:math:`\delta` over corresponding columns in the bundled, aligned
-V-allele templates for that species and locus. A column contributes
-zero if either template lacks a canonical amino acid there.
-The native distance is :math:`D_0=3D_J+D_1+D_2+D_{\rm FR3}`.
-The frozen per-chain geometry is
+Junction positions are not equally informative, and the shipped default
+``--score-position-weighting auto`` says so. Each position of the trimmed core
+carries a weight proportional to its non-templated share times its
+informativeness, renormalised to **mean one over the core**, so the junction
+weight :math:`w_J` keeps exactly the meaning it has under uniform weights: the
+term changes shape, never scale. The weighting is applied where the recombination
+model says the locus carries a D segment and left flat where it does not --
+routing on which model produced the receptors, never on an epitope or an outcome.
+``uniform`` restores the flat core.
+
+Germline regions enter next. Each region cost sums :math:`\delta` over
+corresponding columns of the bundled IMGT-aligned V-allele templates for that
+species and locus; a column contributes zero if either template lacks a
+canonical amino acid there.
+
+The shipped default region set is ``cdr12-fmu``, the IMGT decomposition with no
+CDR2.5 pseudo-loop:
+
+.. math::
+
+   D = 3 D_J + D_{\rm CDR1} + D_{\rm CDR2} + D_{F_\mu}.
+
+:math:`F_\mu` is the set of framework positions the contact atlas measures in
+contact with MHC, carrying per-column weights of mean one over the block, so the
+block keeps the mass unit weights gave it and only its shape changes. Dropping
+the CDR2.5 pseudo-loop moves IMGT 81--86 out of the loop columns and into
+:math:`F_\mu`, where the atlas records the heaviest human TRA MHC contact
+(position 82) as having been all along. Framework positions therefore enter the
+score **by measurement, not by assumption** -- the point of the term.
+
+The weights are resolved per locus, because the two chains face the ligand
+differently, and the scale factor that preserves the block mass is read off the
+whole locus once, so every later call on any subset of alleles charges the same
+distance for the same pair of receptors.
+
+Historical frozen geometry (1.3.0--1.4)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The geometry frozen at 1.3.0, retained for reproducing published rows, used CDR1,
+CDR2 and the short FR3 segment historically indexed as CDR2.5. Its native
+distance is :math:`D_0=3D_J+D_1+D_2+D_{\rm FR3}` and its per-chain geometry
 
 .. math::
 
    D_w = 3D_J + D_1 + \frac34 D_2 + \frac32 D_{\rm FR3}
              + \frac{D_1+D_2+D_{\rm FR3}}{256}.
 
-The implementation starts from :math:`D_0` and adds the three loop
-weight corrections in the frozen binary64 order.
-The fractions encode the selected geometry exactly. The simpler base weights
-:math:`(1,3/4,3/2)` lowered 23 of the 72 frozen ranking endpoints on the matched comparison.
+The implementation started from :math:`D_0` and added the three loop weight
+corrections in the frozen binary64 order. The simpler base weights
+:math:`(1,3/4,3/2)` lowered 23 of the 72 frozen ranking endpoints on the matched
+comparison, which is what those four constants encode. They are replaced above by
+one measured contact table; selecting ``--score-regions cdr12plus`` restores the
+CDR2.5 block.
 
 Evidence scores, dissimilarities and metrics
 --------------------------------------------

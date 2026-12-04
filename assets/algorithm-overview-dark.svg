@@ -33,7 +33,7 @@
 <g fill="#25c39d"><circle cx="48" cy="105" r="8"/><circle cx="106" cy="78" r="8"/><circle cx="164" cy="109" r="8"/><circle cx="109" cy="143" r="8"/></g>
 <circle cx="215" cy="74" r="8" fill="#1a2332" stroke="#83b5e7" stroke-width="3"/>
 <text x="260" y="86" class="body">Sequence neighbourhood</text>
-<text x="260" y="116" class="body">vX junction and V-region costs</text>
+<text x="260" y="116" class="body">VDJmatch junction and V-region costs</text>
 <text x="260" y="146" class="small muted">Schematic reference family</text>
 <text x="0" y="203" class="body">Paired score and separate chain rankings</text>
 <text x="0" y="234" class="body">Ranked targets · ties · unsupported queries</text>
@@ -69,21 +69,22 @@
 <text x="0" y="61" class="body">Levenshtein  d = minimum substitutions + insertions + deletions (unit costs)</text>
 <text x="0" y="90" class="body">Positional BLOSUM / PSSM  d = Σᵢ wᵢ Δ(qᵢ,rᵢ) + gap cost</text>
 <text x="0" y="119" class="small muted">Δ(a,b) = B(a,a) + B(b,b) − 2B(a,b); B is the substitution matrix; wᵢ is the position weight.</text>
-<text x="0" y="148" class="body">vX chain cost  D = 3Dⱼ + D₁ + (3/4)D₂ + (3/2)D(FR3) + (D₁ + D₂ + D(FR3))/256</text>
-<text x="0" y="177" class="small muted">Dⱼ uses clipped BLOSUM62 costs, trims 3 N-terminal and 2 C-terminal residues and places one gap block.</text>
-<text x="0" y="206" class="small muted">D₁, D₂ and D(FR3) sum template costs within CDR1, CDR2 and the short FR3 segment. Pair costs add both chains.</text>
-<text x="0" y="235" class="title">DEFAULT RECEPTOR ANNOTATION · vX target score</text>
-<text x="0" y="267" class="body">S = −d₁ − γX + bG</text>
-<text x="0" y="296" class="small muted">d₁: nearest target cost; γX: competing-target penalty; bG: bounded second-hit contribution.</text>
-<text x="0" y="325" class="small muted">Rank full peptide–MHC targets. Use a matching null bank to convert scores into call decisions.</text>
-<text x="0" y="354" class="body">Retained alternatives include stem4 and historical density.</text>
-<text x="0" y="383" class="body">Research comparisons also evaluate alignment, region-weight and matrix alternatives.</text>
-<text x="0" y="412" class="title">REFERENCE PROFILES &amp; REPERTOIRE TESTS · separate statistical questions</text>
-<text x="0" y="444" class="body">V / conditional motif information: KL bits; core3 + masked four-mers; shuffle tails.</text>
-<text x="0" y="473" class="body">Levenshtein / Hamming graphs: communities, coverage, Hill diversity and rarefaction.</text>
-<text x="0" y="502" class="body">Precursor motifs: residue-frequency profiles and allowed sets.</text>
-<text x="0" y="531" class="body">Matched-reference enrichment  P = (1 + #{Tmock ≥ Tobserved}) / (B + 1)</text>
-<text x="0" y="560" class="small muted">T: declared count, abundance or discovery endpoint; B: number of mock reference panels.</text>
-<text x="0" y="589" class="small muted">Current repertoire null: raw marginal Pgen bins match observed controls; no binding-probability interpretation.</text>
+<text x="0" y="148" class="body">VDJmatch chain cost  D = 3·D(junction) + D(CDR1) + D(CDR2) + D(Fμ)</text>
+<text x="0" y="177" class="small muted">D(junction) uses the VDJAM rearrangement log-odds table (λ = 0.002139 nats/unit, so the term is in bits), trims 3 N- and 2 C-terminal</text>
+<text x="0" y="206" class="small muted">residues, places one gap block, and shapes each core position by its non-templated share where the locus carries a D segment.</text>
+<text x="0" y="235" class="small muted">Fμ holds the framework positions the contact atlas measures against MHC — included by measurement, not assumption. No CDR2.5.</text>
+<text x="0" y="268" class="title">DEFAULT RECEPTOR ANNOTATION · VDJmatch target score</text>
+<text x="0" y="300" class="body">S = −d₁ − γX + bG</text>
+<text x="0" y="329" class="small muted">d₁: nearest target cost; γX: competing-target penalty; bG: bounded second-hit contribution.</text>
+<text x="0" y="358" class="small muted">Rank full peptide–MHC targets. Use a matching null bank to convert scores into call decisions.</text>
+<text x="0" y="387" class="body">Substitution table, region set and position weighting are one option group on every comparing verb, so a pipeline pins the rule once.</text>
+<text x="0" y="416" class="body">Measured-and-not-promoted alternatives (minmax, rearrangement swap, kNN density) ship disabled and reachable for replay.</text>
+<text x="0" y="455" class="title">REFERENCE PROFILES &amp; REPERTOIRE TESTS · separate statistical questions</text>
+<text x="0" y="487" class="body">V / conditional motif information: KL bits; core3 + masked four-mers; shuffle tails.</text>
+<text x="0" y="516" class="body">Levenshtein / Hamming graphs: communities, coverage, Hill diversity and rarefaction.</text>
+<text x="0" y="545" class="body">Precursor motifs: residue-frequency profiles and allowed sets.</text>
+<text x="0" y="574" class="body">Matched-reference enrichment  P = (1 + #{Tmock ≥ Tobserved}) / (B + 1)</text>
+<text x="0" y="603" class="small muted">T: declared count, abundance or discovery endpoint; B: number of mock reference panels.</text>
+<text x="0" y="632" class="small muted">Current repertoire null: raw marginal Pgen bins match observed controls; no binding-probability interpretation.</text>
 </g>
 </g></svg>
