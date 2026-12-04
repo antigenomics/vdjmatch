@@ -94,32 +94,36 @@ def censored_fraction(curve: np.ndarray) -> float:
 
 
 def kneedle(curve: np.ndarray) -> float:
-    """The Kneedle knee of an ascending curve, as a value on that curve.
+    """The knee of an ascending k-distance curve, as a value on that curve.
 
-    Both axes are normalised to the unit square, so the knee is scale-free. A sorted
-    k-distance curve is **convex and increasing** -- it rises slowly through the dense
-    core of the population and then turns sharply upward on the sparse tail -- so its
-    knee is the point lying furthest *below* the chord joining the first and last finite
-    points, which is where that turn happens. A curve with no interior point below the
-    chord -- a straight line, or fewer than three finite points -- has no knee, and the
-    caller is told so with ``nan`` rather than handed an endpoint as if it were one.
+    The selection is :func:`vdjmatch.match.geometry.kneedle_radius`, which already owns
+    offline Kneedle for this package -- unit-square normalisation, the convex difference
+    curve, local maxima and the confirmed-knee check at sensitivity 1. This adds only
+    what a k-distance curve needs on top of it.
+
+    **Censored points are dropped before selection.** A point short of its k-th
+    neighbour inside the search radius enters the curve as infinity, which
+    ``kneedle_radius`` rejects outright; the caller has already refused the curve if too
+    many are censored, so the rest is selected on the finite part.
+
+    **A knee at the curve's floor is not a knee.** Receptor populations hold many
+    identical junctions, so the curve opens with a long run of zero distances. A knee
+    inside that run has the curve's minimum for its value, so the curve has not turned
+    by it, and taking it would set the radius to the floor and reduce DBSCAN to exact
+    matching while reporting a selected radius. This is the rule
+    :func:`~vdjmatch.match.geometry.regularize_reference_radii` already states for
+    reference radii -- a zero knee is unavailable, never an exact-only ball -- applied
+    to the same quantity here. ``nan`` says so; the caller reports it.
     """
+    from .geometry import kneedle_radius
+
     finite = curve[np.isfinite(curve)]
-    if finite.size < 3 or finite[-1] <= finite[0]:
+    if finite.size < 3:
         return float("nan")
-    x = np.linspace(0.0, 1.0, finite.size)
-    y = (finite - finite[0]) / (finite[-1] - finite[0])
-    below = x - y
-    index = int(np.argmax(below))
-    if below[index] <= 0 or finite[index] <= finite[0]:
-        # A knee sitting at the curve's floor is the degenerate case: a receptor
-        # population with many identical or near-identical junctions opens with a long
-        # run of zero distances, and the point furthest below the chord falls inside
-        # that run. Its value is the minimum, so the curve has not turned by it and it
-        # carries no density information -- taking it would set eps to the floor and
-        # reduce DBSCAN to exact matching while reporting a selected radius.
+    knee = kneedle_radius(finite)
+    if knee is None or knee <= finite.min():
         return float("nan")
-    return float(finite[index])
+    return float(knee)
 
 
 def dbscan(neighbours: list[np.ndarray], indices: list[np.ndarray],
