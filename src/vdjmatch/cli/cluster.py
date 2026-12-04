@@ -98,18 +98,31 @@ def main(args):
                 f"Rebuild the edges at a larger `dist --radius`, or pass --eps and say so.")
         eps = kneedle(curve)
         if not np.isfinite(eps):
+            from ..match.cluster import MIN_STRENGTH
+            from ..match.geometry import kneedle_strength
             finite = curve[np.isfinite(curve)]
             floor = float(np.min(finite)) if finite.size else float("nan")
             median = float(np.median(finite)) if finite.size else float("nan")
+            strength = kneedle_strength(finite) if finite.size >= 3 else 0.
+            zeros = float(np.mean(finite == floor)) if finite.size else float("nan")
+            cap = args.search_radius if args.search_radius is not None else "unstated"
+            why = (f"it deviates {strength:.3f} from a straight line, below the "
+                   f"{MIN_STRENGTH:g} a knee has to clear, so its maximum is where the "
+                   f"search cut the curve off at radius {cap} rather than a turn in the "
+                   f"data, and the radius it gives would merge the population into one "
+                   f"cluster"
+                   if strength < MIN_STRENGTH else
+                   f"its turn falls inside the run of {zeros:.1%} exact zeros at the head "
+                   f"of the curve -- points carrying {args.min_points - 1} identical "
+                   f"neighbours -- so the radius would be the floor ({floor:g}) and "
+                   f"DBSCAN would reduce to exact matching while reporting a selected "
+                   f"radius")
             raise ValueError(
-                f"the k-distance curve has no knee above its floor ({floor:g}), so eps "
-                f"cannot be selected from this population: taking it would set eps to "
-                f"the floor and reduce DBSCAN to exact matching while reporting a "
-                f"selected radius. The curve has no convex turn inside the search -- its "
-                f"median k-distance is {median:g} against a search radius of "
-                f"{args.search_radius if args.search_radius is not None else 'unstated'}"
-                f". Rebuild the edges at a larger `dist --radius` so the turn falls "
-                f"inside, or pass --eps and say so")
+                f"the k-distance curve has no knee, so eps cannot be selected from this "
+                f"population: {why}. Its median k-distance is {median:g} against a "
+                f"search radius of {cap}. Rebuild the edges at a larger `dist --radius` "
+                f"so the turn falls inside the search, reduce the population to distinct "
+                f"junctions if the zero head is duplicates, or pass --eps and say so")
         eps *= factor
     if args.search_radius is not None and eps > args.search_radius:
         raise ValueError(

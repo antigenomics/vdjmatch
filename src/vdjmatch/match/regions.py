@@ -387,10 +387,12 @@ def chain_type(chain: str, species: str = "human") -> str:
     if key not in _CHAIN_TYPE:
         from vdjtools.model import load_bundled
 
-        name = chain if species == "human" else f"{species}_{chain}"
-        model = load_bundled(name)
+        # ``organism`` is the documented argument; a ``mouse_TRA``-style key passed as
+        # ``locus`` resolves only on a case-insensitive filesystem.
+        model = load_bundled(chain, organism=species)
         if model.chain_type not in ("VDJ", "VJ"):
-            raise ValueError(f"unexpected chain type {model.chain_type!r} for {name}")
+            raise ValueError(
+                f"unexpected chain type {model.chain_type!r} for {species} {chain}")
         _CHAIN_TYPE[key] = model.chain_type
     return _CHAIN_TYPE[key]
 

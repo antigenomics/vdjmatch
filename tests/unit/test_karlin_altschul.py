@@ -16,7 +16,8 @@ from vdjmatch.match.rearrangement import STANDARD, karlin_altschul_scale, log_od
 def _model(bundled):
     from vdjtools.model import load_bundled
 
-    return load_bundled(bundled)
+    locus, organism = bundled if isinstance(bundled, tuple) else (bundled, "human")
+    return load_bundled(locus, organism=organism)
 
 
 def test_the_scale_solves_the_equation_it_claims_to_solve():
@@ -38,7 +39,7 @@ def test_a_matrix_without_a_root_returns_none_rather_than_a_number(scores, why):
     assert karlin_altschul_scale(scores, [1.0, 1.0]) is None, why
 
 
-@pytest.mark.parametrize("bundled", sorted(set(REARRANGEMENT_MODELS.values())))
+@pytest.mark.parametrize("bundled", sorted(set(REARRANGEMENT_MODELS.values()), key=str))
 def test_the_rearrangement_table_is_in_bits_against_its_own_marginal(bundled):
     """The defining property: a log-odds matrix scores one bit per stated bit."""
     scores, _, marginal = log_odds(_model(bundled))

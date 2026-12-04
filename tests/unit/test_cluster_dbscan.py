@@ -195,3 +195,33 @@ def test_cluster_cli_runs_and_scales_the_knee(tmp_path):
     assert "(given)" in run.stdout
     labels = [line.split("\t")[1] for line in out.read_text().splitlines()[1:]]
     assert len(set(labels)) == 2, run.stdout
+
+
+def test_near_straight_curve_has_no_knee_even_though_argmax_exists():
+    """A curve 0.7% off a line gives a radius at its right-hand end; that is the search
+    cutoff, not a turn. Measured on human TRB MHC class II: strength 0.007, knee 23.175
+    against a search radius of 24. See antigenomics/vdjmatch#82."""
+    import numpy as np
+
+    from vdjmatch.match.cluster import MIN_STRENGTH, kneedle
+    from vdjmatch.match.geometry import kneedle_radius, kneedle_strength
+
+    straight = np.linspace(1.0, 24.0, 400)
+    nearly = straight - 0.16 * np.sin(np.pi * np.linspace(0, 1, 400))
+    assert kneedle_strength(nearly) < MIN_STRENGTH
+    assert kneedle_radius(nearly) is not None        # an argmax exists
+    assert np.isnan(kneedle(nearly))                 # and is refused
+
+    turned = 24.0 * np.linspace(0, 1, 400) ** 4
+    assert kneedle_strength(turned) > MIN_STRENGTH
+    assert np.isfinite(kneedle(turned))
+
+
+def test_strength_is_scale_invariant_and_zero_on_a_line():
+    import numpy as np
+
+    from vdjmatch.match.geometry import kneedle_strength
+
+    curve = 24.0 * np.linspace(0, 1, 300) ** 3
+    assert kneedle_strength(curve) == pytest.approx(kneedle_strength(curve * 977), abs=1e-12)
+    assert kneedle_strength(np.linspace(0, 10, 50)) == 0.0

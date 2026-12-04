@@ -29,7 +29,9 @@ def _blosum():
 
 
 def _model(bundled):
-    return pytest.importorskip("vdjtools.model").load_bundled(bundled)
+    """``bundled`` is a ``(locus, organism)`` pair, or a bare human locus."""
+    locus, organism = bundled if isinstance(bundled, tuple) else (bundled, "human")
+    return pytest.importorskip("vdjtools.model").load_bundled(locus, organism=organism)
 
 
 def test_the_deployed_table_is_the_clipped_blosum_map_it_has_always_been():
@@ -70,7 +72,7 @@ def test_the_discreteness_axis_survives_a_change_of_table(matrix):
         assert table.max() <= graded.max()
 
 
-@pytest.mark.parametrize("bundled", sorted(set(REARRANGEMENT_MODELS.values())))
+@pytest.mark.parametrize("bundled", sorted(set(REARRANGEMENT_MODELS.values()), key=str))
 def test_the_rearrangement_table_is_a_log_odds_matrix(bundled):
     scores, joint, marginal = log_odds(_model(bundled))
     assert joint.shape == (len(STANDARD), len(STANDARD))
@@ -85,7 +87,7 @@ def test_the_rearrangement_table_is_a_log_odds_matrix(bundled):
     assert float((np.outer(marginal, marginal) * scores).sum()) < 0
 
 
-@pytest.mark.parametrize("bundled", sorted(set(REARRANGEMENT_MODELS.values())))
+@pytest.mark.parametrize("bundled", sorted(set(REARRANGEMENT_MODELS.values()), key=str))
 def test_rearrangement_costs_are_the_same_affine_map_as_minmax(bundled):
     scores, _, _ = log_odds(_model(bundled))
     off = ~np.eye(len(STANDARD), dtype=bool)
@@ -98,13 +100,14 @@ def test_rearrangement_costs_are_the_same_affine_map_as_minmax(bundled):
 def test_the_substitution_prior_is_specific_to_the_locus_and_the_species():
     """If the matrix were not read off the model, these would all be the same table."""
     compositions = {name: nucleotide_composition(_model(name))
-                    for name in sorted(set(REARRANGEMENT_MODELS.values()))}
+                    for name in sorted(set(REARRANGEMENT_MODELS.values()), key=str)}
     for composition in compositions.values():
         assert composition.sum() == pytest.approx(1.0)
-    human, mouse = compositions["TRA"], compositions["mouse_TRA"]
+    human, mouse = compositions[("TRA", "human")], compositions[("TRA", "mouse")]
     assert not np.allclose(human, mouse, atol=1e-3)
-    assert not np.allclose(compositions["TRA"], compositions["TRB"], atol=1e-3)
-    tables = [cost_table(_model(name)) for name in sorted(set(REARRANGEMENT_MODELS.values()))]
+    assert not np.allclose(compositions[("TRA", "human")],
+                           compositions[("TRB", "human")], atol=1e-3)
+    tables = [cost_table(_model(name)) for name in sorted(set(REARRANGEMENT_MODELS.values()), key=str)]
     assert not any(np.array_equal(tables[0], other) for other in tables[1:])
 
 
@@ -189,3 +192,30 @@ def test_the_uncapped_table_is_reachable_as_an_equal_tail_geometry():
     nonzero = a > 0
     ratio = b[nonzero] / a[nonzero]
     assert ratio.min() < ratio.max()
+
+
+def test_bundled_models_are_addressed_by_organism_not_a_prefixed_locus():
+    """``load_bundled`` takes ``organism``; a ``mouse_TRA``-style key passed as ``locus``
+    builds the directory name ``MOUSE_TRA``, which resolves on a case-insensitive
+    filesystem and raises on Linux. Caught only in CI until this test existed."""
+    from vdjtools.model.bundled import _bundled_key, list_bundled
+
+    from vdjmatch.match.geometry import REARRANGEMENT_MODELS
+
+    available = set(list_bundled()["isalgo"])
+    for (species, locus), (name, organism) in REARRANGEMENT_MODELS.items():
+        assert organism == species and name == locus
+        key = _bundled_key("isalgo", name, organism)
+        assert key in available, f"{species} {locus} resolves to {key!r}, not a bundled model"
+
+
+def test_mouse_and_human_rearrangement_costs_differ():
+    """Loading the wrong organism is silent -- the human model answers for mouse. The two
+    tables must not coincide."""
+    import numpy as np
+
+    from vdjmatch.match.geometry import _rearrangement_costs
+
+    human = _rearrangement_costs("rearrangement-human-TRB")
+    mouse = _rearrangement_costs("rearrangement-mouse-TRB")
+    assert not np.array_equal(human, mouse)

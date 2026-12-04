@@ -107,7 +107,8 @@ def _scores(name, symbols):
         if (species, locus) not in REARRANGEMENT_MODELS:
             known = ", ".join(f"{s}-{l}" for s, l in sorted(REARRANGEMENT_MODELS))
             raise ValueError(f"unknown rearrangement model {species}-{locus}; known: {known}")
-        return log_odds(load_bundled(REARRANGEMENT_MODELS[(species, locus)]))[0]
+        name, organism = REARRANGEMENT_MODELS[(species, locus)]
+        return log_odds(load_bundled(name, organism=organism))[0]
     if name in ("blosum62", "pam250", "mj", "vdjam"):
         from seqtree import SubstitutionMatrix
 

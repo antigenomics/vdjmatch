@@ -12,6 +12,45 @@ import numpy as np
 from seqtree import SubstitutionMatrix, amino_acids, gapblock
 
 
+def _kneedle_difference(distances):
+    """Sorted curve and its convex difference ``x - y`` in the unit square, or None.
+
+    The one place this package normalises a distance curve for Kneedle.
+    :func:`kneedle_radius` takes its local maxima and :func:`kneedle_strength` its
+    maximum; both read the same array so they cannot disagree about the curve.
+    """
+    values = np.asarray(distances, dtype=float)
+    if values.ndim != 1 or not np.isfinite(values).all() or np.any(values < 0):
+        raise ValueError('nearest distances must be a finite nonnegative vector')
+    if len(values) < 3 or np.ptp(values) == 0:
+        return None
+    values = np.sort(values)
+    return values, np.linspace(0, 1, len(values)) - (values-values[0])/np.ptp(values)
+
+
+def kneedle_strength(distances):
+    """Maximum deviation of the curve below its chord, in [0, 1]; 0.0 for a straight line.
+
+    Kneedle's difference curve carries its own confidence: ``max(x - y)`` is exactly
+    zero for a line and rises with how sharp the corner is, so "there is no knee" is
+    reported by the same number that locates one. A knee selected from a near-straight
+    curve is the argmax of numerical noise, and on an increasing curve that lands near
+    the right-hand end -- which is where the search radius truncated it, not a feature
+    of the data.
+
+    Measured on the twelve VDJdb clustering lanes at ``minPts = 4`` and search radius
+    24: ten lanes deviate 0.069 to 0.182, while human TRB class II deviates 0.007 and
+    selects 23.175, and mouse paired class II deviates 0.012 and selects 22.109 -- both
+    within 4% of the search cap, which merges the population into one cluster. The
+    separation between the two groups is a factor of six, so the boundary is not tuned.
+
+    The same guard, with the same justification, is ``vdjdb.motifs.tcremp.knee``'s
+    ``strength``; see antigenomics/arda#171 on giving this one owner.
+    """
+    prepared = _kneedle_difference(distances)
+    return 0. if prepared is None else float(np.max(prepared[1]))
+
+
 def kneedle_radius(distances):
     """Strongest confirmed knee of sorted nearest distances, or None.
 
@@ -20,16 +59,16 @@ def kneedle_radius(distances):
     observed monotone curve is used without smoothing or fitted parameters.
     Multiplying all distances by c>0 multiplies the returned radius by c.
     Flat/linear/short curves have no boundary; endpoints cannot be knees.
+
+    This locates a knee; it does not say whether the curve has one. Pair it with
+    :func:`kneedle_strength` wherever a curve may be near-straight.
     """
     from scipy.signal import find_peaks
 
-    values = np.asarray(distances, dtype=float)
-    if values.ndim != 1 or not np.isfinite(values).all() or np.any(values < 0):
-        raise ValueError('nearest distances must be a finite nonnegative vector')
-    if len(values) < 3 or np.ptp(values) == 0:
+    prepared = _kneedle_difference(distances)
+    if prepared is None:
         return None
-    values = np.sort(values)
-    difference = np.linspace(0, 1, len(values)) - (values-values[0])/np.ptp(values)
+    values, difference = prepared
     peaks = find_peaks(difference)[0]
     minima = find_peaks(-difference)[0]
     step = 1/(len(values)-1)
@@ -287,8 +326,12 @@ def _is_cost_table(matrix):
 #: recombination model of that locus. The table is derived from an immutable bundled model
 #: on every call rather than shipped, so there is nothing on disk to go stale.
 REARRANGEMENT_PREFIX = 'rearrangement-'
-REARRANGEMENT_MODELS = {('human', 'TRA'): 'TRA', ('human', 'TRB'): 'TRB',
-                        ('mouse', 'TRA'): 'mouse_TRA', ('mouse', 'TRB'): 'mouse_TRB'}
+#: Each entry is the ``(locus, organism)`` pair :func:`vdjtools.model.load_bundled` takes.
+#: Not the bundled directory name: ``mouse_TRA`` is vdjtools' internal key, and passing it
+#: as ``locus`` builds the key ``MOUSE_TRA``, which resolves only on a case-insensitive
+#: filesystem and raises on Linux.
+REARRANGEMENT_MODELS = {('human', 'TRA'): ('TRA', 'human'), ('human', 'TRB'): ('TRB', 'human'),
+                        ('mouse', 'TRA'): ('TRA', 'mouse'), ('mouse', 'TRB'): ('TRB', 'mouse')}
 
 
 def _rearrangement_costs(name):
@@ -304,7 +347,7 @@ def _rearrangement_costs(name):
     from vdjtools.model import load_bundled
     from .rearrangement import STANDARD, cost_table
     from .scoring import pad_cost_table
-    table = cost_table(load_bundled(bundled))
+    table = cost_table(load_bundled(bundled[0], organism=bundled[1]))
     # The padding comes from BLOSUM62 at this table's scale, so every candidate matrix
     # treats the V-loop template padding identically and a comparison between two of them
     # isolates the twenty standard residues that are actually being varied.
