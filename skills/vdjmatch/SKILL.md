@@ -47,6 +47,10 @@ atlas measures, with no CDR2.5 pseudo-loop. Reproducing a pre-1.5.0 run needs
 the old rule named explicitly. Measured-and-not-promoted alternatives
 (`minmax`, the `rearrangement` swap, `--neighborhood knn-density`,
 `--calibrated-distance`) ship disabled; see `ISSUES_local.md`.
+Evaluate TCRvdb with the final read-derived CD69 calls across all eight targets.
+Keep ambiguous assay outcomes in cohort accounting. An absent or nonfinite
+prediction is an error for either definitive outcome. The Immunity validation
+fractions enter only the supplementary threshold comparison.
 Keep TCRvdb, measured NLV, and ELA–LLW–LLL as separate benchmark cohorts.
 TCRvdb was compiled without those two experimental series. Their records
 may be present in VDJdb, so verify reference and model exposure separately.

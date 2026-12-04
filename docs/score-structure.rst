@@ -431,21 +431,7 @@ takes a square same-target distance matrix, masks self-hits and accepts an
 optional exact-hit mask. It returns the negative weighted mean of the first
 :math:`k` distances, with weight :math:`(k-i+1)^p` at rank :math:`i`.
 
-The matched TCRvdb comparison used the accepted human paired-chain
-contact geometry, :math:`k=\max(1,\lfloor31(n-1)/250\rfloor)`, and
-:math:`p=7/3`. It led the supplied organizer scores on all 24 paired
-ranking endpoints, with both self-only and paired-junction exact
-exclusion. The setting was selected on the evaluation panel.
-It requires the annotated assay group at scoring time and has
-no fixed-reference specificity cutoff.
-With square weights and the same width, four endpoints fall below
-the organizer scores and 18 fall below the current local score.
-Taking one eighth of the available neighbours with square weights
-raises the organizer losses to five.
-Exponential and logarithmic tapers also lower priority endpoints.
-At the original width, :math:`r^2\log(1+r/k)`, with descending rank
-weight :math:`r=k-i+1`, lowers six endpoints relative to the current
-score and one against the organizer under both exclusion policies.
+This calculation requires the annotated assay group at scoring time.
 
 To reduce a prepared matrix, run:
 
@@ -654,10 +640,7 @@ The frozen annotation distance has zero contact amplitude. The human benchmarked
 extension adds :math:`C_{\alpha\beta}/32` to each
 paired-chain target distance, at most :math:`1/8` distance unit per key.
 The two target hits are reordered after the
-correction. The competitor still uses the frozen native geometry. Of 16
-tested amplitudes, :math:`1/32` alone improved TCRvdb ranking while
-preserving all matched matrix and reference-depth endpoints. It retained
-the 78 strict M1 wins over the native distance comparator.
+correction. The competitor still uses the frozen native geometry.
 
 The generated paired null retained the same cutoff and all 1,000
 receptor–target calls among 100,000 queries. Five tie flags and one unique

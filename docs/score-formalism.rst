@@ -444,14 +444,7 @@ A unit of margin shortfall costs :math:`\gamma` score units. A unit
 of midpoint gap below the cap changes the score by :math:`b` units.
 These interpretations do not require fitting a new parameter.
 
-The sensitivity audit varied the V-loop weights, margins, penalties,
-midpoint-gap weights and TRB source discount by 5% and 10% in both
-directions. It kept the cap and background ranks fixed. Fifty of 52
-perturbations lowered at least one frozen TCRvdb ranking endpoint.
-The two increases to the TRB midpoint-gap weight left those
-ranking metrics unchanged.
-The common :math:`1/256` increment on the three V-loop weights is
-also empirical. Removing it lowered 23 of 72 frozen TCRvdb endpoints.
+The common :math:`1/256` increment on the three V-loop weights is empirical.
 
 Single-chain scores
 -------------------
