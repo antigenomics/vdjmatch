@@ -393,3 +393,59 @@ def test_the_calibration_report_does_not_create_the_run_directory():
     assert report_lines and mkdir_lines
     assert min(report_lines) > min(mkdir_lines), (
         "the report is written after the run directory is created, not before")
+
+
+def test_the_bin_width_is_the_tables_own_cheapest_substitution():
+    """Unit bins were right for `clipped` and degenerate for `vdjam`.
+
+    `unit_edges` used to justify itself by the cost tables being integer-valued, so one bin
+    per distance unit is the natural resolution. That holds for `clipped`, whose costs run
+    0-4. It stopped holding when 1.5.0 made `vdjam` the default: its cheapest substitution
+    is 76, so unit bins 1 through 75 are necessarily empty, the walk up from zero halted at
+    the first bin above identity, and the map collapsed to two bins -- one of identity
+    pairs and one holding every other catalogue pair at a single value.
+    """
+    from vdjmatch.evalue.calibration import table_resolution
+    from vdjmatch.match.geometry import _substitution_costs
+
+    assert table_resolution(_substitution_costs("full", "clipped")) == 1.0
+    assert table_resolution(_substitution_costs("full", "minmax")) == 1.0
+    assert table_resolution(_substitution_costs("full", "vdjam")) == 76.0
+
+
+def test_width_one_reproduces_every_edge_computed_before_the_width_existed():
+    """The default must be byte-identical, so no recorded calibration moves."""
+    import numpy as np
+
+    from vdjmatch.evalue.calibration import unit_edges
+
+    for occupancy in ([5.0], [28624, 9000, 41000, 120000, 300000],
+                      [3, 1, 0, 9, 4], [7, 0, 0, 0], [1, 1, 1, 1, 1, 1]):
+        np.testing.assert_array_equal(unit_edges(occupancy), unit_edges(occupancy, 1.0))
+
+
+def test_a_wide_table_gets_bins_where_unit_bins_gave_two():
+    """The vdjam-shaped occupancy that produced a two-bin map now resolves."""
+    import numpy as np
+
+    from vdjmatch.evalue.calibration import unit_edges
+
+    # Identity pairs at 0, nothing until the table's cheapest substitution, then mass.
+    occupancy = np.zeros(1000)
+    occupancy[0] = 28624
+    occupancy[76:] = 1e5
+
+    assert len(unit_edges(occupancy, 1.0)) - 1 == 2, "unit bins still collapse, as recorded"
+    widened = unit_edges(occupancy, 76.0)
+    assert len(widened) - 1 > 2, "the table's own resolution must resolve the range"
+    assert widened[0] == 0.0 and widened[1] == 76.0
+
+
+def test_a_bin_width_must_be_finite_and_positive():
+    import pytest
+
+    from vdjmatch.evalue.calibration import unit_edges
+
+    for bad in (0.0, -3.0, float("inf"), float("nan")):
+        with pytest.raises(ValueError, match="finite and positive"):
+            unit_edges([1.0, 2.0], bad)

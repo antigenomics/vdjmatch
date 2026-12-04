@@ -199,33 +199,76 @@ class DistanceEvidence:
 OUTPUT_CAP = 64 * 2 ** 20
 
 
-def unit_edges(occupancy):
-    """Bin edges by the declared rule: unit width over the occupied range, then one closer.
+def table_resolution(costs):
+    """The smallest positive substitution the table can charge, as a bin width.
 
-    ``occupancy`` counts catalogue pairs per unit of distance, indexed from zero. The
-    deployed cost tables are integer-valued, so one bin per distance unit is the natural
-    resolution of the measurement and chooses nothing. The run of unit bins stops at the
-    last distance for which *every* bin below it holds a pair; whatever is left is absorbed
-    into a single closing bin, because a bin holding no pair holds no evidence and its
-    Jeffreys value would be an artefact of the pseudocount.
+    No two distinct receptors can differ by less than one substitution, so no bin narrower
+    than the cheapest one the table charges can ever hold a pair. That makes this the
+    resolution of the measurement, read off the table and choosing nothing.
+
+    It is 1 for ``clipped`` and ``minmax``, whose costs run 0-4 and 0-8, so those tables
+    keep unit bins and every edge computed before this existed is reproduced exactly. It is
+    **76** for ``vdjam``, whose 193 distinct off-diagonal costs run 76 to 1885 -- which is
+    why unit bins degenerated there: no catalogue pair can sit at distance 1, so a rule that
+    stops at the first empty unit bin stopped at the first bin above identity.
+
+    Region and junction weights scale distances, so this is a floor on the resolution
+    rather than an exact quantum of it. A floor is what the rule needs: it never splits a
+    bin finer than the table can resolve, and it never widens one the table could.
+    """
+    import numpy as np
+
+    costs = np.asarray(costs, dtype=float)
+    if costs.ndim != 2 or costs.shape[0] != costs.shape[1]:
+        raise ValueError("a substitution cost table must be square")
+    off = costs[~np.eye(len(costs), dtype=bool)]
+    positive = off[off > 0]
+    if not positive.size:
+        raise ValueError("a cost table that charges nothing has no resolution")
+    return float(positive.min())
+
+
+def unit_edges(occupancy, width=1.0):
+    """Bin edges by the declared rule: one bin per resolution step, then one closer.
+
+    ``occupancy`` counts catalogue pairs per unit of distance, indexed from zero. ``width``
+    is the resolution of the measurement -- :func:`table_resolution` reads it off the cost
+    table, and it defaults to 1 so every caller that predates it is unchanged.
+
+    The run of bins stops at the last one for which *every* bin below it holds a pair;
+    whatever is left is absorbed into a single closing bin, because a bin holding no pair
+    holds no evidence and its Jeffreys value would be an artefact of the pseudocount.
+
+    **Why the width is not simply 1.** The rule used to say that the deployed cost tables
+    are integer-valued, so one bin per distance unit is the natural resolution. That was
+    true of ``clipped``, whose costs are 0-4. It stopped being true when 1.5.0 made
+    ``vdjam`` the default: its cheapest substitution is 76, so unit bins 1 through 75 are
+    necessarily empty, the walk halted at once, and the map collapsed to two bins -- one of
+    identity pairs and one holding every other pair in the catalogue at a single value.
     """
     import numpy as np
 
     occupancy = np.asarray(occupancy, dtype=float)
     if occupancy.ndim != 1 or not len(occupancy) or occupancy.sum() <= 0:
         raise ValueError("calibration needs at least one catalogue pair")
-    empty = np.flatnonzero(occupancy == 0)
-    # The last unit bin before the first gap; -1 when even distance zero is unoccupied.
-    last_unit = (len(occupancy) - 1) if not len(empty) else int(empty[0]) - 1
-    edges = list(range(last_unit + 2)) if last_unit >= 0 else [0]
+    width = float(width)
+    if not np.isfinite(width) or width <= 0:
+        raise ValueError("a bin width must be finite and positive")
+    # Fold the per-unit histogram into width-sized steps, then apply the same rule to them.
+    steps = int(np.ceil(len(occupancy) / width))
+    index = np.minimum((np.arange(len(occupancy)) / width).astype(np.int64), steps - 1)
+    folded = np.bincount(index, weights=occupancy, minlength=steps)
+    empty = np.flatnonzero(folded == 0)
+    last = (steps - 1) if not len(empty) else int(empty[0]) - 1
+    edges = [i * width for i in range(last + 2)] if last >= 0 else [0.0]
     if edges[-1] < len(occupancy):
-        edges.append(len(occupancy))        # the absorbing top bin
+        edges.append(float(len(occupancy)))        # the absorbing top bin
     if len(edges) < 2:
         raise ValueError("calibration needs at least two increasing bin edges")
     return np.asarray(edges, dtype=float)
 
 
-def calibrate_catalogue(junctions, v_genes, targets, *, edges=None, second_chain=None, **geometry):
+def calibrate_catalogue(junctions, v_genes, targets, *, edges=None, width=None, second_chain=None, **geometry):
     """Calibrate the map on the reference catalogue itself, in bounded native blocks.
 
     Every catalogue key is used as a query against the whole catalogue, its own row
@@ -236,6 +279,11 @@ def calibrate_catalogue(junctions, v_genes, targets, *, edges=None, second_chain
 
     ``edges`` defaults to :func:`unit_edges` read off the catalogue's own occupancy, so the
     bin width is not a chosen number. Supply edges explicitly to override that rule.
+
+    ``width`` is the resolution those bins are counted in. It defaults to the cheapest
+    substitution the run's own cost table charges (:func:`table_resolution`), read out of
+    ``geometry`` when it carries one, and to 1 otherwise -- so a caller that names no table
+    keeps the behaviour it had. Supplying ``edges`` ignores it.
 
     ``second_chain`` is ``(junctions, v_genes)`` for the opposite chain. Supplying it
     calibrates the paired geometry through
@@ -312,7 +360,13 @@ def calibrate_catalogue(junctions, v_genes, targets, *, edges=None, second_chain
 
     occupancy = same.sum(axis=0) + different.sum(axis=0)
     if edges is None:
-        edges = unit_edges(occupancy)
+        if width is None:
+            # The run's own table, when the caller passed one. `costs` is what the geometry
+            # actually scores with, so the resolution is read from the same object rather
+            # than from the table's name.
+            costs = geometry.get("v_loop_distances", {}).get("costs")
+            width = table_resolution(costs) if costs is not None else 1.0
+        edges = unit_edges(occupancy, width)
     # Fold the unit histogram into the chosen bins; no distance is recomputed.
     units = np.arange(len(occupancy), dtype=float)
     fold = np.clip(np.digitize(units, edges) - 1, 0, len(edges) - 2)
