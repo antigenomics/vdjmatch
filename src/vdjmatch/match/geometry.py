@@ -774,7 +774,7 @@ def stem_penalty(queries, references, *, depth=STEM_DEPTH_DEFAULT, weight=1.0, c
 WEIGHT_QUANTUM = 100
 
 
-def _trimmed_weight_rows(sequences, profiles, ctrim):
+def _trimmed_weight_rows(sequences, profiles, ctrim, *, continuous=False):
     """Quantised per-residue weights over the trimmed core, at mean one.
 
     ``profiles`` carries one weight per residue of the *full* junction, or ``None`` for a
@@ -784,15 +784,16 @@ def _trimmed_weight_rows(sequences, profiles, ctrim):
     A zero weight would make a position free and manufacture ties, so one quantum is the
     floor.
     """
+    unit = 1.0 if continuous else WEIGHT_QUANTUM
     if profiles is None:
-        return [[WEIGHT_QUANTUM]*len(s[3:-ctrim]) for s in sequences]
+        return [[unit]*len(s[3:-ctrim]) for s in sequences]
     if len(profiles)!=len(sequences):
         raise ValueError('each junction requires an explicit weight profile or None')
     rows=[]
     for sequence,profile in zip(sequences,profiles):
         core_length=len(sequence)-3-ctrim
         if profile is None:
-            rows.append([WEIGHT_QUANTUM]*core_length); continue
+            rows.append([unit]*core_length); continue
         # One array pass per profile. The element-wise Python validation this replaces ran
         # once per residue per reference per block -- twenty million calls on a catalogue
         # search -- while the reference profiles are identical in every block.
@@ -802,7 +803,10 @@ def _trimmed_weight_rows(sequences, profiles, ctrim):
         kept=values[3:len(sequence)-ctrim]
         total=float(kept.sum())
         if not kept.size or total<=0:
-            rows.append([WEIGHT_QUANTUM]*core_length); continue
+            rows.append([unit]*core_length); continue
+        if continuous:
+            rows.append(np.maximum(kept.size*kept/total, 1/WEIGHT_QUANTUM).tolist())
+            continue
         scaled=np.rint(WEIGHT_QUANTUM*kept.size*kept/total).astype(np.int64)
         np.maximum(scaled,1,out=scaled)
         rows.append(scaled.tolist())
@@ -846,14 +850,19 @@ def distance_matrix(queries, references, query_v, reference_v, *, species='human
     d=_prepared_costs(alphabet,matrix,v_loop_distances)
     stem_penalty([],[],depth=stem_depth,weight=stem_weight,costs=d)
     if not queries or not references:
-        out=np.empty((len(queries),len(references)),dtype=np.int32)
+        out=np.empty((len(queries),len(references)),dtype=np.float64 if endpoint_costs is not None else np.int32)
         return (out,out.copy()) if return_cdr3 else out
     # Integer similarities -d produce exactly2*d under seqtree's Gram transform.
     options=_cdr3_options(threads,d,ctrim,v_loop_distances)
-    if endpoint_costs is not None:
-        options['query_penalties'], options['reference_penalties'] = endpoint_costs
     qt=[s[3:-ctrim] for s in queries]; rt=[s[3:-ctrim] for s in references]
-    if query_profiles is None and reference_profiles is None:
+    if endpoint_costs is not None:
+        options.pop('matrix')
+        if query_profiles is not None or reference_profiles is not None:
+            options['query_position_weights'] = _trimmed_weight_rows(queries,query_profiles,ctrim,continuous=True)
+            options['reference_position_weights'] = _trimmed_weight_rows(references,reference_profiles,ctrim,continuous=True)
+        cdr3 = gapblock.endpoint_score_matrix(qt, rt, *endpoint_costs, **options)
+        cdr3 *= 1.5  # three junction units times the mean of the two endpoint charges
+    elif query_profiles is None and reference_profiles is None:
         cdr3=np.array(gapblock.score_matrix(qt,rt,**options),copy=True)
         cdr3//=2
         cdr3*=3

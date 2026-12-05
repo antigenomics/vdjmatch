@@ -1132,12 +1132,23 @@ Here :math:`u=1` distance unit per bit. With no other-peptide pool set
 that pMHC. Separate target keys at the same distance visit the same
 inclusive ball at each occupied rank.
 
-An inspection that continues after each rank with probability :math:`t`
-reaches rank :math:`i` with probability :math:`t^{i-1}`. Averaging over a
-uniform continuation probability gives :math:`\int_0^1t^{i-1}dt=1/i`.
-Dividing the expected sum of the visited scores by the expected number
-of visits gives the released weights. This interpretation assumes a
-uniform continuation law. The local distance discount is exponential,
+For a fixed query and :math:`N` independent target keys with a continuous
+distance distribution :math:`F`, the target mass within the radius of rank
+:math:`i` satisfies :math:`F(r_i)\sim\mathrm{Beta}(i,N+1-i)`.
+The expectation of its natural logarithm is :math:`\psi(i)-\psi(N+1)`,
+where :math:`\psi` is the digamma function. Consecutive expectations differ
+by :math:`\psi(i+1)-\psi(i)=1/i`. The rank weights average local scores
+over these expected logarithmic mass increments. The fixed database may
+contain dependencies and discrete distances. See equation 17 in
+`Kraskov et al. <https://arxiv.org/pdf/cond-mat/0305641#page=4>`_.
+
+With distinct distances, each level has multiplicity one. If a level
+occupies scored ranks :math:`a,\ldots,b`, it contributes its local score
+once with weight :math:`(H_b-H_{a-1})/H_m`, where :math:`H_0=0` and
+:math:`H_j=\sum_{k=1}^j1/k`. The counts and mean distance include the
+whole population at that level, including ties extending beyond the last
+scored rank. This grouping preserves the exact rank sum and requires no
+ordering of equal-cost keys. The local distance discount is exponential,
 :math:`2^{s_i/u}=E_i\exp[-(\ln 2)\mu_i/u]`. Rank weights combine
 neighbourhoods and the distance factor penalizes distant templates within
 each neighbourhood.
@@ -1196,6 +1207,14 @@ substitution cost varies. With ``--score-position-weighting ndn`` both
 chains use the positional weight. Target ranks, hit-list masking and the
 neighbourhood score use the same rules as the frozen comparison.
 
+The research path carries float64 endpoint costs through position weighting,
+gap minimization, neighbour selection and target scoring. It normalizes each
+trimmed position profile to mean one before applying the existing minimum
+weight of 0.01. Exact identities cost zero. Distinct substitutions retain
+distinct fitted costs whenever their float64 estimates differ. Whole alignments
+can still have equal total costs. The released comparator retains its published
+VDJAM scale and integer geometry.
+
 The unified ``--junction-projection empirical-loss`` uses the 2018 empirical
 VDJAM penalties to score alternatives under the same fitted joint. Normalize
 row :math:`a` of :math:`J` to obtain :math:`p`, and row :math:`b` to obtain
@@ -1215,3 +1234,13 @@ apply. The coupling maximizes exact agreements between alternatives. The
 independent residual draws specify how the remaining probability pays
 the empirical penalty. See the discrete construction in
 `Jacob, O’Leary and Atchadé (2020) <https://doi.org/10.1111/rssb.12336>`_.
+
+
+The pair-relative projection
+(``--junction-projection pair-relative-loss``) preserves each empirical
+substitution cost at the species/locus mean context. If :math:`D_h(a,b)`
+is the conditional expected loss and :math:`D_*(a,b)` is the loss obtained
+from the pooled joint law, the endpoint costs
+:math:`M_{ab}D_h(a,b)/D_*(a,b)`. A pooled loss of zero supplies a neutral
+ratio of one. Identical residues retain a zero cost. This projection has
+no additional scale parameter.

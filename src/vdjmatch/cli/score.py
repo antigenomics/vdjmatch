@@ -314,15 +314,15 @@ def _endpoint_penalties(prior, junctions):
     order = amino_acids()
     columns = [order.index(aa) for aa in STANDARD_RESIDUES]
     n = sum(max(0, len(seq) - 5) for seq in junctions)
-    packed = np.zeros((n, len(order)), dtype=np.int32)
+    packed = np.zeros((n, len(order)), dtype=np.float64)
     offset = 0
     # Limit temporary float rows; the full reference array is reused for every query block.
     for start in range(0, len(junctions), 4096):
         rows = prior.endpoint_rows_batch(junctions[start:start + 4096])
         core = np.concatenate([r[3:-2] for r in rows])
-        if not np.isfinite(core).all() or core.min(initial=0) < 0 or core.max(initial=0) > np.iinfo(np.int32).max:
+        if not np.isfinite(core).all() or core.min(initial=0) < 0:
             raise ValueError("invalid junction endpoint cost")
-        packed[offset:offset + len(core), columns] = np.rint(core).astype(np.int32)
+        packed[offset:offset + len(core), columns] = core
         offset += len(core)
     return packed
 
@@ -976,6 +976,7 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
         geometry["fixed_gap_and_v_loop_scale"] = geometry.pop("maximum_substitution_cost")
         geometry["junction_prior"] = {
             "counts_sha256": context["junction_prior_sha256"],
+            "arithmetic": "float64 endpoints, position weights, gap minimization and rank input",
             "derivation_sha256": sha256(Path(junction_prior.__file__)),
             "evidence": "junction length, position and preceding amino acid",
             "projection": next(iter(context["junction_priors"].values())).projection,
@@ -1096,8 +1097,8 @@ def main(args):
         from seqtree import gapblock
         if not neighborhood or (distance_rule or "native") != "native" or table != "vdjam":
             raise ValueError("--junction-prior requires a native vdjam neighborhood search")
-        if "query_penalties" not in (gapblock._gapblock_matrix.__doc__ or ""):
-            raise RuntimeError("--junction-prior requires seqtree with endpoint-penalty support")
+        if not hasattr(gapblock, "endpoint_score_matrix"):
+            raise RuntimeError("--junction-prior requires seqtree with float64 endpoint-penalty support")
         context["junction_priors"] = {
             lane: JunctionPrior.from_counts(prior_dir, species=species, locus=lane,
                                             projection=projection or "gram") for lane in loci_for(chains)
