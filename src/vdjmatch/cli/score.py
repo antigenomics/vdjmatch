@@ -85,7 +85,7 @@ def register(subparsers):
     parser.add_argument("--neighborhood-cost-table", type=Path,
                         help="Explicit integer substitution-cost TSV for native neighborhood geometry")
     parser.add_argument("--search-targets", type=Path,
-                        help="Neighborhood replay: restrict winning labels to exact pMHC tuples in a TSV")
+                        help="Restrict winning labels to exact pMHC tuples in a TSV")
     add_rule_options(parser)
     parser.add_argument("--reference-balanced", action="store_true",
                         help="Apply source weights and median centering to the human inverse-rank replay")
@@ -1045,8 +1045,8 @@ def main(args):
         raise ValueError("--neighborhood-distance requires a neighborhood replay")
     if cost_table is not None and (not neighborhood or distance_rule not in (None, "native")):
         raise ValueError("--neighborhood-cost-table requires native neighborhood geometry")
-    if search_targets is not None and not neighborhood:
-        raise ValueError("--search-targets requires a neighborhood replay")
+    if search_targets is not None and (args.withhold_peptides is not None or tie_policy == "literal"):
+        raise ValueError("--search-targets requires abstaining selection without peptide withholding")
     reference_balanced = getattr(args, "reference_balanced", False)
     if reference_balanced and (species != "human" or neighborhood != "inverse-rank" or
                                distance_rule not in (None, "native") or cost_table is None):
@@ -1194,6 +1194,12 @@ def main(args):
     target_indices = None if search_targets is None else _search_target_indices(search_targets, targets)
     target_axis = _target_axis(targets if target_indices is None else targets[target_indices])
     labels = target_axis["target"].to_list()
+    if target_indices is not None and not neighborhood:
+        groups = [groups[i] for i in target_indices]
+        backgrounds = [backgrounds[i] for i in target_indices]
+        if sources is not None:
+            sources = [sources[i] for i in target_indices]
+        target_indices = None
     from ..evalue.neighborhood import paths_taken, reset_paths_taken
 
     # The 1.3.2/1.3.3 fast paths are gated on properties of the run, so the
@@ -1298,8 +1304,6 @@ def main(args):
         )
         if source_exact is not None:
             binding["competitive_rule"]["exact_only_source"] = source_exact
-        if search_targets is not None:
-            binding["competitive_rule"]["target_scope"] = "explicit-pmhc"
         if cost_table is not None:
             from ..match import scoring
 
@@ -1331,6 +1335,8 @@ def main(args):
                 "fallback": "linked or both marginal lanes on the same pMHC",
                 "reference_keys": {lane: catalogues[lane][0].height for lane in ("TRA", "TRB")},
             }
+    if search_targets is not None:
+        binding["competitive_rule"]["target_scope"] = "explicit-pmhc"
     (out / "manifest.json").write_text(json.dumps({
         "inputs_sha256": digests, **binding,
         "reduction_paths": paths_taken(),

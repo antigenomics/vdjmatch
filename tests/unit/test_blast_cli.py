@@ -379,8 +379,10 @@ def test_neighborhood_cost_table_changes_scores_and_binds_calibration(tmp_path, 
     assert "native integer" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("locus, mask_source", [("TRB", False), ("TRB", True), ("paired", False)])
-def test_scoped_neighborhood_keeps_unsearched_same_peptide_memberships(tmp_path, locus, mask_source):
+@pytest.mark.parametrize("locus, mask_source, neighborhood", [
+    ("TRB", False, True), ("TRB", True, True), ("paired", False, True), ("TRB", False, False),
+])
+def test_scoped_score_keeps_unsearched_same_peptide_memberships(tmp_path, locus, mask_source, neighborhood):
     from pathlib import Path
     from zipfile import ZipFile
 
@@ -407,7 +409,9 @@ def test_scoped_neighborhood_keeps_unsearched_same_peptide_memberships(tmp_path,
     p = tmp_path / "search.tsv"
     selected.write_csv(p, separator="\t")
     cmd = ["score", str(query_path), "--vdjdb", str(ref), "--species", "human", "--locus", locus,
-           "--neighborhood", "inverse-rank", "--threads", "1"]
+           "--threads", "1"]
+    if neighborhood:
+        cmd += ["--neighborhood", "inverse-rank"]
     if locus == "paired":
         cmd.append("--paired-marginals")
     if mask_source:
