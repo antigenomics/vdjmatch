@@ -2,8 +2,8 @@
 
 ## 1.5.3 release candidate
 
-- Preserve source substitution precision in dense scoring and distance
-  calculations. Require seqtree 1.5.1 for floating-point endpoint alignment.
+- Preserve source substitution precision in neighborhood scoring and dense
+  distance calculations. Require seqtree 1.5.1 for floating-point endpoint alignment.
 - Derive junction-context substitution costs from local-to-pooled expected
   loss ratios, anchored to the empirical VDJAM penalties.
 - Record the resolved geometry in score manifests so calibration can verify
