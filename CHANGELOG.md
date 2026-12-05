@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.3 release candidate
+
+- Preserve source substitution precision in dense scoring and distance
+  calculations. Require seqtree 1.5.1 for floating-point endpoint alignment.
+- Derive junction-context substitution costs from local-to-pooled expected
+  loss ratios, anchored to the empirical VDJAM penalties.
+- Record the resolved geometry in score manifests so calibration can verify
+  the scoring rule used for the query and background.
+
 ## 1.5.2 — 5 December 2026
 
 Single-chain source-exclusion replays now export the exact-hit eligibility of each
