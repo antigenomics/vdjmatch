@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.3 release candidate
+## 1.5.3
 
 - Preserve source substitution precision in neighborhood scoring and dense
   distance calculations. Require seqtree 1.5.1 for floating-point endpoint alignment.
