@@ -45,6 +45,27 @@ exists at :math:`\lambda=0.002139` for the raw integer similarity scores.
 The assay alignment uses the nonnegative substitution costs derived from that table. ``vdjmatch matrix-scale``
 reports the scale of any table.
 
+The source-precision static geometry in the development version computes
+:math:`100(S_{aa}+S_{bb}-2S_{ab})` directly from the original similarities
+in binary64. Native ``dist`` and ``score`` use these costs for each junction
+position and aligned V region. The conditional score used in the functional
+assays additionally takes ``--junction-prior`` and projects an origin- and
+context-specific loss at each endpoint. The tagged 1.5.2 release rounds
+similarities to integer centi-units before forming substitution costs.
+Its exact wheel reproduces the published static baseline.
+
+One deliberately fixed scale of 1,885 native units determines the gap
+charge and corresponds to four deployed units. The neighbourhood reducer
+and ``dist`` report deployed units. The separate competitive reducer in
+``score`` retains its historical native-unit distance and regional correction.
+Before promoting that reducer, the distance and evidence constants must
+be reconciled in a shared unit and its full winning-label decision
+evaluated on the matched positive assays and complete declared nulls.
+The static source-precision geometry has a distinct matrix hash and
+arithmetic declaration for calibration. The historical literal-tie cutoff
+applies only to its original geometry. A seqtree build providing the
+float64 endpoint kernel is required to run the new native geometry.
+
 The historical retrieval comparison used a separate genetic-code cost
 labelled VDJAMr. For distinct residues :math:`a,b`, let :math:`n_a,n_b` count
 their synonymous codons and :math:`e_{ab}` count codon pairs that differ at

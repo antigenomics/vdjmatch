@@ -338,7 +338,7 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     """
     import numpy as np
     from ..evalue.equal_tail import _eligible
-    from ..match.geometry import distance_matrix, paired_distance_matrix
+    from ..match.geometry import distance_matrix, paired_distance_matrix, static_endpoint_rows
     from ..match.score_rule import (block_extras, junction_shaping, loci_for,
                                     profiles_or_flat)
 
@@ -362,9 +362,13 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     reference_profiles = [profiles_or_flat(shaped[c], refs[c], ref_alleles[c], loci[c])
                           for c in range(len(chains))]
     priors = context.get("junction_priors")
+    continuous = context.get("costs") is not None and context["costs"].dtype.kind == "f"
+    ref_costs = None
     if priors:
         ref_costs = [_endpoint_penalties(priors[lane], refs[c]) for c, lane in enumerate(loci)]
-    if cost_table_scale is not None and not priors and not eligible.is_empty():
+    elif continuous:
+        ref_costs = [static_endpoint_rows(chain_refs, context["costs"]) for chain_refs in refs]
+    if cost_table_scale is not None and not continuous and not eligible.is_empty():
         bound = 0
         for chain, sequences in zip(chains, refs, strict=True):
             longest = max(max(map(len, sequences)), eligible["cdr3" + chain].str.len_chars().max())
@@ -387,10 +391,11 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
                 query=[profiles_or_flat(shaped[c], sequences[c], alleles[c], loci[c])
                        for c in range(len(chains))],
                 reference=reference_profiles)
-            if priors:
+            if ref_costs is not None:
                 names = ["endpoint_costs"] if len(chains) == 1 else ["endpoint_costs_alpha", "endpoint_costs_beta"]
                 for c, name in enumerate(names):
-                    extras[name] = (_endpoint_penalties(priors[loci[c]], sequences[c]), ref_costs[c])
+                    query_costs = _endpoint_penalties(priors[loci[c]], sequences[c]) if priors else None
+                    extras[name] = (query_costs, ref_costs[c])
             native = distance(*sequences, *refs, *alleles, *ref_alleles,
                               **native_options, **extras).astype(float)
         else:
@@ -962,9 +967,10 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
     # and a table name alone would survive a change to the actual residue costs.
     options = distance_options or {}
     matrix = context["matrix"]
+    continuous = context["costs"].dtype.kind == "f"
     geometry = {
         "matrix": "custom" if isinstance(matrix, Path) else matrix,
-        "costs_sha256": digest(context["costs"].astype("<f8" if "junction_prior_sha256" in context else "<i4", copy=False).tobytes()).hexdigest(),
+        "costs_sha256": digest(context["costs"].astype("<f8" if continuous else "<i4", copy=False).tobytes()).hexdigest(),
         "v_regions": context["v_regions"],
         "mhc_class": context["mhc_class"],
         "distance": options.get("scoring_geometry", "native"),
@@ -973,9 +979,12 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
         "maximum_substitution_cost": context["distance_units"][0],
     }
 
+    if continuous:
+        geometry["fixed_gap_and_v_loop_scale"] = geometry.pop("maximum_substitution_cost")
+        if "junction_prior_sha256" not in context:
+            geometry["arithmetic"] = "static source-precision VDJAM, float64"
     if "junction_prior_sha256" in context:
         from ..match import junction_prior
-        geometry["fixed_gap_and_v_loop_scale"] = geometry.pop("maximum_substitution_cost")
         geometry["junction_prior"] = {
             "counts_sha256": context["junction_prior_sha256"],
             "arithmetic": "float64 source VDJAM, V regions, junction costs, position weights and ranking",
@@ -1088,9 +1097,12 @@ def main(args):
     score_matrix = resolve_matrix(score_matrix, species, locus)
     table = cost_table if cost_table is not None else score_matrix
     prior_dir = getattr(args, "junction_prior", None)
+    continuous_vdjam = table == "vdjam" and (distance_rule or "native") == "native"
+    if continuous_vdjam and tie_policy == "literal":
+        raise ValueError("the historical literal-tie cutoff has no calibration for source-precision VDJAM")
     context = precompute_v_loop_distances(species=species, v_regions=regions,
                                           mhc_class=getattr(args, "score_mhc_class", None),
-                                          **({"continuous_vdjam": True} if prior_dir is not None and table == "vdjam" else {}),
+                                          **({"continuous_vdjam": True} if continuous_vdjam else {}),
                                           **({"matrix": table} if table is not None else {}))
     projection = getattr(args, "junction_projection", None)
     if projection and prior_dir is None:

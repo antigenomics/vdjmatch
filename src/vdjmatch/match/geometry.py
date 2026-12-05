@@ -316,6 +316,18 @@ def _prepared_costs(alphabet,matrix,v_loop_distances):
     return _substitution_costs(alphabet,matrix)
 
 
+def static_endpoint_rows(junctions, costs, *, ctrim=2):
+    """Pack static float64 substitution rows for the native trimmed-junction codec."""
+    symbols = amino_acids().encode("ascii")
+    index = np.full(256, -1, dtype=np.int16)
+    index[np.frombuffer(symbols, dtype=np.uint8)] = np.arange(len(symbols))
+    cores = "".join(junction[3:-ctrim] for junction in junctions).encode("ascii")
+    codes = index[np.frombuffer(cores, dtype=np.uint8)]
+    if np.any(codes < 0):
+        raise ValueError("unrecognized amino acid in the junction")
+    return costs[codes]
+
+
 def _is_cost_table(matrix):
     """An explicit substitution-cost table, given as a filesystem path."""
     from pathlib import Path
@@ -539,6 +551,8 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='cli
         from .scoring import load_vdjam_penalties, STANDARD_RESIDUES
         if matrix != "vdjam" or alphabet != "full":
             raise ValueError("continuous VDJAM requires the full empirical VDJAM alphabet")
+        if not hasattr(gapblock, "endpoint_score_matrix"):
+            raise RuntimeError("continuous VDJAM requires seqtree with float64 endpoint-penalty support")
         symbols = amino_acids()
         columns = [symbols.index(a) for a in STANDARD_RESIDUES]
         costs = np.zeros((len(symbols), len(symbols)), dtype=np.float64)
@@ -868,6 +882,11 @@ def distance_matrix(queries, references, query_v, reference_v, *, species='human
         queries, references, query_v, reference_v, species, threads, ctrim, dense=True, v_loop_distances=v_loop_distances, allow_short=allow_short)
     d=_prepared_costs(alphabet,matrix,v_loop_distances)
     stem_penalty([],[],depth=stem_depth,weight=stem_weight,costs=d)
+    if np.issubdtype(d.dtype, np.floating):
+        # A caller streaming queries may provide the packed reference just once.
+        qcost, rcost = endpoint_costs if endpoint_costs is not None else (None, None)
+        endpoint_costs = (static_endpoint_rows(queries, d, ctrim=ctrim) if qcost is None else qcost,
+                          static_endpoint_rows(references, d, ctrim=ctrim) if rcost is None else rcost)
     if not queries or not references:
         out=np.empty((len(queries),len(references)),dtype=np.float64 if endpoint_costs is not None else np.int32)
         return (out,out.copy()) if return_cdr3 else out
@@ -1457,7 +1476,8 @@ def paired_distance_matrix(query_alpha, query_beta, reference_alpha, reference_b
     if interface_weight:
         from .contacts import interface_distance
         costs=_prepared_costs(alphabet,matrix,v_loop_distances)
-        continuous = endpoint_costs_alpha is not None or endpoint_costs_beta is not None
+        continuous = (endpoint_costs_alpha is not None or endpoint_costs_beta is not None
+                      or np.issubdtype(costs.dtype, np.floating))
         if continuous and v_loop_distances is not None:
             costs = v_loop_distances.get("loop_costs", costs)
         interaction = interface_distance(species,qva,qvb,rva,rvb,costs,weight=interface_weight)

@@ -11,6 +11,51 @@ import pytest
 
 from vdjmatch.cli.__main__ import main
 
+
+def test_static_source_precision_reaches_dist_score_and_exact_radius(tmp_path, capsys):
+    import json
+    from zipfile import ZipFile
+    import numpy as np
+    from vdjmatch.match.scoring import load_vdjam, load_vdjam_penalties, STANDARD_RESIDUES
+
+    q, r = "CASSAAAGQYF", "CASSDAAGQYF"
+    columns = dict(sequence_id=["q"], locus=["TRB"], v_call=["TRBV19"], j_call=["TRBJ2-7"])
+    query = tmp_path / "query.tsv"
+    reference = tmp_path / "reference.tsv"
+    pl.DataFrame(dict(columns, junction_aa=[q])).write_csv(query, separator="\t")
+    pl.DataFrame(dict(columns, junction_aa=[r])).write_csv(reference, separator="\t")
+    vdjdb = tmp_path / "vdjdb.zip"
+    with ZipFile(vdjdb, "w") as archive:
+        archive.writestr("vdjdb.txt",
+            "gene\tcdr3\tv\tj\tspecies\tepitope\tmhc_a\tmhc_b\tmhc_class\tcomplex_id\treference_id\n"
+            f"TRB\t{r}\tTRBV19\tTRBJ2-7\tHomoSapiens\tDEMO\tHLA-A*02:01\tB2M\tMHCI\tone\tsynthetic\n")
+    options = ["--locus", "TRB", "--species", "human", "--threads", "1",
+               "--score-position-weighting", "uniform"]
+    # A/D has a negative source similarity and a fractional, positive Gram penalty.
+    native = 3 * load_vdjam_penalties()[STANDARD_RESIDUES.index("A"), STANDARD_RESIDUES.index("D")]
+    assert native != 3 * load_vdjam().penalty("A", "D")
+    deployed = native / (1885 / 4)
+    for radius, count in [(deployed, 1), (np.nextafter(deployed, 0), 0)]:
+        path = tmp_path / f"distance-{count}.tsv"
+        assert main(["dist", str(query), "--reference", str(reference), "--radius", repr(float(radius)),
+                     "--output", str(path), *options]) == 0
+        distances = pl.read_csv(path, separator="\t")
+        assert distances.height == count
+        if count:
+            assert distances["distance"].item() == deployed
+    for arm, expected in [(["--neighborhood", "inverse-rank"], -deployed), ([], -native)]:
+        out = tmp_path / ("neighborhood" if arm else "competitive")
+        assert main(["score", str(query), "--vdjdb", str(vdjdb), "--output-dir", str(out), *options, *arm]) == 0
+        assert np.load(out / "base.npz")["base"].item() == expected
+        assert pl.read_csv(out / "maxima.tsv", separator="\t")["score"].item() == expected
+        geometry = json.loads((out / "manifest.json").read_text())["score_geometry"]
+        assert geometry["arithmetic"] == "static source-precision VDJAM, float64"
+        assert geometry["fixed_gap_and_v_loop_scale"] == 1885
+    with pytest.raises(SystemExit):
+        main(["score", str(query), "--vdjdb", str(vdjdb), "--output-dir", str(tmp_path / "historical-cutoff"),
+              "--locus", "paired", "--species", "human", "--maxima-only", "--tie-policy", "literal"])
+    assert "literal-tie cutoff has no calibration" in capsys.readouterr().err
+
 #: Three families of near-identical beta junctions and two singletons far from everything.
 #: Within a family the junctions differ by one or two residues, so they fall inside a small
 #: radius of each other and outside it of the rest.
