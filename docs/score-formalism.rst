@@ -1160,6 +1160,20 @@ Separate categories retain mixed codons and unresolved origin. In an
 amino-acid-only search the observed junction length, position and preceding
 amino acid determine the mixture over compatible empirical contexts.
 
+For base :math:`b` at origin :math:`o` after base :math:`u`, let
+:math:`n_o(u,b)` count the observed transitions in coding direction.
+Let :math:`f(b)` be the pooled base frequency in this species and locus.
+The transition estimate is :math:`T_o(b\mid u) =
+(n_o(u,b)+f(b))/(\sum_v n_o(u,v)+1)`. For codon :math:`c=xyz` in
+context :math:`h=(o_1,o_2,o_3,u)`, multiply
+:math:`T_{o_1}(x\mid u) T_{o_2}(y\mid x) T_{o_3}(z\mid y)` and
+normalize over the 61 sense codons to obtain :math:`m_h(c)`. With
+:math:`N_h(c)` observed codons, the fitted distribution is
+:math:`\pi_h(c)=(N_h(c)+m_h(c))/(\sum_d N_h(d)+1)`. Thus observed
+synonymous codon usage enters directly. These frequencies describe the
+sampled repertoires, including selection. Each smoothing step adds one
+observation in total.
+
 Let :math:`\pi(c)` be the fitted sense-codon distribution for a context.
 At each codon position redraw the nucleotide conditional on the other two
 bases under :math:`\pi`. Scale this reversible continuous-time process
