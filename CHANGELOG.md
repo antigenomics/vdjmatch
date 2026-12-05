@@ -6,7 +6,7 @@ Single-chain source-exclusion replays now export the exact-hit eligibility of ea
 target membership, so comparison methods can apply the same filter. Ordinary
 annotation retains exact hits. Calibration now checks the resolved scoring geometry
 of query and null manifests. Plain inverse-rank runs also report the winning
-target's relative support. Additional transfer-score variants are opt-in.
+target's relative support. The experimental C1 distance lookup has been retired.
 
 `score --score-mhc-class` now applies the requested contact stratum. The pooled
 default is unchanged. `dist` now resolves its advertised VDJAM default and the

@@ -14,11 +14,10 @@ from pathlib import Path
 
 
 GRADED_FAMILIES = ('unit', 'v-unit', 'weighted', 'v-weighted')
-#: Proximity half-distances in deployed distance units. Twelve units charge
-#: one maximally dissimilar central CDR3 substitution; one is the baseline unit.
-TRANSFER_DISTANCE_UNITS = {"transfer-12": 12., "transfer-1": 1., "rank-decision": 1.}
-NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct", "inverse-rank-shell",
-                     "inverse-rank-taper", "knn-density", "kernel-odds", *TRANSFER_DISTANCE_UNITS)
+#: ``knn-density`` fixes the neighbourhood size and lets the radius move, so two targets
+#: of very different reference counts are asked the same question; every other arm fixes
+#: a hit-defined ball instead. See :mod:`vdjmatch.evalue.knn_density`.
+NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper", "knn-density")
 
 #: Default neighbourhood size for ``knn-density``: DBSCAN's minPts less the point itself,
 #: the same k the clustering verb selects a radius for, and the smallest k at which a

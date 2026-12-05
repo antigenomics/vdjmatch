@@ -248,22 +248,6 @@ the scoring batch as usual.
    :undoc-members:
    :show-inheritance:
 
-Calibrated distance evidence
-----------------------------
-
-Candidate, not deployed: the rank score still adds the raw negative mean distance.
-:mod:`vdjmatch.evalue.calibration` measures what a distance is evidence *for* on the
-reference catalogue, so that both terms of the rank score are log-odds in bits and the
-declared distance unit has nothing to convert. Per-target curves are shrunk toward the
-pooled curve by the empirical-Bayes weight, because the pooled curve alone is measurably
-misleading. Supply one through ``calibration=`` on
-:func:`vdjmatch.evalue.neighborhood.neighborhood_score`.
-
-.. automodule:: vdjmatch.evalue.calibration
-   :members: log_odds, log_odds_variance, shrink, DistanceEvidence, calibrate_catalogue
-   :undoc-members:
-   :show-inheritance:
-
 Targeted kernel evidence
 ------------------------
 

@@ -3,7 +3,7 @@ from pathlib import Path
 
 from . import cpu_budget
 from .rule_options import DEFAULT_RULE, add_rule_options, resolve_matrix
-from ..config import NEIGHBORHOOD_ARMS, TRANSFER_DISTANCE_UNITS
+from ..config import NEIGHBORHOOD_ARMS
 
 
 REGION_WEIGHTS = {"cdr1": 1 + 1 / 256, "cdr2": 3 / 4 + 1 / 256, "cdr25": 3 / 2 + 1 / 256}
@@ -83,8 +83,6 @@ def register(subparsers):
     parser.add_argument("--search-targets", type=Path,
                         help="Neighborhood replay: restrict winning labels to exact pMHC tuples in a TSV")
     add_rule_options(parser)
-    parser.add_argument("--calibrated-distance", action="store_true",
-                        help="Replay historical C1 pair-distance lookup (experimental; units and memberships can differ from the search)")
     parser.add_argument("--reference-balanced", action="store_true",
                         help="Apply source weights and median centering to the human inverse-rank replay")
     parser.add_argument("--paired-marginals", action="store_true",
@@ -498,84 +496,7 @@ def _search_target_indices(path, targets):
     return selected
 
 
-def _column_calibration(evidence, peptide, record_path):
-    """Bind one target's own calibrated curve for a scoring column.
-
-    :class:`~vdjmatch.evalue.calibration.DistanceEvidence` falls back to the *pooled*
-    curve when called without a target, and the module's own measurement says the
-    pooled curve under-charges distance by several bits. So the target is bound here,
-    per column, and a target the calibration never saw is recorded rather than
-    silently pooled.
-    """
-    if evidence is None:
-        return None
-    if peptide in evidence.targets:
-        return lambda distances, _e=evidence, _p=peptide: _e.bits(distances, _p)
-    record_path("calibration:pooled-fallback")
-    return lambda distances, _e=evidence: _e.bits(distances)
-
-
-def _catalogue_calibration(fixed, groups, peptides, context, *, locus, threads,
-                           cost_table_scale=None):
-    """Build the per-target distance-to-bits map on the fixed reference catalogue.
-
-    Calibrated on the catalogue and not on an assay, so it does not consume the benchmark,
-    and in the geometry the search runs in, so the map cannot drift off the distance it
-    explains. Bin width is read off the catalogue's own occupancy
-    (:func:`~vdjmatch.evalue.calibration.unit_edges`) rather than chosen.
-    """
-    import numpy as np
-
-    from ..evalue.calibration import calibrate_catalogue
-
-    chains = CHAINS[locus]
-    label = np.full(fixed.height, -1)
-    for index, members in enumerate(groups):
-        label[members] = index
-    labelled = np.flatnonzero(label >= 0)
-    if len(labelled) < 2:
-        raise ValueError("a calibrated distance needs at least two labelled catalogue keys")
-    rows = fixed[labelled]
-    geometry = dict(species=context.get("species", "mouse"), threads=threads,
-                    v_loop_distances=context, allow_short=True)
-    if cost_table_scale is not None:
-        geometry["matrix"] = context["matrix"]
-    second = None
-    if len(chains) == 2:
-        second = (rows["cdr3" + chains[1]].to_list(), rows["native" + chains[1]].to_list())
-    return calibrate_catalogue(
-        rows["cdr3" + chains[0]].to_list(), rows["native" + chains[0]].to_list(),
-        [peptides[i] for i in label[labelled]], second_chain=second, **geometry)
-
-
-def _write_calibration_report(calibrations, output_dir):
-    """Record what the calibration measured, which is what a replay has to report.
-
-    Writes into an existing run directory and does not create one. Creating it here is
-    what made every ``--calibrated-distance`` run die at the end: the calibration is
-    computed before scoring, so the report landed first and the deliberate
-    ``out.mkdir(exist_ok=False)`` that refuses to overwrite a finished run then found its
-    own directory already present. The guard is right; the report just has to wait for it.
-    """
-    import polars as pl
-
-    rows = []
-    for lane, evidence in calibrations.items():
-        for position, target in enumerate(evidence.targets):
-            for b in range(evidence.curves.shape[1]):
-                rows.append(dict(
-                    lane=lane, target=str(target),
-                    bin_low=float(evidence.edges[b]), bin_high=float(evidence.edges[b + 1]),
-                    bits=float(evidence.curves[position, b]),
-                    pooled_bits=float(evidence.pooled[b]),
-                    shrinkage_weight=float(evidence.shrinkage[position, b]),
-                    catalogue_pairs=float(evidence.pair_counts[b]),
-                ))
-    pl.DataFrame(rows).write_csv(output_dir / "calibration.tsv", separator="\t")
-
-
 def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, *,
-                         calibration=None,
                          arm, threads, exclude_exact, locus, columns, source_masks=None, distance_options=None,
                          target_indices=None, pool_weights=None, parallel_reduction=False):
     from concurrent.futures import ThreadPoolExecutor
@@ -625,7 +546,7 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
     # Fractional and weighted sums retain the original NumPy reduction order.
     native_scores = (weights is None and options.get("scoring_geometry", "native") == "native"
                      and options.get("cost_table_scale") is None)
-    if arm in ("inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper", *TRANSFER_DISTANCE_UNITS):
+    if arm in ("inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper"):
         ranked_type = getattr(gapblock, "RankedNeighborhood", None)
         extended = hasattr(ranked_type, "control_bins")
         if extended or (ranked_type is not None and native_scores and source_masks is None):
@@ -671,8 +592,7 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                 for column, (members, control) in enumerate(zip(groups, controls, strict=True)):
                     ranks = aggregates[:, offsets[column]:offsets[column + 1]]
                     scores[part, column] = _ranked_neighborhood_score(
-                        ranks, len(members), len(control), arm,
-                        calibration=_column_calibration(calibration, peptides[column], record_path))
+                        ranks, len(members), len(control), arm)
             yield rows, scores
             continue
         aggregates = None
@@ -698,7 +618,6 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                 if ranks is not None and weights is None and arm != "inverse-rank-taper":
                     scores[:, column] = _ranked_neighborhood_score(
                         ranks, len(members), len(control), arm, target=own,
-                        calibration=_column_calibration(calibration, peptides[column], record_path),
                     )
                     continue
                 use_bins = weighted_bins and len(rows) * len(control) <= result_budget
@@ -714,7 +633,6 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                 settings = {} if weights is None else weights[column]
                 scores[:, column] = _neighborhood_score(
                     own, other, arm=arm, ranked=ranks, control_bins=use_bins,
-                    calibration=_column_calibration(calibration, peptides[column], record_path),
                     **settings)
 
         if workers > 1:
@@ -758,8 +676,7 @@ def _paired_neighborhood_catalogues(raw, model, species):
 
 
 def _paired_neighborhood_components(queries, catalogues, context, *, arm, threads, exclude_exact,
-                                    distance_options=None, target_indices=None, weaker=False,
-                                    calibrations=None):
+                                    distance_options=None, target_indices=None, weaker=False):
     import numpy as np
     from ..evalue.equal_tail import _eligible
 
@@ -772,7 +689,6 @@ def _paired_neighborhood_components(queries, catalogues, context, *, arm, thread
             eligible, fixed, targets, groups, backgrounds, context,
             arm=arm, threads=threads, exclude_exact=exclude_exact, locus=lane, columns=columns,
             distance_options=distance_options, target_indices=target_indices, parallel_reduction=weaker,
-            calibration=None if calibrations is None else calibrations.get(lane),
         )
 
     original = eligible["_pair_row"].to_numpy()
@@ -795,12 +711,10 @@ def _combine_paired_neighborhood(linked, marginal):
 
 
 def _paired_neighborhood_blocks(queries, catalogues, context, *, arm, threads, exclude_exact,
-                                distance_options=None, target_indices=None, reference_balanced=False,
-                                calibrations=None):
+                                distance_options=None, target_indices=None, reference_balanced=False):
     for rows, linked, marginal in _paired_neighborhood_components(
         queries, catalogues, context, arm=arm, threads=threads, exclude_exact=exclude_exact,
         distance_options=distance_options, target_indices=target_indices, weaker=reference_balanced,
-        calibrations=calibrations,
     ):
         combined = _combine_paired_neighborhood(linked, marginal)
         if reference_balanced:
@@ -1003,7 +917,7 @@ def _target_axis(targets):
 
 def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", locus="paired",
                    reference_population="curated-benchmark", tie_policy="abstain",
-                   distance_options=None, calibration_sha256=None):
+                   distance_options=None):
     from hashlib import sha256 as digest
     from importlib.metadata import version
     from importlib.resources import files
@@ -1022,7 +936,6 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
         "position_weighting": options.get("position_weighting", "uniform"),
         "interface_weight": options.get("interface_weight", 0.0),
         "maximum_substitution_cost": context["distance_units"][0],
-        "calibration_sha256": calibration_sha256,
     }
 
     return {
@@ -1076,14 +989,6 @@ def main(args):
     if reference_balanced and (species != "human" or neighborhood != "inverse-rank" or
                                distance_rule not in (None, "native") or cost_table is None):
         raise ValueError("--reference-balanced requires human inverse-rank with an explicit native cost table")
-    if getattr(args, "calibrated_distance", False):
-        import warnings
-
-        if not neighborhood or not neighborhood.startswith("inverse-rank"):
-            raise ValueError("--calibrated-distance requires an inverse-rank neighborhood")
-        warnings.warn("Replaying historical C1: reference pair distances and query neighborhood means "
-                      "can differ in units, weighting and membership. See the calibrated-distance CLI notes.",
-                      UserWarning)
     paired_marginals = getattr(args, "paired_marginals", False) or (reference_balanced and locus == "paired")
     if paired_marginals and (not neighborhood or locus != "paired"):
         raise ValueError("--paired-marginals requires a paired neighborhood replay")
@@ -1208,24 +1113,12 @@ def main(args):
     # The 1.3.2/1.3.3 fast paths are gated on properties of the run, so the
     # receipt must say which route this search actually took.
     reset_paths_taken()
-    calibration_report = None
     source_masks = None
     if paired_marginals:
-        calibrations = None
-        if getattr(args, "calibrated_distance", False):
-            calibrations = {
-                lane: _catalogue_calibration(
-                    lane_fixed, lane_groups, list(lane_targets["epitope"]), context, locus=lane,
-                    threads=args.threads,
-                    cost_table_scale=distance_options.get("cost_table_scale"))
-                for lane, (lane_fixed, lane_targets, lane_groups, *_) in catalogues.items()
-            }
-            calibration_report = calibrations
         blocks = _paired_neighborhood_blocks(queries, catalogues, context, arm=neighborhood,
                                              threads=args.threads, exclude_exact=args.exclude_exact,
                                              distance_options=distance_options, target_indices=target_indices,
-                                             reference_balanced=reference_balanced,
-                                             calibrations=calibrations)
+                                             reference_balanced=reference_balanced)
         base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
     elif neighborhood:
         source_masks = None if source_exact is None else _source_exact_masks(
@@ -1240,18 +1133,8 @@ def main(args):
                 return list(reference_pool_weights(reference_rows, axis if indices is None else axis[indices],
                                                    groups, controls))
 
-        calibration = None
-        if getattr(args, "calibrated_distance", False):
-            # The whole catalogue, not the searched subset: a restricted run still looks
-            # its target's curve up by name, and a curve must not depend on the subset.
-            calibration = _catalogue_calibration(
-                fixed, groups, list(targets["epitope"]), context, locus=locus,
-                threads=args.threads,
-                cost_table_scale=distance_options.get("cost_table_scale"))
-            calibration_report = {locus: calibration}
         blocks = _neighborhood_blocks(
             queries, fixed, targets, groups, backgrounds, context, arm=neighborhood,
-            calibration=calibration,
             threads=args.threads, exclude_exact=args.exclude_exact, locus=locus,
             columns=max(fixed.height, len(groups)), source_masks=source_masks,
             distance_options=distance_options, target_indices=target_indices, pool_weights=pool_weights,
@@ -1280,8 +1163,6 @@ def main(args):
     if digests != {name: sha256(path) for name, path in inputs.items()}:
         raise ValueError("score inputs changed during replay")
     out.mkdir(parents=True, exist_ok=False)
-    if calibration_report is not None:
-        _write_calibration_report(calibration_report, out)
     if base is not None:
         np.savez(out / "base.npz", base=base)
     junctions = [pl.col("cdr3" + c).alias(JUNCTION_COLUMNS[c]) for c in chains]
@@ -1310,15 +1191,13 @@ def main(args):
         fold_status = {"motif_reference_keys": member_rows["reference_key"].n_unique()}
     else:
         fold_status = {"withholding_folds": len(folds)}
-    if (neighborhood == "inverse-rank" and not reference_balanced and not paired_marginals
-            and not getattr(args, "calibrated_distance", False)):
+    if neighborhood == "inverse-rank" and not reference_balanced and not paired_marginals:
         from ..evalue import relative_support
         maxima = maxima.with_columns(
             pl.Series("relative_support", relative_support(maxima["score"].to_numpy())).fill_nan(None))
     maxima.write_csv(out / "maxima.tsv", separator="\t")
     binding = _score_binding(fixed.height, args.exclude_exact, context=context, species=species, locus=locus,
                              distance_options=distance_options,
-                             calibration_sha256=sha256(out / "calibration.tsv") if calibration_report is not None else None,
                              reference_population=reference_population, tie_policy=tie_policy)
     if neighborhood:
         from seqtree import _core
@@ -1331,8 +1210,6 @@ def main(args):
             score_sources_sha256={module.__name__: sha256(Path(module.__file__))
                                   for module in (reducer, geometry, _core)},
         )
-        if calibration_report is not None:
-            binding["competitive_rule"]["distance_lookup"] = "historical-C1"
         if source_exact is not None:
             binding["competitive_rule"]["exact_only_source"] = source_exact
         if search_targets is not None:

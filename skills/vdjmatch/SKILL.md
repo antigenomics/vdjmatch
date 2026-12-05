@@ -36,17 +36,10 @@ historical matcher. Mode availability is not evidence of improved accuracy.
 
 For the **VDJmatch score**, see the
 [score and decision equations](https://docs.isalgo.dev/vdjmatch/vx-formalism.html).
-Since 1.5.0 the shipped default rule is `--score-matrix vdjam
---score-regions cdr12-fmu --score-position-weighting auto`, which is the rule
-the benchmarks are reported on, so an ordinary annotation and a benchmark lane
-compare receptors the same way without restating it. `vdjam` is the
-rearrangement-derived log-odds table and admits a Karlin--Altschul scale
-(lambda = 0.002139 nats/unit) that `clipped`, the pre-1.5 default, does not;
-`cdr12-fmu` is CDR1, CDR2 and the MHC-facing framework positions the contact
-atlas measures, with no CDR2.5 pseudo-loop. Reproducing a pre-1.5.0 run needs
-the old rule named explicitly. Measured-and-not-promoted alternatives
-(`minmax`, the `rearrangement` swap, `--neighborhood knn-density`,
-`--calibrated-distance`) ship disabled; see `ISSUES_local.md`.
+For the benchmark neighbourhood score use `score --neighborhood inverse-rank
+--score-matrix vdjam --score-regions cdr12-fmu --score-position-weighting auto`.
+Ordinary `annotate` uses the competitive reduction. Record the command,
+reference and receptor view when comparing results.
 Evaluate TCRvdb with the final read-derived CD69 calls across all eight targets.
 Keep ambiguous assay outcomes in cohort accounting. An absent or nonfinite
 prediction is an error for either definitive outcome. The Immunity validation

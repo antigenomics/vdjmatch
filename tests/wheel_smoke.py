@@ -211,6 +211,9 @@ def main():
     with TemporaryDirectory(prefix="vdjmatch-wheel-") as workdir:
         os.chdir(workdir)
         installed()
+        score_help = cli("score", "--help")
+        for retired in ("--calibrated-distance", "kernel-odds", "transfer-12", "transfer-1", "rank-decision"):
+            assert retired not in score_help, retired
         assert "annotate" in cli("--help")
         human()
         mouse()

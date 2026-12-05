@@ -68,10 +68,8 @@ def reduced_hits(first, second, background, rules, chains, proximity=None):
 
     ``proximity`` maps the nearest distance to evidence, and defaults to its negation --
     the deployed rule, where the leading term is a distance in substitution-cost units
-    added to a source term in bits. A calibrated map
-    (:mod:`vdjmatch.evalue.calibration`) puts that leading term in bits instead, so the
-    two are the same currency. The margin and gap terms compare distances with distances
-    and are left in distance units; they are D1's and D2's business, not this one's.
+    added to a source term in bits. The optional callable transforms the first
+    distance term. Margin and gap terms retain their original units.
     """
     midpoint = (first + second) / 2
     midpoint_gap = np.clip(midpoint - first, 0, MAX_MIDPOINT_GAP_PER_CHAIN * chains)

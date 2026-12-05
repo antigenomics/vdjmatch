@@ -3121,7 +3121,7 @@ Here :math:`S` is the existing ``score`` and the CLI distance unit :math:`u`
 is one. A score of zero gives unit support, and a one-unit increase doubles
 support. Ranking, ties and E-value calibration use the original score.
 An abstention has a blank ``score`` and blank ``relative_support``.
-The calibrated-distance, reference-balanced and paired-marginal variants
+The reference-balanced and paired-marginal variants
 retain their own output schema.
 
 To obtain support for any assayed target, select its column using
@@ -3368,20 +3368,3 @@ against, and the two control files were never observed together either.
 Each directory holds ``queries.tsv``, which ``vdjmatch score --null-source``
 takes, and ``manifest.json``. The two backgrounds are reported separately and
 never pooled: they answer the same question about different populations.
-
-
-Calibrated distance
-~~~~~~~~~~~~~~~~~~~
-
-``--calibrated-distance`` reproduces the experimental C1 diagnostic. It
-tabulates target-sharing frequencies for individual reference pairs in raw
-matrix units, then looks up the mean distance within each selected query
-neighbourhood. On a rescaled matrix these coordinates differ. The fit also
-uses unshaped junctions, collapses overlapping target memberships to one
-peptide per key and pools competitors across MHC restrictions. These
-differences preclude interpreting its output as calibrated odds for a
-neighbourhood or a final call.
-
-The run writes the peptide curves, pooled curve, shrinkage weights and
-bin counts to ``calibration.tsv``. For empirical final-call E-values, use
-``blast`` with a null scored under the same complete decision rule.

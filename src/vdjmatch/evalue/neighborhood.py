@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-from ..config import KNN_K, NEIGHBORHOOD_ARMS, TRANSFER_DISTANCE_UNITS
+from ..config import KNN_K, NEIGHBORHOOD_ARMS
 
 #: Base of the logarithm in the rank budget ``k = max(1, ceil(log_base N))``.
 #:
@@ -95,10 +95,8 @@ def neighborhood_score(target, control, *, arm, distance_unit=1.0, control_weigh
     For inverse-rank, target weights change enrichment mass only. They
     leave the similarity term, radii, and fixed pool size unchanged.
 
-    A calibration, when supplied, maps each ball's mean distance to bits of evidence
-    that the query shares the target, replacing the raw negative distance. See
-    :mod:`vdjmatch.evalue.calibration`. It applies only to the inverse-rank arms and
-    fixes the distance unit at one, since both terms are then log-odds.
+    An optional user-supplied calibration callable transforms each ball's mean
+    distance in the inverse-rank rule. Its output uses the unit of enrichment.
     """
     return _neighborhood_score(target, control, arm=arm, distance_unit=distance_unit,
                                control_weights=control_weights, target_weights=target_weights,
@@ -229,7 +227,7 @@ def _tapered_count(distances, radius, unit, weights=None):
 
 def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, distinct_radii, *,
                   shell=False, taper=False, target_weights=None, ranked=None, control_bins=False,
-                  calibration=None, transfer_arm=None):
+                  calibration=None):
     import numpy as np
 
     width, other_width = target.shape[1], control.shape[1]
@@ -298,11 +296,11 @@ def _inverse_rank(target, control, eligible_counts, unit, weights, diagnostics, 
             yield valid, boundaries[:, i], hits, mean, competitors
 
     return _combine_inverse_rank(len(target), width, other_width, unit, diagnostics, limit, shell,
-                                 aggregate_rows(), calibration, transfer_arm)
+                                 aggregate_rows(), calibration)
 
 
 def _combine_inverse_rank(rows, width, other_width, unit, diagnostics, limit, shell, aggregate_rows,
-                          calibration=None, transfer_arm=None):
+                          calibration=None):
     import numpy as np
 
     # Without a calibration the similarity term is the raw negative mean distance, in
@@ -310,9 +308,7 @@ def _combine_inverse_rank(rows, width, other_width, unit, diagnostics, limit, sh
     # coefficient. With one, both terms are log-odds and nothing converts between them.
     proximity = (lambda mean: -mean) if calibration is None else calibration
 
-    if transfer_arm is not None and not other_width:
-        return np.full(rows, -np.inf)
-    total = np.full(rows, -np.inf) if transfer_arm is not None else np.zeros(rows)
+    total = np.zeros(rows)
     mass = np.zeros(rows)
     if diagnostics:
         similarity = np.zeros(rows)
@@ -340,25 +336,11 @@ def _combine_inverse_rank(rows, width, other_width, unit, diagnostics, limit, sh
         else:
             evidence = np.zeros(rows)
         close = proximity(mean[valid])
-        if transfer_arm is None:
-            total[valid] += (close + unit * evidence[valid]) / rank
-        else:
-            # Mix success probabilities across ranks using 1/rank. Work in bits so
-            # even a very distant finite hit retains its distinct ranking score.
-            scaled = close / TRANSFER_DISTANCE_UNITS[transfer_arm]
-            if transfer_arm == "rank-decision":
-                log_success = -np.logaddexp2(0., -(evidence[valid] + scaled))
-            else:
-                log_success = -np.logaddexp2(0., -evidence[valid]) + scaled
-            total[valid] = np.logaddexp2(total[valid], log_success - np.log2(rank))
+        total[valid] += (close + unit * evidence[valid]) / rank
         mass[valid] += 1 / rank
         if diagnostics:
             similarity[valid] += close / rank
             enrichment[valid] += evidence[valid] / rank
-    if transfer_arm is not None:
-        supported = mass > 0
-        total[supported] -= np.log2(mass[supported])
-        return total
     score = np.divide(total, mass, out=np.full(rows, -np.inf), where=mass > 0)
     if not diagnostics:
         return score
@@ -392,8 +374,7 @@ def _ranked_neighborhood_score(aggregates, width, other_width, arm, *, target=No
             yield valid, radius, own, distance_sum / np.maximum(1, count), other
 
     return _combine_inverse_rank(len(aggregates), width, other_width, 1.0, False, None,
-                                 arm == "inverse-rank-shell", aggregate_rows(), calibration,
-                                 arm if arm in TRANSFER_DISTANCE_UNITS else None)
+                                 arm == "inverse-rank-shell", aggregate_rows(), calibration)
 
 
 def _neighborhood(target, control, distance_unit, control_weights, arm, *, distinct_radii=False,
@@ -440,34 +421,13 @@ def _neighborhood(target, control, distance_unit, control_weights, arm, *, disti
             relative = raw / maximum
             weights = relative / relative.mean()
 
-    if arm == "kernel-odds":
-        if control_weights is not None or distance_unit != 1.0:
-            raise ValueError("kernel-odds uses uniform receptor keys and deployed distance units")
-        # A maximum central CDR3 substitution costs three times four deployed units.
-        # Subtract each pool's minimum before exponentiation, so even remote
-        # supported pools retain their relative acceptance probabilities.
-        def log_acceptance(pool):
-            nearest = pool.min(axis=1, initial=np.inf)
-            valid = np.isfinite(nearest)
-            log_mean = np.full(len(pool), -np.inf)
-            if valid.any():
-                shifted = (nearest[valid, None] - pool[valid]) / 12
-                log_mean[valid] = -nearest[valid] / 12 + np.log2(np.exp2(shifted).mean(axis=1))
-            return log_mean
-
-        own, other = log_acceptance(target), log_acceptance(control)
-        supported = np.isfinite(own) & np.isfinite(other)
-        return np.subtract(own, other, out=np.full(len(target), -np.inf), where=supported)
-
     eligible_counts = None if ranked is not None else np.isfinite(target).sum(axis=1)
-    if arm in TRANSFER_DISTANCE_UNITS and (control_weights is not None or distance_unit != 1.0):
-        raise ValueError("transfer scoring uses uniform receptor keys and deployed distance units")
-    if arm in ("inverse-rank", "inverse-rank-evidence", "inverse-rank-shell", "inverse-rank-taper", *TRANSFER_DISTANCE_UNITS):
+    if arm in ("inverse-rank", "inverse-rank-evidence", "inverse-rank-shell", "inverse-rank-taper"):
         return _inverse_rank(target, control, eligible_counts, distance_unit, weights,
                              arm == "inverse-rank-evidence", distinct_radii,
                              shell=arm == "inverse-rank-shell", taper=arm == "inverse-rank-taper",
                              target_weights=target_weights, ranked=ranked, control_bins=control_bins,
-                             calibration=calibration, transfer_arm=arm if arm in TRANSFER_DISTANCE_UNITS else None)
+                             calibration=calibration)
     supported = eligible_counts > 0
     if arm == "knn-density":
         # One question everywhere: fix the neighbourhood size and let the radius move,

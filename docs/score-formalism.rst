@@ -1101,21 +1101,17 @@ question, and each is a separate arm:
     contact frequency at IMGT position :math:`p`, normalised so the block carries the mass
     unit weights gave it.
 
-**Evidence is a sum of log-odds.** For a query :math:`q` and a target :math:`e`, each rank
-:math:`i` of the neighbourhood ladder contributes how close that ball is and how much target
-mass it holds against competing mass, and both are bits:
+**Inverse-rank evidence.** For query :math:`q` and target :math:`e`, let
+:math:`\mu_i` be the mean target distance inside the tie-inclusive ball at
+rank :math:`i`. Each occupied rank contributes
 
 .. math::
 
-   s_i \;=\; \Lambda_e(\mu_i) \;+\; \log_2 \frac{\hat\rho_e(q)}{\hat\rho_0(q)},
+   s_i = -\mu_i + u\log_2\frac{\hat\rho_e(q)}{\hat\rho_0(q)},
    \qquad
-   S(q, e) \;=\; \Big( \sum_i \tfrac{1}{i} \Big)^{-1} \sum_i \frac{s_i}{i} .
+   S(q,e) = \frac{\sum_i s_i/i}{\sum_i 1/i}.
 
-:math:`\mu_i` is the mean distance inside the rank-:math:`i` ball and :math:`\Lambda_e` the
-calibrated map from distance to :math:`\log_2` odds of sharing the target
-(:mod:`vdjmatch.evalue.calibration`). The deployed score uses :math:`-\mu_i` in cost units
-in place of :math:`\Lambda_e(\mu_i)`, joined to the bits beside it by a declared coefficient
-of one.
+The conversion :math:`u` is one deployed distance unit per bit of enrichment.
 
 The second term is already a nearest-neighbour density ratio. With
 :math:`\hat\rho(q) = (k/N)\big/V(d_k(q))` evaluated at the *same* radius for the target pool

@@ -252,9 +252,6 @@ def test_native_rank_aggregates_preserve_the_dense_score(arm, control):
 @pytest.mark.parametrize("selected", [None, [1]])
 @pytest.mark.parametrize("arm,fractional,weighted,masked", [
     ("inverse-rank", False, False, True),
-    ("transfer-1", False, False, True),
-    ("transfer-12", True, False, True),
-    ("rank-decision", True, False, True),
     ("inverse-rank-distinct", True, False, False),
     ("inverse-rank-shell", True, False, True),
     ("inverse-rank-taper", True, False, True),
