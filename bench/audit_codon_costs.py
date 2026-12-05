@@ -1,4 +1,4 @@
-"""Check all Figure 2 codon-step costs by independent enumeration of the standard code.
+"""Check the historical codon-step retrieval costs by independent enumeration of the standard code.
 
 Run with the supplementary retrieval-costs.tsv as the single argument.
 """
