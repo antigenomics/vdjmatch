@@ -11,7 +11,11 @@ from __future__ import annotations
 import os
 from importlib import resources
 
-import numpy as np
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import numpy as np
+
 from seqtree import SubstitutionMatrix, amino_acids
 
 DEFAULT_SCALE = 100  # float similarity -> integer grid
@@ -39,6 +43,8 @@ def load_vdjam_penalties() -> np.ndarray:
     to the units used by the alignment. The published integer scorer separately
     rounds each similarity before applying the same formula.
     """
+    import numpy as np
+
     sim = _read_vdjam(None)
     matrix = np.array([[sim[a, b] for b in STANDARD_RESIDUES] for a in STANDARD_RESIDUES])
     diagonal = matrix.diagonal()
