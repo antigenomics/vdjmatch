@@ -80,15 +80,15 @@ With nothing staged the command names that staging step rather than failing with
 connection error several frames down.
 
 
-One axis from the deployed score to exact matching
---------------------------------------------------
+Unit and graded substitution costs
+----------------------------------
 
-Exact matching, one-mismatch matching and the full distance are three settings of
-one rule, not three programs. ``vdjmatch.match.geometry.graded_costs(d)`` returns
-the substitution table at discreteness ``d``: the deployed clipped BLOSUM62
-geometry at ``0``, and at ``1`` a table that charges every non-identity
-substitution the same maximum. The named matrix ``"unit"`` is that second table,
-so it reaches every path that already takes a matrix:
+``vdjmatch.match.geometry.graded_costs(d)`` interpolates the integer
+substitution table and rounds each intermediate cost to a native integer.
+By default, ``d=0`` uses clipped BLOSUM62. At ``d=1``, each unequal
+residue pair costs the maximum of the selected table. The named matrix
+``"unit"`` supplies the constant-penalty table at the clipped-BLOSUM62 scale.
+For example,
 
 .. code-block:: python
 
@@ -98,16 +98,17 @@ so it reaches every path that already takes a matrix:
    rows = distance_matrix(queries, references, query_v, reference_v,
                           species="human", matrix="unit", v_loop_distances=context)
 
-At discreteness ``1`` the junction term is exactly three times the maximum residue
-cost times the Hamming distance between the trimmed junctions, so for equal-length
-queries and references on the same V allele:
+With the unit matrix, equal-length queries, and the same resolved V allele,
+the ordinary alignment distance is three times the unit substitution cost
+times the Hamming distance on the **trimmed junction**. A radius of zero
+matches identical trimmed junctions, while three times the unit substitution
+cost allows one mismatch. The ordinary geometry separately scores aligned
+V-region residues and permits a gap block when junction lengths differ.
 
-* a radius of ``3 x scale`` accepts exactly the one-mismatch neighbourhood,
-* a radius of ``0`` accepts exactly the identical trimmed junctions,
-* and the aligned germline loops contribute their own Hamming distance.
-
-``tests/unit/test_graded_limits.py`` pins both limits. The cost table also reaches
-the neighbourhood scorer as a file through ``--neighborhood-cost-table``.
+The repertoire Hamming matcher counts mismatches on the **full junction**
+and requires equal lengths. The graded repertoire matchers still use the
+configured edit-count ceiling. These rules and the junction-conditioned
+VDJAM alignment have different admissible pairs and distance terms.
 
 Choosing a matching rule
 ~~~~~~~~~~~~~~~~~~~~~~~~
