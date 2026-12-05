@@ -78,6 +78,8 @@ def register(subparsers):
                         help="Experimental unweighted catalogue enrichment with native CDR1/2/3 distances")
     parser.add_argument("--junction-prior", type=Path,
                         help="Directory of observed junction counts for context-dependent CDR3 substitution costs")
+    parser.add_argument("--junction-projection", choices=("gram", "empirical-loss"),
+                        help="How a fitted junction prior assigns amino-acid substitution costs")
     parser.add_argument("--neighborhood-distance", choices=("native", "hamming", "levenshtein", "edit-bridge", "affine-cdr3"),
                         help="Distance for the experimental neighborhood replay (default: native)")
     parser.add_argument("--neighborhood-cost-table", type=Path,
@@ -976,6 +978,7 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
             "counts_sha256": context["junction_prior_sha256"],
             "derivation_sha256": sha256(Path(junction_prior.__file__)),
             "evidence": "junction length, position and preceding amino acid",
+            "projection": next(iter(context["junction_priors"].values())).projection,
             "scale": {lane: prior.scale for lane, prior in context["junction_priors"].items()},
         }
 
@@ -1084,6 +1087,9 @@ def main(args):
                                           mhc_class=getattr(args, "score_mhc_class", None),
                                           **({"matrix": table} if table is not None else {}))
     prior_dir = getattr(args, "junction_prior", None)
+    projection = getattr(args, "junction_projection", None)
+    if projection and prior_dir is None:
+        raise ValueError("--junction-projection requires --junction-prior")
     if prior_dir is not None:
         from ..match.junction_prior import JunctionPrior
         from ..match.score_rule import loci_for
@@ -1093,7 +1099,8 @@ def main(args):
         if "query_penalties" not in (gapblock._gapblock_matrix.__doc__ or ""):
             raise RuntimeError("--junction-prior requires seqtree with endpoint-penalty support")
         context["junction_priors"] = {
-            lane: JunctionPrior.from_counts(prior_dir, species=species, locus=lane) for lane in loci_for(chains)
+            lane: JunctionPrior.from_counts(prior_dir, species=species, locus=lane,
+                                            projection=projection or "gram") for lane in loci_for(chains)
         }
         context["junction_prior_sha256"] = {
             filename: sha256(prior_dir / filename)

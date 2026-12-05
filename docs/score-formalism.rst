@@ -1181,3 +1181,23 @@ placement. With ``--score-position-weighting uniform`` only the conditional
 substitution cost varies. With ``--score-position-weighting ndn`` both
 chains use the positional weight. Target ranks, hit-list masking and the
 neighbourhood score use the same rules as the frozen comparison.
+
+The unified ``--junction-projection empirical-loss`` uses the 2018 empirical
+VDJAM penalties to score alternatives under the same fitted joint. Normalize
+row :math:`a` of :math:`J` to obtain :math:`p`, and row :math:`b` to obtain
+:math:`q`. Match their common mass at each identical residue, which costs zero.
+With the remaining mass :math:`\delta=\tfrac12\sum_k |p_k-q_k|`, draw
+independently from the two residual distributions. If :math:`M` is the
+empirical VDJAM penalty table and the positive part is taken elementwise,
+the expected cost at this endpoint is
+
+.. math::
+
+   D(a,b) = (p-q)_+^\mathsf{T} M (q-p)_+ / \delta .
+
+Equal rows have zero cost. Point masses on :math:`a,b` recover
+:math:`M_{ab}`. The same pooled scale convention and endpoint averaging
+apply. The coupling maximizes exact agreements between alternatives. The
+independent residual draws specify how the remaining probability pays
+the empirical penalty. See the discrete construction in
+`Jacob, O’Leary and Atchadé (2020) <https://doi.org/10.1111/rssb.12336>`_.
