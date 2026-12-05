@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import cpu_budget
-from .rule_options import add_rule_options
+from .rule_options import DEFAULT_RULE, add_rule_options, resolve_matrix
 
 #: A block of this many query rows keeps one distance plane inside a few hundred MiB
 #: whatever the reference size, which is what lets the command stream a large query set.
@@ -75,11 +75,9 @@ def main(args):
     if queries.is_empty() or reference.is_empty():
         raise ValueError("dist needs a nonempty query and reference table")
 
-    context = precompute_v_loop_distances(
-        species=args.species,
-        **{k: v for k, v in (("matrix", args.score_matrix),
-                             ("v_regions", args.score_regions),
-                             ("mhc_class", args.score_mhc_class)) if v is not None})
+    matrix = resolve_matrix(args.score_matrix or DEFAULT_RULE["matrix"], args.species, args.locus)
+    context = precompute_v_loop_distances(species=args.species, matrix=matrix, v_regions=args.score_regions,
+                                          mhc_class=args.score_mhc_class)
     scale = deployed_scale(context)
     loci = loci_for(chains)
     shaped = junction_shaping(args.score_position_weighting, args.species, loci)
@@ -96,11 +94,7 @@ def main(args):
 
     geometry = paired_distance_matrix if len(chains) == 2 else distance_matrix
     options = dict(species=args.species, threads=args.threads,
-                   v_loop_distances=context, allow_short=True)
-    if args.score_matrix is not None:
-        # The native engine rebuilds its own cost table, so it has to be told which one
-        # the prepared context was built on or it refuses the mismatch.
-        options["matrix"] = args.score_matrix
+                   v_loop_distances=context, matrix=matrix, allow_short=True)
     step = max(1, PLANE_CELLS // reference.height)
     parts = []
     for start in range(0, queries.height, step):

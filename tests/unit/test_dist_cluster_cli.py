@@ -64,6 +64,16 @@ def _cluster(tmp_path, population, edges, *extra, name="clusters.tsv"):
     return pl.read_csv(out, separator="\t")
 
 
+def test_dist_resolves_default_and_model_specific_substitutions(tmp_path):
+    population = _population(tmp_path)
+    command = ["dist", str(population), "--reference", str(population), "--threads", "1"]
+    for name in ("default", "vdjam", "rearrangement"):
+        matrix = [] if name == "default" else ["--score-matrix", name]
+        assert main([*command, *matrix, "--output", str(tmp_path / name)]) == 0
+    assert (tmp_path / "default").read_bytes() == (tmp_path / "vdjam").read_bytes()
+    assert (tmp_path / "rearrangement").read_bytes() != (tmp_path / "vdjam").read_bytes()
+
+
 def test_the_distance_table_is_symmetric_and_respects_its_radius(tmp_path):
     population = _population(tmp_path)
     pairs = pl.read_csv(_edges(tmp_path, population, 24), separator="\t")

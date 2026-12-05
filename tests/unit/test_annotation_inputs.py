@@ -35,6 +35,15 @@ assert callable(annotate_sample)
     assert result.returncode == 0, result.stderr
 
 
+def test_named_score_geometry_uses_vdjmatch(tmp_path):
+    examples = Path(__file__).resolve().parents[2] / "examples" / "inputs"
+    out = annotate_repertoires(examples / "cohort/sample_a.tsv", reference=examples / "reference.tsv",
+                               output_prefix=tmp_path / "scored", threads=1,
+                               score_matrix="vdjam", score_regions="cdr12-fmu")
+    assert out["manifest"]["score_models"] == ["vdjmatch"]
+    assert out["selection"]["selected_epitope"].to_list() == ["DEMO_A", "DEMO_A"]
+
+
 def table(path, *, locus="TRB", paired=False):
     frame = (pl.DataFrame({"clone_id": ["007", "007"], "clonotype_id": ["type-a", "type-b"],
         "query_id": ["001", "002"], "sequence_id": ["seq-a", "seq-b"], "locus": ["TRA", "TRB"],

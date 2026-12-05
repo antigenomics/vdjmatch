@@ -84,7 +84,7 @@ def register(subparsers):
                         help="Neighborhood replay: restrict winning labels to exact pMHC tuples in a TSV")
     add_rule_options(parser)
     parser.add_argument("--calibrated-distance", action="store_true",
-                        help="Score ball distance as log2 odds of sharing the target, calibrated per target on the fixed catalogue")
+                        help="Replay historical C1 pair-distance lookup (experimental; units and memberships can differ from the search)")
     parser.add_argument("--reference-balanced", action="store_true",
                         help="Apply source weights and median centering to the human inverse-rank replay")
     parser.add_argument("--paired-marginals", action="store_true",
@@ -326,7 +326,7 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     distance = paired_distance_matrix if locus == "paired" else distance_matrix
     native_options = dict(species=context.get("species", "mouse"), threads=threads, v_loop_distances=context,
                           allow_short=True)
-    if cost_table_scale is not None:
+    if "matrix" in context:
         native_options["matrix"] = context["matrix"]
     eligible = queries.with_row_index("_i").filter(_eligible(chains, "native", 5))
     tables = [] if native_only else [
@@ -1076,6 +1076,14 @@ def main(args):
     if reference_balanced and (species != "human" or neighborhood != "inverse-rank" or
                                distance_rule not in (None, "native") or cost_table is None):
         raise ValueError("--reference-balanced requires human inverse-rank with an explicit native cost table")
+    if getattr(args, "calibrated_distance", False):
+        import warnings
+
+        if not neighborhood or not neighborhood.startswith("inverse-rank"):
+            raise ValueError("--calibrated-distance requires an inverse-rank neighborhood")
+        warnings.warn("Replaying historical C1: reference pair distances and query neighborhood means "
+                      "can differ in units, weighting and membership. See the calibrated-distance CLI notes.",
+                      UserWarning)
     paired_marginals = getattr(args, "paired_marginals", False) or (reference_balanced and locus == "paired")
     if paired_marginals and (not neighborhood or locus != "paired"):
         raise ValueError("--paired-marginals requires a paired neighborhood replay")
@@ -1127,6 +1135,7 @@ def main(args):
     score_matrix = resolve_matrix(score_matrix, species, locus)
     table = cost_table if cost_table is not None else score_matrix
     context = precompute_v_loop_distances(species=species, v_regions=regions,
+                                          mhc_class=getattr(args, "score_mhc_class", None),
                                           **({"matrix": table} if table is not None else {}))
     weighting = getattr(args, "score_position_weighting", "uniform")
     if weighting == "auto" and (distance_rule or "native") != "native":
@@ -1200,6 +1209,7 @@ def main(args):
     # receipt must say which route this search actually took.
     reset_paths_taken()
     calibration_report = None
+    source_masks = None
     if paired_marginals:
         calibrations = None
         if getattr(args, "calibrated_distance", False):
@@ -1292,6 +1302,10 @@ def main(args):
             "target": np.repeat(labels, [len(group) for group in exported_groups]),
         }).join(fixed.select("reference_key", *junctions, *genes), on="reference_key",
                 validate="m:1", maintain_order="left")
+        if source_masks is not None:
+            indices = range(len(groups)) if target_indices is None else target_indices
+            maskable = np.concatenate([np.isin(groups[i], source_masks[i][0]) for i in indices])
+            member_rows = member_rows.with_columns(pl.Series("source_exact_maskable", maskable))
         member_rows.write_csv(out / "memberships.tsv", separator="\t")
         fold_status = {"motif_reference_keys": member_rows["reference_key"].n_unique()}
     else:
@@ -1317,6 +1331,8 @@ def main(args):
             score_sources_sha256={module.__name__: sha256(Path(module.__file__))
                                   for module in (reducer, geometry, _core)},
         )
+        if calibration_report is not None:
+            binding["competitive_rule"]["distance_lookup"] = "historical-C1"
         if source_exact is not None:
             binding["competitive_rule"]["exact_only_source"] = source_exact
         if search_targets is not None:

@@ -3000,6 +3000,10 @@ only pairs at most that far apart, with no radius keeping the whole plane. Queri
 are streamed in blocks sized so one distance plane stays bounded whatever the
 reference size, and each block is a single native batch.
 
+Starting with 1.5.2, omitting ``--score-matrix`` uses VDJAM. To reproduce
+a distance table generated with the implicit 1.5.1 matrix, specify
+``--score-matrix clipped``.
+
 Distances are reported in the deployed unit, where one maximal substitution costs
 4, **whatever table ``--score-matrix`` names**. The graded ``vdjam`` table puts a
 maximal substitution at 1885 internally, so without that conversion a radius would
@@ -3100,6 +3104,17 @@ contract. Both manifests record ``reduction_paths``, naming the reduction and
 radius route the search actually took, so a timing can be attributed to a code
 path rather than guessed from wall time.
 
+Single-chain benchmark runs can use ``--exclude-source-exact REFERENCE_ID``.
+The scorer masks a hit when the query matches its full junction and the named
+source alone supports the reference key in that target. Independent support
+preserves the hit. All reference keys and their frequencies stay fixed.
+For these runs, ``memberships.tsv`` includes a boolean ``source_exact_maskable``
+for each target and reference key, including when ``--search-targets`` limits
+the output. A comparator applies the flag only on full-junction identity.
+For fitted classifiers, exposure through training can persist after such a
+filter. The magnitude of any resulting advantage is unknown.
+
+
 For plain ``--neighborhood inverse-rank``, ``maxima.tsv`` also gives the
 called winner's dimensionless ``relative_support``, :math:`R=2^{S/u}`.
 Here :math:`S` is the existing ``score`` and the CLI distance unit :math:`u`
@@ -3171,7 +3186,7 @@ default, so an ordinary run is unchanged:
    framework positions the structural atlas measures against MHC.
 
 ``--score-mhc-class``
-   Restrict the measured contact weights to one MHC class, ``MHCI`` or
+   On ``score`` and ``dist``, restrict the measured contact weights to one MHC class, ``MHCI`` or
    ``MHCII``. The atlas does not measure one set of contacts for both: HV4, the
    fourth hypervariable region at IMGT 81--86, carries 7.49% of the human TRA
    MHC-facing contacts on class I against 2.54% on class II, while mouse TRA
@@ -3182,12 +3197,12 @@ default, so an ordinary run is unchanged:
    measured no gain worth promoting, so it is offered for lanes that are already
    stratified by class rather than recommended for an ordinary run.
 
-These options change the distance unit. One maximal substitution costs four
-units in the deployed table and 1885 in ``vdjam``; the scoring rule's margins,
-caps and bonuses are written as multiples of one maximal substitution and are
-resolved against whichever table is in use, so they keep their meaning. Cutoffs
-and E-values published against the deployed table do not transfer to another
-one and must be recalibrated.
+A maximal substitution costs four native units in the clipped table and 1885
+in VDJAM. The competitive annotation score and the benchmark neighbourhood
+score have different reductions. To reproduce the benchmark, use ``score
+--neighborhood inverse-rank --score-matrix vdjam --score-regions cdr12-fmu
+--score-position-weighting auto`` with the assay's reference and hit policy.
+Calibrate the resulting scores against a null scored with the same rule.
 
 ``vdjmatch cluster``
 --------------------
@@ -3358,20 +3373,15 @@ never pooled: they answer the same question about different populations.
 Calibrated distance
 ~~~~~~~~~~~~~~~~~~~
 
-``--calibrated-distance`` replaces the raw negative distance in the
-neighbourhood score with the log2 odds that a pair at that distance shares its
-target, so that term and the enrichment term are both log-odds and the
-coefficient between them has nothing to convert.
+``--calibrated-distance`` reproduces the experimental C1 diagnostic. It
+tabulates target-sharing frequencies for individual reference pairs in raw
+matrix units, then looks up the mean distance within each selected query
+neighbourhood. On a rescaled matrix these coordinates differ. The fit also
+uses unshaped junctions, collapses overlapping target memberships to one
+peptide per key and pools competitors across MHC restrictions. These
+differences preclude interpreting its output as calibrated odds for a
+neighbourhood or a final call.
 
-The map is estimated separately for each target on the fixed reference
-catalogue -- never on an assay, so it does not consume the benchmark -- and
-shrunk toward the pooled curve by the empirical-Bayes weight each target's own
-uncertainty warrants. Pooling alone is not conservative but wrong: the pooled
-curve under-charges distance by several bits and represents none of its parts.
-
-Bin width is not a chosen parameter. Bins are one distance unit wide, the
-resolution of an integer cost table, up to the first distance no catalogue pair
-falls into; everything beyond that is absorbed into a single closing bin, so no
-bin reports a value that is only its pseudocount. The run writes
-``calibration.tsv`` beside its output, recording each target's curve, the pooled
-curve, the shrinkage weight and the catalogue pairs behind every bin.
+The run writes the peptide curves, pooled curve, shrinkage weights and
+bin counts to ``calibration.tsv``. For empirical final-call E-values, use
+``blast`` with a null scored under the same complete decision rule.

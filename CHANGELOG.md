@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.2 — 5 December 2026
+
+Single-chain source-exclusion replays now export the exact-hit eligibility of each
+target membership, so comparison methods can apply the same filter. Ordinary
+annotation retains exact hits. Calibration now checks the resolved scoring geometry
+of query and null manifests. Plain inverse-rank runs also report the winning
+target's relative support. Additional transfer-score variants are opt-in.
+
+`score --score-mhc-class` now applies the requested contact stratum. The pooled
+default is unchanged. `dist` now resolves its advertised VDJAM default and the
+species- and locus-specific `rearrangement` matrix. Use `--score-matrix clipped`
+to reproduce the implicit matrix used by `dist` in 1.5.1. Naming a scoring
+matrix or region in ordinary annotation now selects the requested VDJmatch
+geometry instead of silently routing to the legacy kernel.
+
 ## 1.5.1 — 4 December 2026
 
 **The declared scoring rule now reaches every scoring path.** `--score-matrix`,

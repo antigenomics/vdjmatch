@@ -144,6 +144,10 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
         cli([*calibrated, str(tmp_path / "early")])
     assert error.value.code == 2
     assert "query and null VDJmatch inputs must match" in capsys.readouterr().err
+    stratified = tmp_path / "class-II"
+    assert cli([*command, "--neighborhood", "hard", "--score-mhc-class", "MHCII",
+                "--output-dir", str(stratified)]) == 0
+    assert _source(stratified)[1]["score_geometry"]["mhc_class"] == "MHCII"
     hamming = tmp_path / "hamming"
     assert cli([*command, "--neighborhood", "hard", "--neighborhood-distance", "hamming",
                 "--maxima-only", "--null-source", "synthetic", "--output-dir", str(hamming)]) == 0
@@ -187,8 +191,10 @@ def test_neighborhood_source_exact_masks_target_and_control_on_fixed_axes(tmp_pa
     full, masked = tmp_path / "full", tmp_path / "masked"
     assert cli([*command, "--output-dir", str(full)]) == 0
     assert cli([*command, "--exclude-source-exact", "synthetic-DEMO_A0", "--output-dir", str(masked)]) == 0
-    for name in ("targets.tsv", "memberships.tsv"):
-        assert (full / name).read_bytes() == (masked / name).read_bytes()
+    assert (full / "targets.tsv").read_bytes() == (masked / "targets.tsv").read_bytes()
+    members = pl.read_csv(masked / "memberships.tsv", separator="\t")
+    assert members.drop("source_exact_maskable").equals(pl.read_csv(full / "memberships.tsv", separator="\t"))
+    assert members["source_exact_maskable"].to_list() == [True, False, True, True]
     with np.load(full / "base.npz") as before, np.load(masked / "base.npz") as after:
         a, b = before["base"], after["base"]
         assert b[0, 0] < a[0, 0]  # The source-only exact DEMO_A hit is absent.

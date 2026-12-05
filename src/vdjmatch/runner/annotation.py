@@ -334,8 +334,11 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     from ..evalue.control import _organism
     organism = _organism(species)
     score_profile = selection_only and all(value == original_defaults[name] for name, value in options.items()
-                                        if name not in {"reference_population", "exclude_exact", "verbose"})
+                                        if name not in {"reference_population", "exclude_exact", "verbose",
+                                                        "score_matrix", "score_regions"})
     score_enabled = score_model == "vdjmatch" or (score_model == "auto" and (score_profile or score_null_dir is not None))
+    if not score_enabled and any(options.get(key) is not None for key in ("score_matrix", "score_regions")):
+        raise ValueError("score_matrix and score_regions require the VDJmatch annotation score")
     if score_enabled and not score_profile:
         raise ValueError("VDJmatch scoring requires ordinary annotation options")
     if score_tie_policy == "literal" and (not score_enabled or paired_rows.is_empty()):
