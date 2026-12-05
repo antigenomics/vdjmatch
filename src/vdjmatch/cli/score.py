@@ -418,7 +418,11 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
         correction = np.zeros(native.shape)
         for (axis, table), values, j in zip(tables, alleles, ri, strict=True):
             correction += table[np.ix_(np.searchsorted(axis, values), j)]
-        yield part["_i"].to_numpy(), native, native + correction
+        hits = native + correction
+        if continuous and cost_table_scale is not None:
+            native /= cost_table_scale
+            hits /= cost_table_scale
+        yield part["_i"].to_numpy(), native, hits
 
 
 def _competitor(distances, rank):
@@ -983,6 +987,7 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
         geometry["fixed_gap_and_v_loop_scale"] = geometry.pop("maximum_substitution_cost")
         if "junction_prior_sha256" not in context:
             geometry["arithmetic"] = "static source-precision VDJAM, float64"
+            geometry["competitive_distance_units"] = "deployed"
     if "junction_prior_sha256" in context:
         from ..match import junction_prior
         geometry["junction_prior"] = {

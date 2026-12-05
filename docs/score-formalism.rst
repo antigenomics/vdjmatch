@@ -56,15 +56,13 @@ Its exact wheel reproduces the published static baseline.
 
 One deliberately fixed scale of 1,885 native units determines the gap
 charge and corresponds to four deployed units. The neighbourhood reducer
-and ``dist`` report deployed units. The separate competitive reducer in
-``score`` retains its historical native-unit distance and regional correction.
-Before promoting that reducer, the distance and evidence constants must
-be reconciled in a shared unit and its full winning-label decision
-evaluated on the matched positive assays and complete declared nulls.
-The static source-precision geometry has a distinct matrix hash and
-arithmetic declaration for calibration. The historical literal-tie cutoff
-applies only to its original geometry. A seqtree build providing the
-float64 endpoint kernel is required to run the new native geometry.
+and ``dist`` report deployed units. For source-precision VDJAM, the
+competitive reducer also converts the native distance and the regional
+correction to deployed units before applying the lane constants. Its
+geometry manifest identifies these units. Winning-label calibration
+for the corrected competitive score remains a separate measurement. The
+historical literal-tie cutoff applies only to its original geometry. A
+seqtree build providing the float64 endpoint kernel is required.
 
 The historical retrieval comparison used a separate genetic-code cost
 labelled VDJAMr. For distinct residues :math:`a,b`, let :math:`n_a,n_b` count

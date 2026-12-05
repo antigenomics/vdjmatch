@@ -43,7 +43,7 @@ def test_static_source_precision_reaches_dist_score_and_exact_radius(tmp_path, c
         assert distances.height == count
         if count:
             assert distances["distance"].item() == deployed
-    for arm, expected in [(["--neighborhood", "inverse-rank"], -deployed), ([], -native)]:
+    for arm, expected in [(["--neighborhood", "inverse-rank"], -deployed), ([], -deployed)]:
         out = tmp_path / ("neighborhood" if arm else "competitive")
         assert main(["score", str(query), "--vdjdb", str(vdjdb), "--output-dir", str(out), *options, *arm]) == 0
         assert np.load(out / "base.npz")["base"].item() == expected
@@ -51,6 +51,7 @@ def test_static_source_precision_reaches_dist_score_and_exact_radius(tmp_path, c
         geometry = json.loads((out / "manifest.json").read_text())["score_geometry"]
         assert geometry["arithmetic"] == "static source-precision VDJAM, float64"
         assert geometry["fixed_gap_and_v_loop_scale"] == 1885
+        assert geometry["competitive_distance_units"] == "deployed"
     with pytest.raises(SystemExit):
         main(["score", str(query), "--vdjdb", str(vdjdb), "--output-dir", str(tmp_path / "historical-cutoff"),
               "--locus", "paired", "--species", "human", "--maxima-only", "--tie-policy", "literal"])
