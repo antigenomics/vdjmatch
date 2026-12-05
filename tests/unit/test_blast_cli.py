@@ -431,6 +431,9 @@ def test_scoped_score_keeps_unsearched_same_peptide_memberships(tmp_path, locus,
     _, scoped_binding, *_ = _source(scoped)
     _, full_binding, *_ = _source(full)
     assert scoped_binding["target_axis_sha256"] != full_binding["target_axis_sha256"]
+    from vdjmatch.cli.score import RULES
+    assert "target_scope" not in RULES[locus]
+
 
     pl.concat([selected, selected]).write_csv(p, separator="\t")
     with pytest.raises(SystemExit) as error:

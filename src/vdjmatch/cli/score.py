@@ -1004,7 +1004,7 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
         "software": {package: version(package) for package in ("vdjmatch", "seqtree", "vdjtools")},
         "v_loop_model_sha256": sha256(Path(str(files("vdjmatch.resources") / "vloops" / f"{species}_v_loops.tsv"))),
         "source_sha256": sha256(Path(__file__)),
-        "region_weights": REGION_WEIGHTS, "competitive_rule": RULES[locus],
+        "region_weights": REGION_WEIGHTS, "competitive_rule": dict(RULES[locus]),
     }
 
 
