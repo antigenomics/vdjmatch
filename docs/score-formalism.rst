@@ -39,8 +39,8 @@ Receptor distance
 Residues are compared by a substitution cost table. Since version 1.5.0 the
 shipped default is ``vdjam``, the rearrangement-derived log-odds table: its
 expected score on the pinned release is negative, so a Karlin--Altschul scale
-exists at :math:`\lambda=0.002139` nats per distance unit and the junction term
-is a log-likelihood ratio that may be stated in bits. ``vdjmatch matrix-scale``
+exists at :math:`\lambda=0.002139` for the raw integer similarity scores.
+The assay alignment uses the nonnegative substitution costs derived from that table. ``vdjmatch matrix-scale``
 reports the scale of any table.
 
 The ``clipped`` table below was the default through 1.4 and is the geometry the
@@ -1057,80 +1057,68 @@ panel key uses its distinct source IDs and each mock key has unit support.
 The null bank cutoff sets receptor membership. The existing repertoire
 procedure uses matched mock panels to test library-level enrichment.
 
-The score as one currency
--------------------------
+The benchmark alignment and rank weights
+----------------------------------------
 
-Everything above describes the **deployed** score, which is what every published number was
-computed with. This section writes the same three terms in the general form the candidate
-arms of ``SCORE_REWRITE`` are instances of, so that the deployed rule is visible as the
-particular case it is and a candidate is visible as a change of one factor rather than a
-different formula. Nothing here is a change to the default.
+The TCRvdb, measured NLV and three-target assignment recipe uses
+``--neighborhood inverse-rank --score-matrix vdjam --score-regions cdr12-fmu
+--score-position-weighting auto``. For each chain let :math:`A_{ab}` be the
+VDJAM similarity multiplied by 100 and rounded, and let
+:math:`\delta(a,b)=\max(0,A_{aa}+A_{bb}-2A_{ab})`. The maximum packaged
+cost :math:`G=1885` sets the gap and reporting scales.
 
-**Receptor distance is an energy.** One chain contributes a weighted sum over the junction,
-a weighted sum over the aligned germline columns, and a gap:
-
-.. math::
-
-   d(x, y) \;=\; w_J \sum_{i} \omega_i \, \delta_i(x_i, y_i)
-              \;+\; \sum_{p \in \text{IMGT}} c_p \, \delta(v_p, u_p)
-              \;+\; g \, \Delta ,
-
-where :math:`i` runs over the aligned junction positions of the retained core, :math:`p`
-over the IMGT positions of the aligned V-domain templates, :math:`\Delta` is the junction
-length difference and :math:`g` the per-residue gap cost. Each factor is a separate
-question, and each is a separate arm:
-
-:math:`\delta` — *what does one substitution cost?*
-    Deployed: :math:`\delta(a,b) = \min\{B^\star,\,[B^\star - B(a,b)]_+\}` with
-    :math:`B^\star = 4` the largest off-diagonal BLOSUM62 similarity, which is also the
-    per-residue gap cost, so that one maximal core substitution and one gap residue both
-    cost :math:`w_J B^\star = 12` native units. The ceiling binds for 338 of the 380
-    off-diagonal pairs. Candidates: ``minmax``, the same map with the ceiling removed; and
-    ``rearrangement-<species>-<locus>``, a log-odds table from the V(D)J recombination
-    model, whose scale is bits by construction.
-
-:math:`\omega_i` — *which junction positions carry the information?*
-    Deployed: one inside the retained core and zero outside it. Candidate (``retention``):
-    :math:`\omega_i \propto (1 - r_i)\, I_i`, the product of one minus the germline
-    retention at position :math:`i` and that position's measured informativeness,
-    normalised to mean one so :math:`w_J` keeps its meaning.
-
-:math:`c_p` — *which germline positions touch the ligand?*
-    Deployed: one for every aligned column, with three per-region corrections applied
-    afterwards in the paired lane only. Candidate: :math:`c_p` from the measured structural
-    contact frequency at IMGT position :math:`p`, normalised so the block carries the mass
-    unit weights gave it.
-
-**Inverse-rank evidence.** For query :math:`q` and target :math:`e`, let
-:math:`\mu_i` be the mean target distance inside the tie-inclusive ball at
-rank :math:`i`. Each occupied rank contributes
+Trim three residues from the start and two from the end of each junction.
+For a shorter core of length :math:`l` and a longer core of length
+:math:`l+g`, a gap after residue :math:`b` aligns short-core residue
+:math:`j` to :math:`\pi_b(j)=j+g\,\mathbf1_{j>b}`. For unequal lengths
+allow boundaries :math:`0\le b\le l` with
+:math:`t\le b+3\le l+5-t`, where :math:`t=\min(5,\lfloor(l+5)/2\rfloor)`.
+The shorter full junction thus determines the permitted gap positions.
+With equally long cores the alignment is position by position.
 
 .. math::
 
-   s_i = -\mu_i + u\log_2\frac{\hat\rho_e(q)}{\hat\rho_0(q)},
-   \qquad
-   S(q,e) = \frac{\sum_i s_i/i}{\sum_i 1/i}.
+   D_J = Gg + \left\lfloor\frac{1}{100}
+         \min_b\sum_{j=1}^l\max(W^x_j,W^y_{\pi_b(j)})
+         \delta(x_j,y_{\pi_b(j)})\right\rfloor ,
+   \qquad D = \frac{4}{G}(3D_J+D_V).
 
-The conversion :math:`u` is one deployed distance unit per bit of enrichment.
+TRA uses integer position weights of 100. On human TRB the scorer
+multiplies the non-germline probability by positional informativeness,
+normalizes to a core mean of one, then converts to hundredths, with a
+minimum of one. The germline cost :math:`D_V` adds substitution costs
+in aligned CDR1 and CDR2 to the rounded sum of MHC-contact framework
+costs. These framework positions have contact support in at least ten
+structures, with weights proportional to contact count plus one half
+and normalized to mean one. Linked pairs sum the distances to the two
+chains of the same reference pair.
 
-The second term is already a nearest-neighbour density ratio. With
-:math:`\hat\rho(q) = (k/N)\big/V(d_k(q))` evaluated at the *same* radius for the target pool
-and the competing pool, the volume :math:`V` of a ball in the receptor metric cancels
-identically and what is left is
+For candidate pMHC :math:`e`, visit the first
+:math:`\max(1,\lceil\ln N\rceil)` eligible target ranks, or all available
+ranks if fewer. Here :math:`N` counts target keys and :math:`C` counts
+compatible other-peptide keys before hit-list filtering. At the distance
+to target rank :math:`i`, let :math:`h_i,b_i` count eligible target and
+other-peptide keys within that radius, including boundary ties, and let
+:math:`\mu_i` be the unweighted mean target distance inside the radius.
+The plain replay uses
 
 .. math::
 
-   \log_2 \frac{\hat\rho_e(q)}{\hat\rho_0(q)}
-   \;=\; \log_2 \frac{(k_e + \tfrac12)/(N_e + 1)}{(k_0 + \tfrac12)/(N_0 + 1)} ,
+   E_i = \frac{(h_i+1/2)/(N+1)}{(b_i+1/2)/(C+1)},\qquad
+   s_i = u\log_2 E_i - \mu_i,\qquad
+   S=\frac{\sum_i s_i/i}{\sum_i 1/i}.
 
-which is the deployed expression, with the Jeffreys half-count on each rate. The ladder
-visits :math:`k = \max\{1, \lceil \ln N_e \rceil\}` ranks — the one place the score still
-counts in nats while everything it sums is in bits.
+Here :math:`u=1` distance unit per bit. With no other-peptide pool set
+:math:`E_i=1`. With no eligible target rank the query has no score for
+that pMHC. Separate target keys at the same distance visit the same
+inclusive ball at each occupied rank.
 
-**What the constants are.** The :math:`\tfrac12` is Jeffreys, the :math:`\mathrm{Beta}(\tfrac12,
-\tfrac12)` posterior mean, not a chosen smoothing. The :math:`\tfrac14` of the median offset
-is a per-query constant: it shifts every target of one query equally, so it changes no rank,
-no tie and no winner, and changes every cutoff. The second-hit gap weight has a reach of
-:math:`|w|` times its cap — 4.800 units paired, 2.400 on TRA and 0.150 on TRB, the last
-being 1.25% of one maximal weighted substitution and the only one whose sign charges a
-*closer* second hit.
+An inspection that continues after each rank with probability :math:`t`
+reaches rank :math:`i` with probability :math:`t^{i-1}`. Averaging over a
+uniform continuation probability gives :math:`\int_0^1t^{i-1}dt=1/i`.
+Dividing the expected sum of the visited scores by the expected number
+of visits gives the released weights. This interpretation assumes a
+uniform continuation law. The local distance discount is exponential,
+:math:`2^{s_i/u}=E_i\exp[-(\ln 2)\mu_i/u]`. Rank weights combine
+neighbourhoods and the distance factor penalizes distant templates within
+each neighbourhood.
