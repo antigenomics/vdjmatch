@@ -971,6 +971,7 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
 
     if "junction_prior_sha256" in context:
         from ..match import junction_prior
+        geometry["fixed_gap_and_v_loop_scale"] = geometry.pop("maximum_substitution_cost")
         geometry["junction_prior"] = {
             "counts_sha256": context["junction_prior_sha256"],
             "derivation_sha256": sha256(Path(junction_prior.__file__)),
@@ -1086,9 +1087,11 @@ def main(args):
     if prior_dir is not None:
         from ..match.junction_prior import JunctionPrior
         from ..match.score_rule import loci_for
-        from ..db.cache import sha256
+        from seqtree import gapblock
         if not neighborhood or (distance_rule or "native") != "native" or table != "vdjam":
             raise ValueError("--junction-prior requires a native vdjam neighborhood search")
+        if "query_penalties" not in (gapblock._gapblock_matrix.__doc__ or ""):
+            raise RuntimeError("--junction-prior requires seqtree with endpoint-penalty support")
         context["junction_priors"] = {
             lane: JunctionPrior.from_counts(prior_dir, species=species, locus=lane) for lane in loci_for(chains)
         }
