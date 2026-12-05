@@ -78,7 +78,7 @@ def register(subparsers):
                         help="Experimental unweighted catalogue enrichment with native CDR1/2/3 distances")
     parser.add_argument("--junction-prior", type=Path,
                         help="Directory of observed junction counts for context-dependent CDR3 substitution costs")
-    parser.add_argument("--junction-projection", choices=("gram", "empirical-loss"),
+    parser.add_argument("--junction-projection", choices=("gram", "empirical-loss", "pair-relative-loss"),
                         help="How a fitted junction prior assigns amino-acid substitution costs")
     parser.add_argument("--neighborhood-distance", choices=("native", "hamming", "levenshtein", "edit-bridge", "affine-cdr3"),
                         help="Distance for the experimental neighborhood replay (default: native)")

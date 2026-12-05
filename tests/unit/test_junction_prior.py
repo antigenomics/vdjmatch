@@ -144,3 +144,23 @@ def test_projection_selects_empirical_loss_after_context_marginalization(prior, 
     pooled = coupled.scale * coupled.project_cost(coupled.amino_acid_joint())
     mask = ~np.eye(len(jp.STANDARD), dtype=bool)
     assert pooled[mask].mean() == pytest.approx(coupled._penalties[mask].mean())
+
+
+def test_pair_relative_loss_recovers_each_pooled_penalty(prior, tmp_path):
+    coupled = jp.JunctionPrior.from_counts(tmp_path, species="human", locus="TRB", projection="pair-relative-loss")
+    pooled = coupled.amino_acid_joint()
+    np.testing.assert_array_equal(coupled.project_cost(pooled), coupled._penalties)
+    assert coupled.scale == 1
+    conditional = prior.amino_acid_joint(length=3, pos=1, previous_aa="C")
+    loss = jp._empirical_loss(conditional, coupled._penalties)
+    denom = jp._empirical_loss(pooled, coupled._penalties)
+    expected = coupled._penalties * np.divide(loss, denom, out=np.ones_like(loss), where=denom > 0)
+    np.testing.assert_allclose(coupled.endpoint_rows("CLA")[1], expected[jp.STANDARD.index("L")])
+    np.testing.assert_array_equal(expected.diagonal(), np.zeros(len(jp.STANDARD)))
+
+
+def test_zero_pooled_pair_loss_keeps_original_penalty():
+    joint = np.ones((len(jp.STANDARD), len(jp.STANDARD)))
+    fit = jp.JunctionPrior([joint], {("F", "A"): 0}, {(None, None, None): {0: 1}},
+                           projection="pair-relative-loss")
+    np.testing.assert_array_equal(fit.project_cost(np.eye(len(jp.STANDARD))), fit._penalties)

@@ -181,23 +181,34 @@ class JunctionPrior:
             key: (np.array(list(counts), dtype=int), np.array(list(counts.values()), dtype=float))
             for key, counts in support.items()
         }
-        if projection not in {"gram", "empirical-loss"}:
-            raise ValueError("projection must be gram or empirical-loss")
+        if projection not in {"gram", "empirical-loss", "pair-relative-loss"}:
+            raise ValueError("projection must be gram, empirical-loss or pair-relative-loss")
         self.projection = projection
         original = load_vdjam()
         self._penalties = np.array([[original.penalty(a, b) for b in STANDARD] for a in STANDARD])
         mismatches = ~np.eye(len(STANDARD), dtype=bool)
-        pooled_mean = self.project_cost(self.amino_acid_joint())[mismatches].mean()
-        if pooled_mean <= 0:
-            raise ValueError("the pooled residue projection has no positive mismatch loss for scale calibration")
-        self.scale = float(self._penalties[mismatches].mean() / pooled_mean)
+        pooled = self.amino_acid_joint()
+        if projection == "pair-relative-loss":
+            self._pooled_loss = _empirical_loss(pooled, self._penalties)
+            self.scale = 1.0
+        else:
+            pooled_mean = self.project_cost(pooled)[mismatches].mean()
+            if pooled_mean <= 0:
+                raise ValueError("the pooled residue projection has no positive mismatch loss for scale calibration")
+            self.scale = float(self._penalties[mismatches].mean() / pooled_mean)
         self._costs = {}
 
     def project_cost(self, joint):
         """Return the unscaled residue loss matrix for a context-marginalized joint."""
+        if self.projection == "gram":
+            return _gram(joint)
+        loss = _empirical_loss(joint, self._penalties)
         if self.projection == "empirical-loss":
-            return _empirical_loss(joint, self._penalties)
-        return _gram(joint)
+            return loss
+        # A zero pooled loss gives no scale for the conditional contrast. Retain
+        # that pair's empirical penalty, including the zero diagonal.
+        ratio = np.divide(loss, self._pooled_loss, out=np.ones_like(loss), where=self._pooled_loss > 0)
+        return self._penalties * ratio
 
     def amino_acid_joint(self, *, length=None, pos=None, previous_aa=None,
                          previous_nt=None, origin_triplet=None):
