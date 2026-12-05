@@ -3177,7 +3177,9 @@ default, so an ordinary run is unchanged:
    The substitution table. The deployed ``clipped`` table is not a log-odds
    matrix -- its expected score under independence is positive, so it admits no
    Karlin--Altschul scale and its scores are not in bits. ``vdjam``, the
-   rearrangement-derived table, does admit one. Run ``vdjmatch matrix-scale`` to
+   empirical 2018 table for substitutions in same-antigen CDR3 groups, admits
+   a scale on the pinned release and is the default for ``score`` and ``dist``.
+   Run ``vdjmatch matrix-scale`` to
    measure the scale of any table on your own reference.
 
 ``--score-regions``
@@ -3197,8 +3199,10 @@ default, so an ordinary run is unchanged:
    measured no gain worth promoting, so it is offered for lanes that are already
    stratified by class rather than recommended for an ordinary run.
 
-A maximal substitution costs four native units in the clipped table and 1885
-in VDJAM. The competitive annotation score and the benchmark neighbourhood
+The distance unit is the maximum cost over the full 24-symbol alphabet,
+four in the clipped table and 1885 in VDJAM. Among the 20 canonical residues,
+the largest VDJAM substitution penalty is 1470 native units.
+The competitive annotation score and the benchmark neighbourhood
 score have different reductions. To reproduce the benchmark, use ``score
 --neighborhood inverse-rank --score-matrix vdjam --score-regions cdr12-fmu
 --score-position-weighting auto`` with the assay's reference and hit policy.

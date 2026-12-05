@@ -120,7 +120,7 @@ def register(subparsers, name='neighbours'):
     p.add_argument('--shortlist-audit',action='store_true',help='audit actual CDR3-only radius retrieval and unchanged V costs; uniform single-chain only')
     p.add_argument('--score-matrix', choices=('clipped', 'blosum62', 'vdjam', 'minmax', 'mj'), default=None,
                    help='substitution table for the VDJmatch score; unset keeps the deployed clipped table. '
-                        '"vdjam" is the rearrangement-derived log-odds table, which admits a '
+                        '"vdjam" is the 2018 empirical CDR3 substitution log-odds table, which admits a '
                         'Karlin-Altschul scale where the clipped table does not')
     p.add_argument('--score-regions', choices=('cdr12plus', 'cdr12', 'double-cdr12',
                                               'cdr12plus-mhc', 'cdr12-fmu'), default=None,

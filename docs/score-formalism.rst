@@ -36,12 +36,31 @@ exact-hit exclusion masks hits and leaves the reference model fixed.
 Receptor distance
 -----------------
 
-Residues are compared by a substitution cost table. Since version 1.5.0 the
-shipped default is ``vdjam``, the rearrangement-derived log-odds table: its
-expected score on the pinned release is negative, so a Karlin--Altschul scale
+Residues are compared by a substitution cost table. Since version 1.5.0,
+``score`` and ``dist`` default to ``vdjam``, the empirical 2018 log-odds
+table. It compares observed and expected substitutions in same-antigen
+CDR3 groups, weighting sites by their probability of non-templated origin.
+Its expected score on the pinned release is negative, so a Karlin--Altschul scale
 exists at :math:`\lambda=0.002139` for the raw integer similarity scores.
 The assay alignment uses the nonnegative substitution costs derived from that table. ``vdjmatch matrix-scale``
 reports the scale of any table.
+
+The historical retrieval comparison used a separate genetic-code cost
+labelled VDJAMr. For distinct residues :math:`a,b`, let :math:`n_a,n_b` count
+their synonymous codons and :math:`e_{ab}` count codon pairs that differ at
+one base and encode the two residues. Each codon has nine possible base
+changes, including those leading to a stop. The similarity is the average
+of the two directional probabilities,
+:math:`s_{ab}=\tfrac12[e_{ab}/(9n_a)+e_{ab}/(9n_b)]`. The cost of a
+mismatch is :math:`\max_{x\ne y}s_{xy}-s_{ab}=2/9-s_{ab}`, with the
+identity cost fixed to zero. Thus 115 of the 190 distinct unordered residue pairs have
+zero one-step probability and share the maximum mismatch cost of 2/9.
+The released ``vdjam`` table gives 172 distinct integer penalties across
+the same 190 pairs. For example, D/E costs zero in the retrieval comparison
+and 326 native penalty units in ``vdjam``.
+The original implementations are available in the
+`legacy VDJAM resource <https://github.com/antigenomics/vdjmatch/blob/f42fc54d15f2e27439ad6981d086cdf8de629408/src/main/resources/vdjam.txt>`_
+and the `codon-step comparator <https://github.com/antigenomics/vdjmatch/blob/2299423eb52a5a873843e06566f082edb9684f0b/bench/loo_vdjam.py>`_.
 
 The ``clipped`` table below was the default through 1.4 and is the geometry the
 published comparator uses, so it remains the historical reference and an

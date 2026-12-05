@@ -9,8 +9,8 @@ different nucleotide there, not because a protein tolerated an exchange.
 
 This module builds the matrix for that process. Let :math:`\\pi(c)` be the probability of
 sense codon :math:`c` in a non-templated insertion under a recombination model, and
-:math:`T(c \\to d)` the probability of reaching sense codon :math:`d` from :math:`c` by one
-single-nucleotide change. Writing :math:`C_a` for the codons of residue :math:`a`,
+:math:`T(c \\to d)` the probability of reaching sense codon :math:`d` from :math:`c` under
+the nucleotide substitution model. Writing :math:`C_a` for the codons of residue :math:`a`,
 
 .. math::
 
@@ -25,13 +25,15 @@ marginal, so the Karlin--Altschul :math:`\\lambda` exists and the score is in bi
 Everything here is taken from the model. :math:`\\pi` comes from the model's own insertion
 process -- the initial nucleotide distribution, the dinucleotide transition matrix and the
 insertion-length distribution -- so the codon composition is the one the locus actually
-produces, and it differs between human and mouse and between TRA and TRB. :math:`T` is the
-uniform single-nucleotide neighbourhood: three codon positions times three alternative
-bases, conditioned on both codons being sense, because a junction that reads through is
-all a productive rearrangement can show.
+produces, and it differs between human and mouse and between TRA and TRB. :math:`T` applies
+the F81 transition at each of the three positions using the insertion nucleotide
+composition. Its default time corresponds to one expected substitution per codon.
+The three probabilities are multiplied and conditioned on a sense destination.
 
-The 2018 VDJAM table and the VDJAMr comparator take the codon step with *uniform* codon
-usage, which is the one assumption the model can replace.
+The legacy VDJAM table estimates substitution log odds from same-antigen CDR3 groups,
+weighted by the probability of non-templated origin. The historical VDJAMr comparator
+instead averages over synonymous source codons and their nine possible single-base
+changes. Each proposed change retains weight 1/9, including proposals leading to a stop.
 
 The score becomes a cost by the same affine map the BLOSUM-derived tables use: subtract it
 from the largest score between distinct residues, so the most interchangeable pair costs
@@ -139,15 +141,13 @@ def codon_distribution(model):
 
 
 def neighbour_operator(codons):
-    """``T(c -> d)``: one uniform single-nucleotide change, conditioned on staying in frame.
+    """One uniform single-nucleotide change, conditioned on a sense destination.
 
     Each sense codon has nine single-nucleotide neighbours. Those that read as a stop are
-    not reachable in a productive junction, so the remaining mass is renormalised rather
-    than left to leak. It is kept because it is the operator the 2018 table and the VDJAMr
-    comparator use. As ``mutations -> 0`` the process of :func:`codon_transition` puts all
-    of its off-diagonal mass on this same support, but distributes it by the insertion's
-    base composition rather than uniformly, which is the whole point of deriving the matrix
-    from the model.
+    excluded and the remaining mass is renormalised. The historical VDJAMr comparator
+    counts the same sense neighbours with a fixed denominator of nine. As
+    ``mutations -> 0``, the leading off-diagonal probabilities of :func:`codon_transition`
+    have this same support, with weights determined by insertion base composition.
     """
     out = {}
     for codon in codons:

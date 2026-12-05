@@ -16,12 +16,10 @@ TABLES = ("clipped", "blosum62", "vdjam", "minmax", "mj", "rearrangement")
 REGIONS = ("cdr12plus", "cdr12", "double-cdr12", "cdr12plus-mhc", "cdr12-fmu")
 WEIGHTINGS = ("uniform", "ndn", "auto")
 
-#: The rule the benchmarks are reported on, and from 1.5.0 the shipped default. It is the
-#: rule every number in the manuscript was measured with, so an ordinary annotation and a
-#: benchmark lane now compare receptors the same way without the caller restating it. The
-#: three names are measured choices, not tuned ones: `vdjam` is the published
-#: rearrangement-derived table, which unlike the older `clipped` default admits a
-#: Karlin-Altschul scale; `cdr12-fmu` is the IMGT decomposition with the framework
+#: The benchmark alignment rule, the default for score and dist since 1.5.0.
+#: `vdjam` is the 2018 empirical log-odds table for substitutions in same-antigen CDR3
+#: groups. Its raw similarity scores admit a Karlin-Altschul scale on the pinned
+#: reference. `cdr12-fmu` is the IMGT decomposition with the framework
 #: positions the contact atlas measures against MHC and no CDR2.5 pseudo-loop; `auto`
 #: shapes the junction term by the non-templated share where the recombination model says
 #: the locus carries a D segment, and leaves it flat where it does not.
@@ -34,11 +32,10 @@ def add_rule_options(parser, *, default_regions=None):
         "scoring rule",
         "How receptors are compared. Identical options on every comparing verb.")
     group.add_argument("--score-matrix", choices=TABLES, default=None,
-                       help=f"Substitution table (default: {DEFAULT_RULE['matrix']}). The deployed 'clipped' table is not a "
-                            "log-odds matrix and admits no Karlin-Altschul scale; 'vdjam', "
-                            "the published rearrangement-derived table, does, and so does "
-                            "'rearrangement', which is read from this run's own species and "
-                            "locus model rather than from a shipped file. Changing the table "
+                       help=f"Substitution table (default: {DEFAULT_RULE['matrix']}). The 2018 "
+                            "'vdjam' table gives empirical log odds for substitutions in "
+                            "same-antigen CDR3 groups. 'rearrangement' derives log odds from "
+                            "this run's species and locus model. Changing the table "
                             "changes the distance unit, which the margins and caps track.")
     group.add_argument("--score-regions", choices=REGIONS,
                        default=default_regions or DEFAULT_RULE["regions"],
