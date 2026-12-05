@@ -103,3 +103,44 @@ def test_native_unit_uses_canonical_pooled_costs(prior):
     native_mean = np.mean([original.penalty(a, b) for a in jp.STANDARD for b in jp.STANDARD if a != b])
     pooled_cost = prior.scale * jp._gram(prior.amino_acid_joint())
     assert pooled_cost[~np.eye(20, dtype=bool)].mean() == pytest.approx(native_mean)
+
+
+def test_empirical_loss_matches_explicit_joint_couplings():
+    # The first and third rows have identical alternatives; the others share some
+    # mass but leave a choice among distinct residual outcomes.
+    joint = np.array([[4, 2, 4, 0], [2, 0, 2, 6], [4, 2, 4, 0], [0, 6, 0, 2]], dtype=float)
+    penalties = np.array([[0, 2, 9, 1], [2, 0, 3, 5], [9, 3, 0, 6], [1, 5, 6, 0]])
+    actual = jp._empirical_loss(joint, penalties)
+    for a, b in product(range(len(joint)), repeat=2):
+        p, q = joint[a] / joint[a].sum(), joint[b] / joint[b].sum()
+        common = np.minimum(p, q)
+        coupled = np.diag(common)
+        delta = (p - common).sum()
+        if delta:
+            coupled += np.outer(p - common, q - common) / delta
+        np.testing.assert_allclose(coupled.sum(axis=1), p)
+        np.testing.assert_allclose(coupled.sum(axis=0), q)
+        assert actual[a, b] == pytest.approx(np.sum(coupled * penalties))
+    assert actual[0, 2] == 0
+    np.testing.assert_array_equal(actual.T, actual)
+    assert np.all(actual >= 0)
+
+
+def test_empirical_loss_point_masses_recover_released_penalties():
+    original = load_vdjam()
+    penalties = np.array([[original.penalty(a, b) for b in jp.STANDARD] for a in jp.STANDARD])
+    joint = np.diag(np.arange(1, len(jp.STANDARD) + 1, dtype=float))
+    np.testing.assert_array_equal(jp._empirical_loss(joint, penalties), penalties)
+
+
+def test_projection_selects_empirical_loss_after_context_marginalization(prior, tmp_path):
+    coupled = jp.JunctionPrior.from_counts(tmp_path, species="human", locus="TRB", projection="empirical-loss")
+    assert prior.projection == "gram"
+    np.testing.assert_array_equal(coupled.joints, prior.joints)
+    joint = prior.amino_acid_joint(length=3, pos=1, previous_aa="C")
+    np.testing.assert_array_equal(prior.project_cost(joint), jp._gram(joint))
+    expected = coupled.scale * jp._empirical_loss(joint, coupled._penalties)
+    np.testing.assert_allclose(coupled.endpoint_rows("CLA")[1], expected[jp.STANDARD.index("L")])
+    pooled = coupled.scale * coupled.project_cost(coupled.amino_acid_joint())
+    mask = ~np.eye(len(jp.STANDARD), dtype=bool)
+    assert pooled[mask].mean() == pytest.approx(coupled._penalties[mask].mean())

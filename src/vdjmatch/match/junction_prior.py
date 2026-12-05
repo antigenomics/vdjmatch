@@ -6,7 +6,8 @@ represents alternatives drawn in that context. Time is fixed to one expected
 actual base change at stationarity; it is not a measured rearrangement or
 somatic mutation rate. Summing the coupled joint over synonymous codons
 gives residue-pair probabilities. Marginalize uncertain context *before*
-converting the residue joint to a Gram cost in bits.
+projecting the residue joint to Gram costs in bits or expected empirical
+VDJAM substitution penalties.
 """
 from __future__ import annotations
 
@@ -62,6 +63,32 @@ def _gram(joint):
     return np.maximum(result, 0)
 
 
+def _empirical_loss(joint, penalties):
+    """Expected VDJAM loss under maximal overlap, with independent residual draws.
+
+    Each joint row gives the alternatives conditional on its observed residue.
+    The common mass of two such rows is matched at zero cost. For the residual
+    mass delta, the expected loss is positive.T @ penalties @ negative / delta,
+    where positive and negative are the two disjoint residual measures.
+    """
+    mass = joint.sum(axis=1, keepdims=True)
+    if not np.isfinite(mass).all() or (mass <= 0).any() or (joint < 0).any():
+        raise ValueError("empirical loss requires nonnegative joint mass and a positive mass for each residue")
+    conditional = joint / mass
+    a, b = np.triu_indices(len(joint), k=1)
+    difference = conditional[a] - conditional[b]
+    positive = np.maximum(difference, 0)
+    negative = np.maximum(-difference, 0)
+    delta = np.abs(difference).sum(axis=1, keepdims=True) / 2
+    # Normalize only one residual: the other carries the probability delta of
+    # entering the unmatched part. Equal rows have two identically zero residuals.
+    np.divide(positive, delta, out=positive, where=delta > 0)
+    losses = np.sum((positive @ penalties) * negative, axis=1)
+    out = np.zeros_like(conditional)
+    out[a, b] = out[b, a] = losses
+    return out
+
+
 def _origin(code):
     # The two germline flanks share a prior. Keep D and the two TRB inserts distinct.
     return "F" if code in {"V", "J"} else code
@@ -86,7 +113,7 @@ class JunctionPrior:
     """One species and locus, fitted from the original annotated junction count tables."""
 
     @classmethod
-    def from_counts(cls, directory, *, species, locus):
+    def from_counts(cls, directory, *, species, locus, projection="gram"):
         """Read the three sufficient-statistic tables from one junction fitting run."""
         codons, bases, translations = _genetic_code()
         codon_index = {c: i for i, c in enumerate(codons)}
@@ -142,9 +169,9 @@ class JunctionPrior:
                 support[key][context] += count
         if not support:
             raise ValueError(f"no positional counts for {species} {locus}")
-        return cls(joints, context_ids, support)
+        return cls(joints, context_ids, support, projection=projection)
 
-    def __init__(self, joints, context_ids, support):
+    def __init__(self, joints, context_ids, support, *, projection="gram"):
         from .scoring import load_vdjam
 
         self.contexts = tuple(context_ids)
@@ -154,11 +181,23 @@ class JunctionPrior:
             key: (np.array(list(counts), dtype=int), np.array(list(counts.values()), dtype=float))
             for key, counts in support.items()
         }
-        pooled = _gram(self.amino_acid_joint())
+        if projection not in {"gram", "empirical-loss"}:
+            raise ValueError("projection must be gram or empirical-loss")
+        self.projection = projection
         original = load_vdjam()
-        reference_mean = np.mean([original.penalty(a, b) for a in STANDARD for b in STANDARD if a != b])
-        self.scale = float(reference_mean / pooled[~np.eye(len(STANDARD), dtype=bool)].mean())
+        self._penalties = np.array([[original.penalty(a, b) for b in STANDARD] for a in STANDARD])
+        mismatches = ~np.eye(len(STANDARD), dtype=bool)
+        pooled_mean = self.project_cost(self.amino_acid_joint())[mismatches].mean()
+        if pooled_mean <= 0:
+            raise ValueError("the pooled residue projection has no positive mismatch loss for scale calibration")
+        self.scale = float(self._penalties[mismatches].mean() / pooled_mean)
         self._costs = {}
+
+    def project_cost(self, joint):
+        """Return the unscaled residue loss matrix for a context-marginalized joint."""
+        if self.projection == "empirical-loss":
+            return _empirical_loss(joint, self._penalties)
+        return _gram(joint)
 
     def amino_acid_joint(self, *, length=None, pos=None, previous_aa=None,
                          previous_nt=None, origin_triplet=None):
@@ -200,7 +239,7 @@ class JunctionPrior:
         if key not in self._costs:
             joint = self.amino_acid_joint(length=length, pos=pos, previous_aa=previous_aa,
                                           previous_nt=previous_nt, origin_triplet=origin)
-            self._costs[key] = self.scale * _gram(joint)
+            self._costs[key] = self.scale * self.project_cost(joint)
         return self._costs[key]
 
     def endpoint_rows(self, junction_aa, *, junction_nt=None, origin_triplets=None):
