@@ -25,14 +25,7 @@ def test_the_quarter_median_offset_is_one_number_per_query():
     assert np.isfinite(offset).all()
 
 
-def test_the_offset_cannot_change_any_within_query_decision():
-    """Audit B5/C3, closed by arithmetic: a per-query constant is not a ranking term.
-
-    Every target of one query is shifted by the same number, so the winner, the full
-    ordering and every tie survive it exactly. What it does change is the absolute score,
-    and therefore every cutoff and every E-value calibrated against one -- which is why it
-    cannot simply be deleted from a frozen scorer without recalibrating.
-    """
+def test_common_offset_preserves_well_separated_target_ranks_and_moves_cutoffs():
     shifted = SCORES + median_offset(SCORES)
     for before, after in zip(SCORES, shifted):
         finite = np.isfinite(before)
@@ -41,6 +34,19 @@ def test_the_offset_cannot_change_any_within_query_decision():
         assert np.array_equal(before == before.max(), after == after.max())
     # It does move the absolute score, so a cutoff cannot be carried across the change.
     assert not np.allclose(SCORES[np.isfinite(SCORES)], shifted[np.isfinite(SCORES)])
+
+
+def test_historical_reference_balanced_ranks_precede_median_offset():
+    import polars as pl
+    from vdjmatch.cli.score import _collect_neighborhood
+
+    scores = np.array([[-12.0, -12.0, -12.0, np.nextafter(1.0, 0), 1.0]])
+    blocks = [(np.array([0]), scores, median_offset(scores))]
+    exported, calls = _collect_neighborhood(
+        pl.DataFrame({"query_id": ["q"]}), blocks, list("ABCDE"), None, maxima_only=False)
+    assert exported[0, 3] == exported[0, 4] == 4.0
+    assert calls["target"].item() == "E"
+    assert calls["tied"].item() is False
 
 
 def test_the_offset_is_a_quarter_of_the_median_and_is_zero_without_support():

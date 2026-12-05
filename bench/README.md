@@ -9,7 +9,7 @@ the original comparison tree with `git show 6a69e91d:bench/<path>`.
 `EXTERNAL_TOOLS.md` records the historical tool environments. The wheel and
 source distribution exclude this directory.
 
-## Figure 2 codon-step costs
+## Historical codon-step retrieval costs
 
 `python3 bench/audit_codon_costs.py path/to/retrieval-costs.tsv` checks all
 400 cells of the supplementary `vdjamr` column against the standard genetic

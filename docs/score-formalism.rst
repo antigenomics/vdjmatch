@@ -45,6 +45,23 @@ exists at :math:`\lambda=0.002139` for the raw integer similarity scores.
 The assay alignment uses the nonnegative substitution costs derived from that table. ``vdjmatch matrix-scale``
 reports the scale of any table.
 
+The source-precision static geometry in the development version computes
+:math:`100(S_{aa}+S_{bb}-2S_{ab})` directly from the original similarities
+in binary64. Native ``dist`` and ``score`` use these costs for each junction
+position and aligned V region. The conditional score used in the functional
+assays additionally takes ``--junction-prior`` and projects an origin- and
+context-specific loss at each endpoint. The tagged 1.5.2 release rounds
+similarities to integer centi-units before forming substitution costs.
+Its exact wheel reproduces the published static baseline.
+
+One deliberately fixed scale of 1,885 native units determines the gap
+charge and corresponds to four deployed units. The neighbourhood reducer
+and ``dist`` report deployed units. The competitive reducer selected by
+``score`` without ``--neighborhood`` uses the 1.5.2 integer geometry and
+its matching native-unit evidence rule. The neighborhood score records
+source-precision geometry in its calibration manifest and requires a
+seqtree build providing the float64 endpoint kernel.
+
 The historical retrieval comparison used a separate genetic-code cost
 labelled VDJAMr. For distinct residues :math:`a,b`, let :math:`n_a,n_b` count
 their synonymous codons and :math:`e_{ab}` count codon pairs that differ at
@@ -958,7 +975,12 @@ chains, each reference source contributes unit total mass to the keys
 it reports in each fixed target or competing pool. Sum contributions
 at shared keys and normalize known-key weights to mean one. Keys with
 missing source labels use unit weight. The query's score subtracts one
-quarter of its median finite target score.
+quarter of its median finite target score. This historical arm determines
+the winner and exact ties before subtracting the per-query offset.
+Two distinct scores can become equal in binary64 after that subtraction,
+so its recorded calls use the original comparison. The junction-conditioned
+scorer has no median offset. It compares the final binary64 scores
+directly and retains equality at the maximum as a tie.
 
 For linked pairs, use unit key weights and combine linked evidence with
 twice the weaker same-target marginal. The median offset uses only the
@@ -1079,12 +1101,15 @@ procedure uses matched mock panels to test library-level enrichment.
 The benchmark alignment and rank weights
 ----------------------------------------
 
-The TCRvdb, measured NLV and three-target assignment recipe uses
+The measured TCRvdb, NLV and three-target assignment recipe uses
 ``--neighborhood inverse-rank --score-matrix vdjam --score-regions cdr12-fmu
---score-position-weighting auto``. For each chain let :math:`A_{ab}` be the
-VDJAM similarity multiplied by 100 and rounded, and let
-:math:`\delta(a,b)=\max(0,A_{aa}+A_{bb}-2A_{ab})`. The maximum packaged
-cost :math:`G=1885` sets the gap and reporting scales.
+--score-position-weighting auto --junction-prior DIRECTORY``. The three
+species/locus count files in that directory define the conditional model.
+For original empirical similarities :math:`S_{ab}`, the source penalty is
+:math:`M_{ab}=100(S_{aa}+S_{bb}-2S_{ab})`. An endpoint in context :math:`h`
+contributes :math:`C_h(a,b)=M_{ab}E_h(a,b)/E_*(a,b)`, where :math:`E_h`
+and :math:`E_*` are the conditional and pooled expected empirical losses
+derived below. The fixed scale :math:`G=1885` sets gap and reporting units.
 
 Trim three residues from the start and two from the end of each junction.
 For a shorter core of length :math:`l` and a longer core of length
@@ -1097,17 +1122,16 @@ With equally long cores the alignment is position by position.
 
 .. math::
 
-   D_J = Gg + \left\lfloor\frac{1}{100}
-         \min_b\sum_{j=1}^l\max(W^x_j,W^y_{\pi_b(j)})
-         \delta(x_j,y_{\pi_b(j)})\right\rfloor ,
-   \qquad D = \frac{4}{G}(3D_J+D_V).
+   D_J = Gg + \min_b\sum_{j=1}^l\max(W^x_j,W^y_k)
+         \frac{C_{h^x_j}(x_j,y_k)+C_{h^y_k}(x_j,y_k)}{2},
+   \qquad k=\pi_b(j),\qquad D = \frac{4}{G}(3D_J+D_V).
 
-TRA uses integer position weights of 100. On human TRB the scorer
-multiplies the non-germline probability by positional informativeness,
-normalizes to a core mean of one, then converts to hundredths, with a
-minimum of one. The germline cost :math:`D_V` adds substitution costs
-in aligned CDR1 and CDR2 to the rounded sum of MHC-contact framework
-costs. These framework positions have contact support in at least ten
+TRA uses unit position weights. On human TRB the scorer multiplies
+the non-germline probability by positional informativeness, normalizes
+to a core mean of one and applies a minimum weight of 0.01.
+The germline cost :math:`D_V` adds the original empirical substitution
+costs in aligned CDR1 and CDR2 to the weighted sum across the MHC-facing
+framework. These framework positions have contact support in at least ten
 structures, with weights proportional to contact count plus one half
 and normalized to mean one. Linked pairs sum the distances to the two
 chains of the same reference pair.
@@ -1132,12 +1156,116 @@ Here :math:`u=1` distance unit per bit. With no other-peptide pool set
 that pMHC. Separate target keys at the same distance visit the same
 inclusive ball at each occupied rank.
 
-An inspection that continues after each rank with probability :math:`t`
-reaches rank :math:`i` with probability :math:`t^{i-1}`. Averaging over a
-uniform continuation probability gives :math:`\int_0^1t^{i-1}dt=1/i`.
-Dividing the expected sum of the visited scores by the expected number
-of visits gives the released weights. This interpretation assumes a
-uniform continuation law. The local distance discount is exponential,
+For a fixed query and :math:`N` independent target keys with a continuous
+distance distribution :math:`F`, the target mass within the radius of rank
+:math:`i` satisfies :math:`F(r_i)\sim\mathrm{Beta}(i,N+1-i)`.
+The expectation of its natural logarithm is :math:`\psi(i)-\psi(N+1)`,
+where :math:`\psi` is the digamma function. Consecutive expectations differ
+by :math:`\psi(i+1)-\psi(i)=1/i`. The rank weights average local scores
+over these expected logarithmic mass increments. The fixed database may
+contain dependencies and discrete distances. See equation 17 in
+`Kraskov et al. <https://arxiv.org/pdf/cond-mat/0305641#page=4>`_.
+
+With distinct distances, each level has multiplicity one. If a level
+occupies scored ranks :math:`a,\ldots,b`, it contributes its local score
+once with weight :math:`(H_b-H_{a-1})/H_m`, where :math:`H_0=0` and
+:math:`H_j=\sum_{k=1}^j1/k`. The counts and mean distance include the
+whole population at that level, including ties extending beyond the last
+scored rank. This grouping preserves the exact rank sum and requires no
+ordering of equal-cost keys. The local distance discount is exponential,
 :math:`2^{s_i/u}=E_i\exp[-(\ln 2)\mu_i/u]`. Rank weights combine
 neighbourhoods and the distance factor penalizes distant templates within
 each neighbourhood.
+
+Junction-conditioned research score
+-----------------------------------
+
+The measured functional assays use ``score --junction-prior DIRECTORY``
+with the pair-relative loss projection by default. This option uses nucleotide and codon
+counts from observed junctions. It requires the native endpoint-penalty
+operation in seqtree. The directory supplies ``transitions.tsv``,
+``codon-origin-counts.tsv`` and ``position-origin-context.tsv``. The
+run manifest identifies the inputs by digest. V-loop and gap costs retain
+their frozen VDJAM units. The dynamic substitution charge can exceed any
+single entry in the frozen table.
+
+Within each species and locus, condition on the three bases' origins and
+the preceding coding nucleotide. V and J share the flank prior. TRA has
+one insertion. TRB distinguishes the two insertions and the D segment.
+Separate categories retain mixed codons and unresolved origin. In an
+amino-acid-only search the observed junction length, position and preceding
+amino acid determine the mixture over compatible empirical contexts.
+
+For base :math:`b` at origin :math:`o` after base :math:`u`, let
+:math:`n_o(u,b)` count the observed transitions in coding direction.
+Let :math:`f(b)` be the pooled base frequency in this species and locus.
+The transition estimate is :math:`T_o(b\mid u) =
+(n_o(u,b)+f(b))/(\sum_v n_o(u,v)+1)`. For codon :math:`c=xyz` in
+context :math:`h=(o_1,o_2,o_3,u)`, multiply
+:math:`T_{o_1}(x\mid u) T_{o_2}(y\mid x) T_{o_3}(z\mid y)` and
+normalize over the 61 sense codons to obtain :math:`m_h(c)`. With
+:math:`N_h(c)` observed codons, the fitted distribution is
+:math:`\pi_h(c)=(N_h(c)+m_h(c))/(\sum_d N_h(d)+1)`. Thus observed
+synonymous codon usage enters directly. These frequencies describe the
+sampled repertoires, including selection. Each smoothing step adds one
+observation in total.
+
+Let :math:`\pi(c)` be the fitted sense-codon distribution for a context.
+At each codon position redraw the nucleotide conditional on the other two
+bases under :math:`\pi`. Scale this reversible continuous-time process
+to one expected base change at stationarity. This defines a coupling of
+alternative codons. The assay does not estimate its time parameter.
+Sum the resulting joint probabilities over synonymous codons, and average
+over unknown contexts before taking logarithms. For the resulting joint
+:math:`J`, the endpoint penalty for residues :math:`a,b` is
+
+.. math::
+
+   D(a,b)=\log_2\frac{J_{aa}J_{bb}}{J_{ab}^2}.
+
+One factor per species and locus matches the pooled mean penalty for the
+190 distinct canonical substitutions to the frozen VDJAM mean. Each aligned
+substitution uses the mean of its two endpoint penalties. Position weighting
+can multiply that mean by the existing N/NDN positional weight before gap
+placement. With ``--score-position-weighting uniform`` only the conditional
+substitution cost varies. With ``--score-position-weighting ndn`` both
+chains use the positional weight. Target ranks, hit-list masking and the
+neighbourhood score use the same rules as the frozen comparison.
+
+The research path carries float64 endpoint costs through position weighting,
+gap minimization, neighbour selection and target scoring. It normalizes each
+trimmed position profile to mean one before applying the existing minimum
+weight of 0.01. Exact identities cost zero. Distinct substitutions retain
+distinct fitted costs whenever their float64 estimates differ. Whole alignments
+can still have equal total costs. The released comparator retains its published
+VDJAM scale and integer geometry.
+
+The unified ``--junction-projection empirical-loss`` uses the 2018 empirical
+VDJAM penalties to score alternatives under the same fitted joint. Normalize
+row :math:`a` of :math:`J` to obtain :math:`p`, and row :math:`b` to obtain
+:math:`q`. Match their common mass at each identical residue, which costs zero.
+With the remaining mass :math:`\delta=\tfrac12\sum_k |p_k-q_k|`, draw
+independently from the two residual distributions. If :math:`M` is the
+empirical VDJAM penalty table and the positive part is taken elementwise,
+the expected cost at this endpoint is
+
+.. math::
+
+   D(a,b) = (p-q)_+^\mathsf{T} M (q-p)_+ / \delta .
+
+Equal rows have zero cost. Point masses on :math:`a,b` recover
+:math:`M_{ab}`. The same pooled scale convention and endpoint averaging
+apply. The coupling maximizes exact agreements between alternatives. The
+independent residual draws specify how the remaining probability pays
+the empirical penalty. See the discrete construction in
+`Jacob, O’Leary and Atchadé (2020) <https://doi.org/10.1111/rssb.12336>`_.
+
+
+The pair-relative projection
+(``--junction-projection pair-relative-loss``) preserves each empirical
+substitution cost at the species/locus mean context. If :math:`D_h(a,b)`
+is the conditional expected loss and :math:`D_*(a,b)` is the loss obtained
+from the pooled joint law, the endpoint costs
+:math:`M_{ab}D_h(a,b)/D_*(a,b)`. A pooled loss of zero supplies a neutral
+ratio of one. Identical residues retain a zero cost. This projection has
+no additional scale parameter.

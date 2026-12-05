@@ -11,13 +11,47 @@ from __future__ import annotations
 import os
 from importlib import resources
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import numpy as np
+
 from seqtree import SubstitutionMatrix, amino_acids
 
 DEFAULT_SCALE = 100  # float similarity -> integer grid
+STANDARD_RESIDUES = "ACDEFGHIKLMNPQRSTVWY"
 
 
 def _vdjam_path() -> os.PathLike:
     return resources.files("vdjmatch.resources") / "vdjam.txt"
+
+
+def _read_vdjam(path):
+    sim: dict[tuple[str, str], float] = {}
+    with open(path or _vdjam_path()) as fh:
+        next(fh)  # header: aa.1 aa.2 score
+        for line in fh:
+            a, b, s = line.split()
+            sim[a, b] = float(s)
+    return sim
+
+
+def load_vdjam_penalties() -> np.ndarray:
+    """Canonical float64 VDJAM penalties in STANDARD_RESIDUES order and native centi-units.
+
+    Apply the Gram formula to the original empirical similarities, then convert
+    to the units used by the alignment. The published integer scorer separately
+    rounds each similarity before applying the same formula.
+    """
+    import numpy as np
+
+    sim = _read_vdjam(None)
+    matrix = np.array([[sim[a, b] for b in STANDARD_RESIDUES] for a in STANDARD_RESIDUES])
+    diagonal = matrix.diagonal()
+    costs = (diagonal[:, None] + diagonal[None, :] - 2 * matrix) * DEFAULT_SCALE
+    if not np.isfinite(costs).all() or not np.array_equal(costs, costs.T) or np.any(costs < 0):
+        raise ValueError("the empirical VDJAM table must give finite symmetric nonnegative penalties")
+    return costs
 
 
 def load_vdjam(path: str | os.PathLike | None = None, scale: int = DEFAULT_SCALE) -> SubstitutionMatrix:
@@ -27,13 +61,7 @@ def load_vdjam(path: str | os.PathLike | None = None, scale: int = DEFAULT_SCALE
         path: VDJAM ``aa.1 aa.2 score`` TSV (default: bundled ``vdjam.txt``).
         scale: integer scale factor applied to the float similarities.
     """
-    src = path or _vdjam_path()
-    sim: dict[tuple[str, str], float] = {}
-    with open(src) as fh:
-        next(fh)  # header: aa.1 aa.2 score
-        for line in fh:
-            a, b, s = line.split()
-            sim[(a, b)] = float(s)
+    sim = _read_vdjam(path)
     diag = [v for (a, b), v in sim.items() if a == b]
     lo = round(scale * min(sim.values()))
     hi = round(scale * (sum(diag) / len(diag)))  # mean self-similarity for neutral fill
@@ -92,9 +120,6 @@ def load_cost_table(path: str | os.PathLike) -> "list[list[int]]":
         raise ValueError("a substitution cost table must be zero on the diagonal")
 
     return pad_cost_table(cost)
-
-
-STANDARD_RESIDUES = "ACDEFGHIKLMNPQRSTVWY"
 
 
 def pad_cost_table(cost: "dict[tuple[str, str], int]") -> "list[list[int]]":

@@ -63,7 +63,7 @@ def main(args):
     import polars as pl
 
     from ..match.geometry import (distance_matrix, paired_distance_matrix,
-                                  precompute_v_loop_distances)
+                                  precompute_v_loop_distances, static_endpoint_rows)
     from ..match.score_rule import (block_extras, deployed_scale, junction_shaping,
                                     loci_for, profiles_or_flat)
 
@@ -77,7 +77,7 @@ def main(args):
 
     matrix = resolve_matrix(args.score_matrix or DEFAULT_RULE["matrix"], args.species, args.locus)
     context = precompute_v_loop_distances(species=args.species, matrix=matrix, v_regions=args.score_regions,
-                                          mhc_class=args.score_mhc_class)
+                                          mhc_class=args.score_mhc_class, continuous_vdjam=matrix == "vdjam")
     scale = deployed_scale(context)
     loci = loci_for(chains)
     shaped = junction_shaping(args.score_position_weighting, args.species, loci)
@@ -95,6 +95,10 @@ def main(args):
     geometry = paired_distance_matrix if len(chains) == 2 else distance_matrix
     options = dict(species=args.species, threads=args.threads,
                    v_loop_distances=context, matrix=matrix, allow_short=True)
+    if matrix == "vdjam":
+        names = ("endpoint_costs",) if len(chains) == 1 else ("endpoint_costs_alpha", "endpoint_costs_beta")
+        options.update({name: (None, static_endpoint_rows(seq, context["costs"]))
+                        for name, seq in zip(names, ref_seq, strict=True)})
     step = max(1, PLANE_CELLS // reference.height)
     parts = []
     for start in range(0, queries.height, step):
@@ -107,7 +111,12 @@ def main(args):
                    for c in range(len(chains))],
             reference=reference_profiles)
         plane = np.asarray(geometry(*block_query, *ref_seq, *block_v, *ref_v,
-                                    **options, **extras), dtype=float) * scale
+                                    **options, **extras), dtype=float)
+        if matrix == "vdjam":
+            # Use the same exactly representable divisor as the target scorer.
+            plane /= context["distance_units"][0] / 4
+        else:
+            plane *= scale
         if args.radius is None:
             rows, cols = np.nonzero(np.isfinite(plane))
         else:
