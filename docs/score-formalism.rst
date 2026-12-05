@@ -1141,3 +1141,43 @@ uniform continuation law. The local distance discount is exponential,
 :math:`2^{s_i/u}=E_i\exp[-(\ln 2)\mu_i/u]`. Rank weights combine
 neighbourhoods and the distance factor penalizes distant templates within
 each neighbourhood.
+
+Junction-conditioned research score
+-----------------------------------
+
+The optional ``score --junction-prior DIRECTORY`` uses nucleotide and codon
+counts from observed junctions. It requires the native endpoint-penalty
+operation in seqtree. The directory supplies ``transitions.tsv``,
+``codon-origin-counts.tsv`` and ``position-origin-context.tsv``. The
+run manifest identifies the inputs by digest. V-loop and gap costs retain
+their frozen VDJAM units. The dynamic substitution charge can exceed any
+single entry in the frozen table.
+
+Within each species and locus, condition on the three bases' origins and
+the preceding coding nucleotide. V and J share the flank prior. TRA has
+one insertion. TRB distinguishes the two insertions and the D segment.
+Separate categories retain mixed codons and unresolved origin. In an
+amino-acid-only search the observed junction length, position and preceding
+amino acid determine the mixture over compatible empirical contexts.
+
+Let :math:`\pi(c)` be the fitted sense-codon distribution for a context.
+At each codon position redraw the nucleotide conditional on the other two
+bases under :math:`\pi`. Scale this reversible continuous-time process
+to one expected base change at stationarity. This defines a coupling of
+alternative codons. The assay does not estimate its time parameter.
+Sum the resulting joint probabilities over synonymous codons, and average
+over unknown contexts before taking logarithms. For the resulting joint
+:math:`J`, the endpoint penalty for residues :math:`a,b` is
+
+.. math::
+
+   D(a,b)=\log_2\frac{J_{aa}J_{bb}}{J_{ab}^2}.
+
+One factor per species and locus matches the pooled mean penalty for the
+190 distinct canonical substitutions to the frozen VDJAM mean. Each aligned
+substitution uses the mean of its two endpoint penalties. Position weighting
+can multiply that mean by the existing N/NDN positional weight before gap
+placement. With ``--score-position-weighting uniform`` only the conditional
+substitution cost varies. With ``--score-position-weighting ndn`` both
+chains use the positional weight. Target ranks, hit-list masking and the
+neighbourhood score use the same rules as the frozen comparison.

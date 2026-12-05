@@ -76,6 +76,8 @@ def register(subparsers):
                         help="Export complete-query winner scores and ties without the per-target matrix")
     parser.add_argument("--neighborhood", choices=NEIGHBORHOOD_ARMS,
                         help="Experimental unweighted catalogue enrichment with native CDR1/2/3 distances")
+    parser.add_argument("--junction-prior", type=Path,
+                        help="Directory of observed junction counts for context-dependent CDR3 substitution costs")
     parser.add_argument("--neighborhood-distance", choices=("native", "hamming", "levenshtein", "edit-bridge", "affine-cdr3"),
                         help="Distance for the experimental neighborhood replay (default: native)")
     parser.add_argument("--neighborhood-cost-table", type=Path,
@@ -301,6 +303,28 @@ def _coded(codes, sequences, missing=-1):
     return np.fromiter((codes.get(name, missing) for name in sequences), dtype=np.int64, count=len(sequences))
 
 
+def _endpoint_penalties(prior, junctions):
+    """Pack canonical endpoint rows for the native codec after the benchmark junction trim."""
+    import numpy as np
+    from seqtree import amino_acids
+    from ..match.scoring import STANDARD_RESIDUES
+
+    order = amino_acids()
+    columns = [order.index(aa) for aa in STANDARD_RESIDUES]
+    n = sum(max(0, len(seq) - 5) for seq in junctions)
+    packed = np.zeros((n, len(order)), dtype=np.int32)
+    offset = 0
+    # Limit temporary float rows; the full reference array is reused for every query block.
+    for start in range(0, len(junctions), 4096):
+        rows = prior.endpoint_rows_batch(junctions[start:start + 4096])
+        core = np.concatenate([r[3:-2] for r in rows])
+        if not np.isfinite(core).all() or core.min(initial=0) < 0 or core.max(initial=0) > np.iinfo(np.int32).max:
+            raise ValueError("invalid junction endpoint cost")
+        packed[offset:offset + len(core), columns] = np.rint(core).astype(np.int32)
+        offset += len(core)
+    return packed
+
+
 def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns, locus, native_only=False,
                      scoring_geometry="native", affine_options=None, cost_table_scale=None,
                      position_weighting="uniform", interface_weight=0.0):
@@ -335,6 +359,9 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     # The reference side does not change between blocks, so its profiles are built once.
     reference_profiles = [profiles_or_flat(shaped[c], refs[c], ref_alleles[c], loci[c])
                           for c in range(len(chains))]
+    priors = context.get("junction_priors")
+    if priors:
+        ref_costs = [_endpoint_penalties(priors[lane], refs[c]) for c, lane in enumerate(loci)]
     if cost_table_scale is not None and not eligible.is_empty():
         bound = 0
         for chain, sequences in zip(chains, refs, strict=True):
@@ -358,6 +385,10 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
                 query=[profiles_or_flat(shaped[c], sequences[c], alleles[c], loci[c])
                        for c in range(len(chains))],
                 reference=reference_profiles)
+            if priors:
+                names = ["endpoint_costs"] if len(chains) == 1 else ["endpoint_costs_alpha", "endpoint_costs_beta"]
+                for c, name in enumerate(names):
+                    extras[name] = (_endpoint_penalties(priors[loci[c]], sequences[c]), ref_costs[c])
             native = distance(*sequences, *refs, *alleles, *ref_alleles,
                               **native_options, **extras).astype(float)
         else:
@@ -938,6 +969,15 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
         "maximum_substitution_cost": context["distance_units"][0],
     }
 
+    if "junction_prior_sha256" in context:
+        from ..match import junction_prior
+        geometry["junction_prior"] = {
+            "counts_sha256": context["junction_prior_sha256"],
+            "derivation_sha256": sha256(Path(junction_prior.__file__)),
+            "evidence": "junction length, position and preceding amino acid",
+            "scale": {lane: prior.scale for lane, prior in context["junction_priors"].items()},
+        }
+
     return {
         "species": species, "locus": locus, "reference_population": reference_population,
         "tie_policy": tie_policy,
@@ -1042,6 +1082,20 @@ def main(args):
     context = precompute_v_loop_distances(species=species, v_regions=regions,
                                           mhc_class=getattr(args, "score_mhc_class", None),
                                           **({"matrix": table} if table is not None else {}))
+    prior_dir = getattr(args, "junction_prior", None)
+    if prior_dir is not None:
+        from ..match.junction_prior import JunctionPrior
+        from ..match.score_rule import loci_for
+        from ..db.cache import sha256
+        if not neighborhood or (distance_rule or "native") != "native" or table != "vdjam":
+            raise ValueError("--junction-prior requires a native vdjam neighborhood search")
+        context["junction_priors"] = {
+            lane: JunctionPrior.from_counts(prior_dir, species=species, locus=lane) for lane in loci_for(chains)
+        }
+        context["junction_prior_sha256"] = {
+            filename: sha256(prior_dir / filename)
+            for filename in ("transitions.tsv", "codon-origin-counts.tsv", "position-origin-context.tsv")
+        }
     weighting = getattr(args, "score_position_weighting", "uniform")
     if weighting == "auto" and (distance_rule or "native") != "native":
         # `auto` means "shape the junction where it applies". A substituted geometry --

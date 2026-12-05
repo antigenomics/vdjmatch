@@ -809,7 +809,7 @@ def _trimmed_weight_rows(sequences, profiles, ctrim):
     return rows
 
 
-def distance_matrix(queries, references, query_v, reference_v, *, species='human', threads=1, return_cdr3=False, ctrim=2, v_loop_weight=1, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='clipped', v_loop_distances=None, v_regions=None, allow_short=False, query_profiles=None, reference_profiles=None):
+def distance_matrix(queries, references, query_v, reference_v, *, species='human', threads=1, return_cdr3=False, ctrim=2, v_loop_weight=1, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='clipped', v_loop_distances=None, v_regions=None, allow_short=False, query_profiles=None, reference_profiles=None, endpoint_costs=None):
     """Junction and V-loop distances in a bounded native batch, maximum64MiB output.
 
     Exact alleles are used; a missing allele suffix explicitly means *01, as in the
@@ -850,6 +850,8 @@ def distance_matrix(queries, references, query_v, reference_v, *, species='human
         return (out,out.copy()) if return_cdr3 else out
     # Integer similarities -d produce exactly2*d under seqtree's Gram transform.
     options=_cdr3_options(threads,d,ctrim,v_loop_distances)
+    if endpoint_costs is not None:
+        options['query_penalties'], options['reference_penalties'] = endpoint_costs
     qt=[s[3:-ctrim] for s in queries]; rt=[s[3:-ctrim] for s in references]
     if query_profiles is None and reference_profiles is None:
         cdr3=np.array(gapblock.score_matrix(qt,rt,**options),copy=True)
@@ -1382,7 +1384,7 @@ def paired_distance_matrix(query_alpha, query_beta, reference_alpha, reference_b
                            stem_depth=0, stem_weight=1.0, matrix='clipped',v_loop_distances=None, v_regions=None, allow_short=False,
                            query_profiles_alpha=None, query_profiles_beta=None,
                            reference_profiles_alpha=None, reference_profiles_beta=None,
-                           interface_weight=0.0):
+                           interface_weight=0.0, endpoint_costs_alpha=None, endpoint_costs_beta=None):
     """Sum alpha/beta distances against the same ordered reference pairs.
 
     Each position identifies one linked receptor pair; independent marginal nearest
@@ -1416,9 +1418,9 @@ def paired_distance_matrix(query_alpha, query_beta, reference_alpha, reference_b
     shared=dict(species=species,threads=threads,ctrim=ctrim,v_loop_weight=v_loop_weight,
                 alphabet=alphabet,stem_depth=stem_depth,stem_weight=stem_weight,matrix=matrix,v_loop_distances=v_loop_distances,allow_short=allow_short)
     out=distance_matrix(qa,ra,qva,rva,query_profiles=query_profiles_alpha,
-                        reference_profiles=reference_profiles_alpha,**shared)
+                        reference_profiles=reference_profiles_alpha,endpoint_costs=endpoint_costs_alpha,**shared)
     out+=distance_matrix(qb,rb,qvb,rvb,query_profiles=query_profiles_beta,
-                         reference_profiles=reference_profiles_beta,**shared)
+                         reference_profiles=reference_profiles_beta,endpoint_costs=endpoint_costs_beta,**shared)
     if interface_weight:
         from .contacts import interface_distance
         costs=_prepared_costs(alphabet,matrix,v_loop_distances)
