@@ -113,7 +113,7 @@ class JunctionPrior:
     """One species and locus, fitted from the original annotated junction count tables."""
 
     @classmethod
-    def from_counts(cls, directory, *, species, locus, projection="gram"):
+    def from_counts(cls, directory, *, species, locus, projection="pair-relative-loss"):
         """Read the three sufficient-statistic tables from one junction fitting run."""
         codons, bases, translations = _genetic_code()
         codon_index = {c: i for i, c in enumerate(codons)}
@@ -171,8 +171,8 @@ class JunctionPrior:
             raise ValueError(f"no positional counts for {species} {locus}")
         return cls(joints, context_ids, support, projection=projection)
 
-    def __init__(self, joints, context_ids, support, *, projection="gram"):
-        from .scoring import load_vdjam
+    def __init__(self, joints, context_ids, support, *, projection="pair-relative-loss"):
+        from .scoring import load_vdjam_penalties
 
         self.contexts = tuple(context_ids)
         self.observed_origins = {code for origin, _ in self.contexts for code in origin}
@@ -184,8 +184,7 @@ class JunctionPrior:
         if projection not in {"gram", "empirical-loss", "pair-relative-loss"}:
             raise ValueError("projection must be gram, empirical-loss or pair-relative-loss")
         self.projection = projection
-        original = load_vdjam()
-        self._penalties = np.array([[original.penalty(a, b) for b in STANDARD] for a in STANDARD])
+        self._penalties = load_vdjam_penalties()
         mismatches = ~np.eye(len(STANDARD), dtype=bool)
         pooled = self.amino_acid_joint()
         if projection == "pair-relative-loss":

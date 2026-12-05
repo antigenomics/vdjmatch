@@ -1084,12 +1084,15 @@ procedure uses matched mock panels to test library-level enrichment.
 The benchmark alignment and rank weights
 ----------------------------------------
 
-The TCRvdb, measured NLV and three-target assignment recipe uses
+The measured TCRvdb, NLV and three-target assignment recipe uses
 ``--neighborhood inverse-rank --score-matrix vdjam --score-regions cdr12-fmu
---score-position-weighting auto``. For each chain let :math:`A_{ab}` be the
-VDJAM similarity multiplied by 100 and rounded, and let
-:math:`\delta(a,b)=\max(0,A_{aa}+A_{bb}-2A_{ab})`. The maximum packaged
-cost :math:`G=1885` sets the gap and reporting scales.
+--score-position-weighting auto --junction-prior DIRECTORY``. The three
+species/locus count files in that directory define the conditional model.
+For original empirical similarities :math:`S_{ab}`, the source penalty is
+:math:`M_{ab}=100(S_{aa}+S_{bb}-2S_{ab})`. An endpoint in context :math:`h`
+contributes :math:`C_h(a,b)=M_{ab}E_h(a,b)/E_*(a,b)`, where :math:`E_h`
+and :math:`E_*` are the conditional and pooled expected empirical losses
+derived below. The fixed scale :math:`G=1885` sets gap and reporting units.
 
 Trim three residues from the start and two from the end of each junction.
 For a shorter core of length :math:`l` and a longer core of length
@@ -1102,17 +1105,16 @@ With equally long cores the alignment is position by position.
 
 .. math::
 
-   D_J = Gg + \left\lfloor\frac{1}{100}
-         \min_b\sum_{j=1}^l\max(W^x_j,W^y_{\pi_b(j)})
-         \delta(x_j,y_{\pi_b(j)})\right\rfloor ,
-   \qquad D = \frac{4}{G}(3D_J+D_V).
+   D_J = Gg + \min_b\sum_{j=1}^l\max(W^x_j,W^y_k)
+         \frac{C_{h^x_j}(x_j,y_k)+C_{h^y_k}(x_j,y_k)}{2},
+   \qquad k=\pi_b(j),\qquad D = \frac{4}{G}(3D_J+D_V).
 
-TRA uses integer position weights of 100. On human TRB the scorer
-multiplies the non-germline probability by positional informativeness,
-normalizes to a core mean of one, then converts to hundredths, with a
-minimum of one. The germline cost :math:`D_V` adds substitution costs
-in aligned CDR1 and CDR2 to the rounded sum of MHC-contact framework
-costs. These framework positions have contact support in at least ten
+TRA uses unit position weights. On human TRB the scorer multiplies
+the non-germline probability by positional informativeness, normalizes
+to a core mean of one and applies a minimum weight of 0.01.
+The germline cost :math:`D_V` adds the original empirical substitution
+costs in aligned CDR1 and CDR2 to the weighted sum across the MHC-facing
+framework. These framework positions have contact support in at least ten
 structures, with weights proportional to contact count plus one half
 and normalized to mean one. Linked pairs sum the distances to the two
 chains of the same reference pair.
@@ -1161,7 +1163,8 @@ each neighbourhood.
 Junction-conditioned research score
 -----------------------------------
 
-The optional ``score --junction-prior DIRECTORY`` uses nucleotide and codon
+The measured functional assays use ``score --junction-prior DIRECTORY``
+with the pair-relative loss projection by default. This option uses nucleotide and codon
 counts from observed junctions. It requires the native endpoint-penalty
 operation in seqtree. The directory supplies ``transitions.tsv``,
 ``codon-origin-counts.tsv`` and ``position-origin-context.tsv``. The

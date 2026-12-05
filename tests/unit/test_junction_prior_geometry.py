@@ -45,3 +45,22 @@ def test_endpoint_scores_preserve_static_unit_costs_and_fractional_position_cost
     assert out.dtype == np.float64
     assert out[0, 1] == pytest.approx(expected)
     assert out[1, 0] == out[0, 1]
+
+
+def test_continuous_germline_costs_keep_source_similarity_and_contact_precision():
+    from vdjmatch.match.scoring import load_vdjam_penalties
+
+    context = geometry.precompute_v_loop_distances(species='human', matrix='vdjam',
+        v_regions='cdr12-fmu', continuous_vdjam=True)
+    alphabet = amino_acids()
+    costs = context['loop_costs']
+    canonical = [alphabet.index(aa) for aa in STANDARD_RESIDUES]
+    np.testing.assert_array_equal(costs[np.ix_(canonical, canonical)], load_vdjam_penalties())
+    model = {'a': {'cdr1': 'AC', 'cdr2':'', 'cdr25':''},
+             'b': {'cdr1': 'CA', 'cdr2':'', 'cdr25':''}}
+    grouped, _ = geometry._v_loop_groups(['a','b'], model, costs, column_weights=[1/3,1])
+    assert grouped.dtype == np.float64
+    assert grouped[0,1] == pytest.approx((4/3)*costs[alphabet.index('A'),alphabet.index('C')])
+    for _, values in context['tables'].values():
+        assert values.dtype == np.float64
+        assert np.any(values != np.rint(values))

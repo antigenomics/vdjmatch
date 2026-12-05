@@ -1,12 +1,13 @@
 """The research codon coupling, origin conditioning, and amino-acid-only projection."""
 from itertools import product
+from importlib import resources
 
 import numpy as np
 import polars as pl
 import pytest
 
 from vdjmatch.match import junction_prior as jp
-from vdjmatch.match.scoring import load_vdjam
+from vdjmatch.match.scoring import load_vdjam, load_vdjam_penalties
 
 
 @pytest.fixture
@@ -37,7 +38,7 @@ def prior(tmp_path):
     for name, rows in (("codon-origin-counts", codon_rows), ("transitions", transitions),
                        ("position-origin-context", positions)):
         pl.DataFrame(rows).write_csv(tmp_path / f"{name}.tsv", separator="\t")
-    return jp.JunctionPrior.from_counts(tmp_path, species="human", locus="TRB")
+    return jp.JunctionPrior.from_counts(tmp_path, species="human", locus="TRB", projection="gram")
 
 
 def test_coupling_preserves_fitted_amino_acid_marginal():
@@ -99,10 +100,26 @@ def test_endpoint_batch_and_known_nucleotide(prior):
 
 
 def test_native_unit_uses_canonical_pooled_costs(prior):
-    original = load_vdjam()
-    native_mean = np.mean([original.penalty(a, b) for a in jp.STANDARD for b in jp.STANDARD if a != b])
     pooled_cost = prior.scale * jp._gram(prior.amino_acid_joint())
-    assert pooled_cost[~np.eye(20, dtype=bool)].mean() == pytest.approx(native_mean)
+    assert pooled_cost[~np.eye(20, dtype=bool)].mean() == pytest.approx(599.8714718249439)
+
+
+def test_contextual_anchor_uses_source_precision_and_preserves_static_scorer(prior):
+    source = resources.files("vdjmatch.resources").joinpath("vdjam.txt").read_text()
+    scores = {(a, b): float(value) for a, b, value in (line.split() for line in source.splitlines()[1:])}
+    old = load_vdjam()
+    penalties = load_vdjam_penalties()
+    assert penalties.dtype == np.float64
+    for i, a in enumerate(jp.STANDARD):
+        for j, b in enumerate(jp.STANDARD):
+            aa, bb, ab = scores[a, a], scores[b, b], scores[a, b]
+            assert scores[b, a] == ab
+            assert penalties[i, j] == (aa + bb - 2 * ab) * 100
+            assert old.penalty(a, b) == round(aa * 100) + round(bb * 100) - 2 * round(ab * 100)
+    np.testing.assert_array_equal(prior._penalties, penalties)
+    np.testing.assert_array_equal(penalties.diagonal(), np.zeros(20))
+    assert penalties[jp.STANDARD.index("A"), jp.STANDARD.index("C")] == pytest.approx(655.4106250526274)
+    assert old.penalty("A", "C") == 655
 
 
 def test_empirical_loss_matches_explicit_joint_couplings():
@@ -126,9 +143,8 @@ def test_empirical_loss_matches_explicit_joint_couplings():
     assert np.all(actual >= 0)
 
 
-def test_empirical_loss_point_masses_recover_released_penalties():
-    original = load_vdjam()
-    penalties = np.array([[original.penalty(a, b) for b in jp.STANDARD] for a in jp.STANDARD])
+def test_empirical_loss_point_masses_recover_source_precision_penalties():
+    penalties = load_vdjam_penalties()
     joint = np.diag(np.arange(1, len(jp.STANDARD) + 1, dtype=float))
     np.testing.assert_array_equal(jp._empirical_loss(joint, penalties), penalties)
 
@@ -147,7 +163,8 @@ def test_projection_selects_empirical_loss_after_context_marginalization(prior, 
 
 
 def test_pair_relative_loss_recovers_each_pooled_penalty(prior, tmp_path):
-    coupled = jp.JunctionPrior.from_counts(tmp_path, species="human", locus="TRB", projection="pair-relative-loss")
+    coupled = jp.JunctionPrior.from_counts(tmp_path, species="human", locus="TRB")
+    assert coupled.projection == "pair-relative-loss"
     pooled = coupled.amino_acid_joint()
     np.testing.assert_array_equal(coupled.project_cost(pooled), coupled._penalties)
     assert coupled.scale == 1

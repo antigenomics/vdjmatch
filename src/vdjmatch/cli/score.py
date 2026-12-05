@@ -79,7 +79,7 @@ def register(subparsers):
     parser.add_argument("--junction-prior", type=Path,
                         help="Directory of observed junction counts for context-dependent CDR3 substitution costs")
     parser.add_argument("--junction-projection", choices=("gram", "empirical-loss", "pair-relative-loss"),
-                        help="How a fitted junction prior assigns amino-acid substitution costs")
+                        help="Projection of the fitted junction prior (default: pair-relative-loss)")
     parser.add_argument("--neighborhood-distance", choices=("native", "hamming", "levenshtein", "edit-bridge", "affine-cdr3"),
                         help="Distance for the experimental neighborhood replay (default: native)")
     parser.add_argument("--neighborhood-cost-table", type=Path,
@@ -364,7 +364,7 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     priors = context.get("junction_priors")
     if priors:
         ref_costs = [_endpoint_penalties(priors[lane], refs[c]) for c, lane in enumerate(loci)]
-    if cost_table_scale is not None and not eligible.is_empty():
+    if cost_table_scale is not None and not priors and not eligible.is_empty():
         bound = 0
         for chain, sequences in zip(chains, refs, strict=True):
             longest = max(max(map(len, sequences)), eligible["cdr3" + chain].str.len_chars().max())
@@ -964,7 +964,7 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
     matrix = context["matrix"]
     geometry = {
         "matrix": "custom" if isinstance(matrix, Path) else matrix,
-        "costs_sha256": digest(context["costs"].astype("<i4", copy=False).tobytes()).hexdigest(),
+        "costs_sha256": digest(context["costs"].astype("<f8" if "junction_prior_sha256" in context else "<i4", copy=False).tobytes()).hexdigest(),
         "v_regions": context["v_regions"],
         "mhc_class": context["mhc_class"],
         "distance": options.get("scoring_geometry", "native"),
@@ -978,7 +978,8 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
         geometry["fixed_gap_and_v_loop_scale"] = geometry.pop("maximum_substitution_cost")
         geometry["junction_prior"] = {
             "counts_sha256": context["junction_prior_sha256"],
-            "arithmetic": "float64 endpoints, position weights, gap minimization and rank input",
+            "arithmetic": "float64 source VDJAM, V regions, junction costs, position weights and ranking",
+            "empirical_costs_sha256": digest(context["loop_costs"].astype("<f8", copy=False).tobytes()).hexdigest(),
             "derivation_sha256": sha256(Path(junction_prior.__file__)),
             "evidence": "junction length, position and preceding amino acid",
             "projection": next(iter(context["junction_priors"].values())).projection,
@@ -1086,10 +1087,11 @@ def main(args):
     # chain's prior; resolve_matrix says so.
     score_matrix = resolve_matrix(score_matrix, species, locus)
     table = cost_table if cost_table is not None else score_matrix
+    prior_dir = getattr(args, "junction_prior", None)
     context = precompute_v_loop_distances(species=species, v_regions=regions,
                                           mhc_class=getattr(args, "score_mhc_class", None),
+                                          **({"continuous_vdjam": True} if prior_dir is not None and table == "vdjam" else {}),
                                           **({"matrix": table} if table is not None else {}))
-    prior_dir = getattr(args, "junction_prior", None)
     projection = getattr(args, "junction_projection", None)
     if projection and prior_dir is None:
         raise ValueError("--junction-projection requires --junction-prior")
@@ -1103,7 +1105,7 @@ def main(args):
             raise RuntimeError("--junction-prior requires seqtree with float64 endpoint-penalty support")
         context["junction_priors"] = {
             lane: JunctionPrior.from_counts(prior_dir, species=species, locus=lane,
-                                            projection=projection or "gram") for lane in loci_for(chains)
+                                            projection=projection or "pair-relative-loss") for lane in loci_for(chains)
         }
         context["junction_prior_sha256"] = {
             filename: sha256(prior_dir / filename)

@@ -512,7 +512,7 @@ def _distance_inputs(queries, references, query_v, reference_v, species, threads
 
 def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='clipped',
                                 v_regions='cdr12plus', contact_partner=None,
-                                contact_statistic='prevalence', mhc_class=None):
+                                contact_statistic='prevalence', mhc_class=None, continuous_vdjam=False):
     """Exact aligned V-loop costs for reuse within one annotation invocation.
 
     The small allele tables are immutable inputs to later population batches;
@@ -535,7 +535,23 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='cli
     if v_regions not in ('cdr12plus', 'cdr12plus-mhc'):
         cdr12_model = {v: dict(meta, cdr25='') for v, meta in model.items()}
     selected_model = cdr12_model if v_regions in ('cdr12', 'cdr12-fmu') else model
-    costs=_substitution_costs(alphabet,matrix)
+    if continuous_vdjam:
+        from .scoring import load_vdjam_penalties, STANDARD_RESIDUES
+        if matrix != "vdjam" or alphabet != "full":
+            raise ValueError("continuous VDJAM requires the full empirical VDJAM alphabet")
+        symbols = amino_acids()
+        columns = [symbols.index(a) for a in STANDARD_RESIDUES]
+        costs = np.zeros((len(symbols), len(symbols)), dtype=np.float64)
+        costs[np.ix_(columns, columns)] = load_vdjam_penalties()
+        # G fixes the gap and reporting units independently of the conditional table.
+        units = (1885, None)
+        native = {}
+    else:
+        costs = _substitution_costs(alphabet, matrix)
+        units = distance_units(costs)
+        native = {'count_matrix': SubstitutionMatrix.from_similarity((-3*costs).tolist()),
+                  'cdr3_matrix': SubstitutionMatrix.from_similarity((-costs).tolist())}
+    loop_costs = costs
     if _is_cost_table(matrix):
         width = max(len(row["cdr1"]) + len(row["cdr2"]) + len(row["cdr25"])
                     for row in selected_model.values())
@@ -567,15 +583,15 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='cli
                       for field in ('cdr1', 'cdr2', 'cdr25')}
             raw = column_weights(species, locus, contact_partner, widths,
                                  mhc_class=mhc_class, statistic=contact_statistic)
-            flat, _ = _v_loop_groups(alleles.tolist(), which, costs)
-            shaped, _ = _v_loop_groups(alleles.tolist(), which, costs, column_weights=raw)
+            flat, _ = _v_loop_groups(alleles.tolist(), which, loop_costs)
+            shaped, _ = _v_loop_groups(alleles.tolist(), which, loop_costs, column_weights=raw)
             scale = flat.sum(dtype=np.float64) / shaped.sum(dtype=np.float64) if shaped.sum() else 1.0
             return [weight * scale for weight in raw]
 
         weights = resolved(selected_model)
-        distances,_=_v_loop_groups(alleles.tolist(),selected_model,costs,column_weights=weights)
+        distances,_=_v_loop_groups(alleles.tolist(),selected_model,loop_costs,column_weights=weights)
         if v_regions == 'double-cdr12':
-            extra, _ = _v_loop_groups(alleles.tolist(), cdr12_model, costs,
+            extra, _ = _v_loop_groups(alleles.tolist(), cdr12_model, loop_costs,
                                       column_weights=resolved(cdr12_model))
             distances += extra
         if v_regions in ('cdr12plus-mhc', 'cdr12-fmu'):
@@ -586,7 +602,7 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='cli
                       for field in ('cdr1', 'cdr2', 'cdr25')}
             fmu_model, fmu_weights = _framework_contact_model(
                 species, locus, 'mhc', widths, alleles.tolist(), mhc_class=mhc_class)
-            extra, _ = _v_loop_groups(alleles.tolist(), fmu_model, costs,
+            extra, _ = _v_loop_groups(alleles.tolist(), fmu_model, loop_costs,
                                       column_weights=fmu_weights)
             distances += extra
         contact_weights[locus] = weights
@@ -597,10 +613,8 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='cli
     return {'species':species,'alphabet':alphabet,'matrix':matrix,'model':model,'v_regions':v_regions,
             'contact_partner':contact_partner,'contact_statistic':contact_statistic,
             'mhc_class':mhc_class,'contact_weights':contact_weights,
-            'costs':costs,'tables':tables,'resolved_calls':_v_allele_lookup(model),
-            'distance_units':distance_units(costs),
-            'count_matrix':SubstitutionMatrix.from_similarity((-3*costs).tolist()),
-            'cdr3_matrix':SubstitutionMatrix.from_similarity((-costs).tolist())}
+            'costs':costs,'loop_costs':loop_costs,'tables':tables,'resolved_calls':_v_allele_lookup(model),
+            'distance_units':units, **native}
 
 
 def _v_region_context(v_regions, context, species, alphabet, matrix):
@@ -659,8 +673,8 @@ def _v_loop_groups(genes, model, d, v_loop_distances=None, *, column_weights=Non
 
     ``column_weights`` scales each aligned column by its measured contact frequency
     (:mod:`vdjmatch.match.contacts`); ``None`` keeps the deployed unit weight per column.
-    The weighted sum is accumulated in floating point and rounded once, so no column pays a
-    rounding error of its own.
+    Float64 costs retain the full weighted sum. The historical integer geometry
+    quantizes the weighted sum to the integer units of its substitution table.
     """
     if not genes:
         return np.zeros((1,1),dtype=np.int32), np.empty(0,dtype=np.int32)
@@ -677,7 +691,7 @@ def _v_loop_groups(genes, model, d, v_loop_distances=None, *, column_weights=Non
     # The unknown/dot/star row is zero. Score unique allele pairs once per call.
     canonical=set('ACDEFGHIKLMNPQRSTVWY')
     alphabet=amino_acids()
-    lut=np.zeros((128,128),dtype=np.int32)
+    lut=np.zeros((128,128),dtype=d.dtype)
     for a in canonical:
         for c in canonical:lut[ord(a),ord(c)]=d[alphabet.index(a),alphabet.index(c)]
     alleles,indices=np.unique(genes,return_inverse=True)
@@ -688,7 +702,7 @@ def _v_loop_groups(genes, model, d, v_loop_distances=None, *, column_weights=Non
             len(column_weights)!=width
             or not all(np.isfinite(w) and w>=0 for w in column_weights)):
         raise ValueError('one finite nonnegative weight per aligned V-loop column required')
-    loop_dist=np.zeros((len(alleles),len(alleles)),dtype=np.int32)
+    loop_dist=np.zeros((len(alleles),len(alleles)),dtype=d.dtype)
     for pos in range(width):loop_dist+=lut[codes[:,None,pos],codes[None,:,pos]]
     if column_weights is None:
         return loop_dist, indices
@@ -699,6 +713,8 @@ def _v_loop_groups(genes, model, d, v_loop_distances=None, *, column_weights=Non
     # the whole locus by :func:`precompute_v_loop_distances` rather than here. Rescaling on
     # whatever allele subset a call happens to see would make the distance between two
     # receptors depend on which other receptors were in the batch, which is not a distance.
+    if np.issubdtype(d.dtype, np.floating):
+        return weighted, indices
     return np.rint(weighted).astype(np.int32), indices
 
 
@@ -758,11 +774,14 @@ def stem_penalty(queries, references, *, depth=STEM_DEPTH_DEFAULT, weight=1.0, c
         return head, tail
     qh, qt = ends(queries)
     rh, rt = ends(references)
-    total = np.zeros((len(queries), len(references)), dtype=np.int64)
+    total = np.zeros((len(queries), len(references)), dtype=np.result_type(costs.dtype, np.int64))
     for level in range(depth):
         total += np.maximum(costs[qh[:, level][:, None], rh[None, :, level]],
                             costs[qt[:, level][:, None], rt[None, :, level]])
-    result = np.rint(weight * total / depth)
+    result = weight * total / depth
+    if np.issubdtype(costs.dtype, np.floating):
+        return result
+    result = np.rint(result)
     if np.any(result > np.iinfo(np.int32).max // 200):
         raise ValueError('stem weight exceeds native distance units')
     return result.astype(np.int32)
@@ -853,10 +872,15 @@ def distance_matrix(queries, references, query_v, reference_v, *, species='human
         out=np.empty((len(queries),len(references)),dtype=np.float64 if endpoint_costs is not None else np.int32)
         return (out,out.copy()) if return_cdr3 else out
     # Integer similarities -d produce exactly2*d under seqtree's Gram transform.
-    options=_cdr3_options(threads,d,ctrim,v_loop_distances)
+    if endpoint_costs is None:
+        options = _cdr3_options(threads, d, ctrim, v_loop_distances)
+    else:
+        gap_scale = (v_loop_distances['distance_units'][0] if v_loop_distances is not None
+                     else distance_units(d)[0])
+        options = dict(gap_open=2*gap_scale, gap_extend=2*gap_scale,
+                       gap_prior=_gap_prior if ctrim == 2 else _gap_prior_trim3, threads=threads)
     qt=[s[3:-ctrim] for s in queries]; rt=[s[3:-ctrim] for s in references]
     if endpoint_costs is not None:
-        options.pop('matrix')
         if query_profiles is not None or reference_profiles is not None:
             options['query_position_weights'] = _trimmed_weight_rows(queries,query_profiles,ctrim,continuous=True)
             options['reference_position_weights'] = _trimmed_weight_rows(references,reference_profiles,ctrim,continuous=True)
@@ -882,7 +906,7 @@ def distance_matrix(queries, references, query_v, reference_v, *, species='human
         short_q = np.array([len(seq) < 6 for seq in queries])
         short_r = np.array([len(seq) < 6 for seq in references])
         if short_q.any() or short_r.any():
-            gap_cost = 3 * distance_units(d)[0]
+            gap_cost = 3 * (gap_scale if endpoint_costs is not None else distance_units(d)[0])
             cdr3[np.ix_(short_q, ~short_r)] += gap_cost
             cdr3[np.ix_(~short_q, short_r)] += gap_cost
     out=cdr3.copy() if return_cdr3 else cdr3
@@ -1433,6 +1457,9 @@ def paired_distance_matrix(query_alpha, query_beta, reference_alpha, reference_b
     if interface_weight:
         from .contacts import interface_distance
         costs=_prepared_costs(alphabet,matrix,v_loop_distances)
-        out=out+np.rint(interface_distance(species,qva,qvb,rva,rvb,costs,
-                                           weight=interface_weight)).astype(out.dtype)
+        continuous = endpoint_costs_alpha is not None or endpoint_costs_beta is not None
+        if continuous and v_loop_distances is not None:
+            costs = v_loop_distances.get("loop_costs", costs)
+        interaction = interface_distance(species,qva,qvb,rva,rvb,costs,weight=interface_weight)
+        out = out + (interaction if continuous else np.rint(interaction).astype(out.dtype))
     return out
