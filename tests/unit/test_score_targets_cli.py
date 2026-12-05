@@ -5,6 +5,20 @@ import pytest
 from vdjmatch.cli.__main__ import main
 
 
+def test_score_targets_preserves_binary64_arithmetic_for_lower_precision_inputs(tmp_path):
+    source = np.float32(1.13)
+    rectangle = tmp_path / "source.npz"
+    np.savez(rectangle, query_id=["q"], reference_key=["r"],
+             native=np.array([[7]], dtype=np.float32), query_junction=[["CASSYF"]],
+             reference_junction=[["CASSLF"]], query_v=[["TRBV19*01"]], reference_v=[["TRBV19*01"]],
+             background=np.array([np.inf], dtype=np.float32), source_log2=np.array([source]))
+    prefix = tmp_path / "scores"
+    assert main(["score-targets", str(rectangle), "--locus", "TRB", "--output-prefix", str(prefix)]) == 0
+    actual = pl.read_csv(prefix.with_suffix(".scores.tsv"), separator="\t")
+    assert actual["native_score"].item() == -7.0
+    assert actual["score"].item() == -7.0 + (9/32) * float(source)
+
+
 def test_score_targets_excludes_exact_junction_hits_only(tmp_path):
     rectangle = tmp_path / "rectangle.npz"
     np.savez(rectangle, query_id=["q", "no-support"], reference_key=["r1", "r2"],

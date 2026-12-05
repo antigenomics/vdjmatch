@@ -19,13 +19,14 @@ def fixed_target_scores(native, correction, exact, background, source_log2, rule
     """
     if not native.shape[1]:
         return tuple(np.full(len(native), -np.inf) for _ in range(2))
-    eligible = np.where(exact, np.inf, native)
+    eligible = np.where(exact, np.inf, np.asarray(native, dtype=np.float64))
     native_score = -eligible.min(axis=1)
     supported = np.isfinite(native_score)
-    scored = (eligible if target is None else np.where(exact, np.inf, target))[supported]
     if target is None:
-        scored = scored + correction[supported]
-    target = scored - rules["source_bonus"] * source_log2
+        scored = eligible[supported] + correction[supported]
+    else:
+        scored = np.where(exact[supported], np.inf, np.asarray(target, dtype=np.float64)[supported])
+    target = scored - rules["source_bonus"] * np.asarray(source_log2, dtype=np.float64)
     width = min(2, target.shape[1])
     hits = np.partition(target, width - 1, axis=1)[:, :width]
     first = hits[:, 0]
@@ -80,7 +81,7 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
                                             contact_statistic=contact_statistic,
                                             v_regions=v_regions)
     rows, cols = valid
-    target = native + correction
+    target = np.add(native, correction, dtype=np.float64)
     if not len(rows) or not len(cols):
         return target
     geometry = paired_distance_matrix if len(chains) == 2 else distance_matrix

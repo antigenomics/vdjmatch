@@ -958,7 +958,12 @@ chains, each reference source contributes unit total mass to the keys
 it reports in each fixed target or competing pool. Sum contributions
 at shared keys and normalize known-key weights to mean one. Keys with
 missing source labels use unit weight. The query's score subtracts one
-quarter of its median finite target score.
+quarter of its median finite target score. This historical arm determines
+the winner and exact ties before subtracting the per-query offset.
+Two distinct scores can become equal in binary64 after that subtraction,
+so its recorded calls use the original comparison. The junction-conditioned
+scorer has no median offset. It compares the final binary64 scores
+directly and retains equality at the maximum as a tie.
 
 For linked pairs, use unit key weights and combine linked evidence with
 twice the weaker same-target marginal. The median offset uses only the

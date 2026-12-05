@@ -7,6 +7,38 @@ from vdjmatch.cli.blast import _source, main
 from vdjmatch.db.cache import sha256
 
 
+def test_score_winners_and_blast_keep_adjacent_binary64_values(tmp_path):
+    import numpy as np
+    from vdjmatch.cli.blast import _write_calls
+    from vdjmatch.cli.score import _collect_neighborhood
+
+    low, high = 1.0, np.nextafter(1.0, np.inf)
+    queries = pl.DataFrame({"query_id": ["higher", "lower", "tie", "unplaced"]})
+    scores = np.array([[low, high], [low, -np.inf], [high, high], [-np.inf, -np.inf]])
+    blocks = [(np.arange(len(scores)), scores)]
+    base, calls = _collect_neighborhood(queries, blocks, ["A", "B"], None, maxima_only=False)
+    _, maxima = _collect_neighborhood(queries, blocks, ["A", "B"], None, maxima_only=True)
+    np.testing.assert_array_equal(base, scores)
+    assert calls.equals(maxima)
+    assert calls["target"].to_list() == ["B", "A", None, None]
+    assert calls["tied"].to_list() == [False, False, True, False]
+
+    directory = tmp_path / "ordinary"
+    score_directory(directory, [high, low, None, None])
+    path = directory / "maxima.tsv"
+    calls.write_csv(path, separator="\t")
+    manifest_path = directory / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["outputs_sha256"][path.name] = sha256(path)
+    manifest_path.write_text(json.dumps(manifest))
+    restored, *_ = _source(directory)
+    assert restored["score"].to_list() == [high, low, None, None]
+    assert restored["maximum"].to_list() == [high, low, high, None]
+    tabular = tmp_path / "calls.tsv"
+    _write_calls(restored.with_columns(pl.col("score").alias("evalue")), tabular, "6", {})
+    assert [float(line.split("\t")[2]) for line in tabular.read_text().splitlines()[:2]] == [high, low]
+
+
 def score_directory(directory, scores, *, null_source=None, excluded=False):
     directory.mkdir()
     frame = pl.DataFrame({

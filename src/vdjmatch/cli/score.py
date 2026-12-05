@@ -690,6 +690,8 @@ def _collect_neighborhood(queries, blocks, labels, null_source, *, maxima_only):
     for rows, scores, *offset in blocks:
         maximum[rows], winners[rows], tied[rows] = _winning_scores(scores)
         if offset:
+            # Only the historical reference-balanced arm has an offset. It
+            # determines ties before shifting the selected maximum.
             maximum[rows] -= offset[0][:, 0]
         if base is not None:
             base[rows] = scores - offset[0] if offset else scores
