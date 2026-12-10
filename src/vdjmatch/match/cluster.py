@@ -293,3 +293,245 @@ def dbscan(neighbours: list[np.ndarray], indices: list[np.ndarray],
         taken = claim < np.iinfo(np.int64).max
         labels[taken] = claim[taken]
     return labels
+
+
+def neighbourhood_enrichment(neighbours: list[np.ndarray], eps: float,
+                             mass: np.ndarray) -> np.ndarray:
+    """Observed neighbours over the mass the rearrangement model puts in that neighbourhood.
+
+    DBSCAN makes a point core on a raw neighbour count, which a short generic junction
+    earns for being generic rather than for having been selected. ``mass[i]`` is receptor
+    ``i``'s inclusive Hamming-one generation probability -- the model's own answer to how
+    crowded its immediate neighbourhood should be -- so
+
+        E_i = k_i / mass_i,   k_i = neighbours of i within ``eps``
+
+    is observed over expected up to one factor shared by every receptor. Only the RANKING
+    of ``E`` is used, and a ranking does not see that factor, which is what lets ``eps``
+    stay in the scoring rule's own units while the expectation is a Hamming-one mass. No
+    conversion between the two is assumed and no constant is fitted.
+
+    A receptor with no mass recorded gets ``inf``: an absent expectation is not evidence
+    against the receptor, so it is never gated out for missing data.
+    """
+    counts = np.array([np.searchsorted(dist, eps, side="right") for dist in neighbours])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        enrichment = np.where(np.isfinite(mass) & (mass > 0), counts / mass, np.inf)
+    return enrichment
+
+
+def cluster_enrichment(labels: np.ndarray, enrichment: np.ndarray) -> np.ndarray:
+    """Median ``neighbourhood_enrichment`` per cluster, aligned to ``labels``.
+
+    The median rather than the mean, because one receptor with no recorded mass carries
+    ``inf`` and would take a mean with it. ``NOISE`` points get ``nan``.
+    """
+    out = np.full(labels.shape, np.nan, dtype=float)
+    for cluster in np.unique(labels[labels != NOISE]):
+        members = labels == cluster
+        out[members] = float(np.median(enrichment[members]))
+    return out
+
+
+def _single_linkage(distances: list[np.ndarray], indices: list[np.ndarray],
+                    eps: float) -> np.ndarray:
+    """Merge events of the single-linkage dendrogram, ascending: (left, right, height, size).
+
+    Built from the minimum spanning forest of the thresholded graph. A pair the search did
+    not return is at least ``eps`` away, so what the search gives is a forest; its
+    components are joined at ``eps``, the one height the data supports for them. Every such
+    join is at the same height, so none of them can ever look like a split.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import minimum_spanning_tree
+
+    count = len(distances)
+    kept = np.array([np.searchsorted(dist, eps, side="right") for dist in distances])
+    rows = np.repeat(np.arange(count), kept)
+    cols = np.concatenate([ids[:take] for ids, take in zip(indices, kept)]) \
+        if rows.size else np.empty(0, dtype=np.int64)
+    values = np.concatenate([dist[:take] for dist, take in zip(distances, kept)]) \
+        if rows.size else np.empty(0)
+    # A zero distance is a real pair; a zero in a sparse matrix is an absent one, so exact
+    # duplicates are nudged to the smallest positive float and stay the closest pair there is.
+    floor = np.nextafter(0.0, 1.0)
+    tree = minimum_spanning_tree(coo_matrix((np.maximum(values, floor), (rows, cols)),
+                                            shape=(count, count)).tocsr()).tocoo()
+    order = np.argsort(tree.data, kind="stable")
+    edges = [(int(tree.row[i]), int(tree.col[i]), float(tree.data[i])) for i in order]
+
+    parent = np.arange(count)
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return int(x)
+
+    for a, b, _ in edges:
+        parent[find(a)] = find(b)
+    seen, bridges = [], []
+    for point in range(count):
+        root = find(point)
+        if root not in seen:
+            if seen:
+                bridges.append((seen[0], point, float(eps)))
+            seen.append(root)
+
+    parent = np.arange(count)
+    node = {i: i for i in range(count)}
+    size = {i: 1 for i in range(count)}
+    merges, nxt = [], count
+    for a, b, height in edges + bridges:
+        ra, rb = find(a), find(b)
+        if ra == rb:
+            continue
+        parent[ra] = rb
+        left, right = node[ra], node[rb]
+        merges.append((left, right, height, size[left] + size[right]))
+        node[rb] = nxt
+        size[nxt] = size[left] + size[right]
+        nxt += 1
+    return np.array(merges, dtype=float) if merges else np.empty((0, 4))
+
+
+def _condensed_tree(merges: np.ndarray, count: int, min_cluster_size: int):
+    """HDBSCAN's condensed tree: (parent cluster, child, lambda, child size) per row.
+
+    Walking the dendrogram from the root, a merge whose two sides are both at least
+    ``min_cluster_size`` is a true split and makes two child clusters. Otherwise the small
+    side is not a cluster at all, so its points simply fall out of the parent at that
+    height and the parent carries on. ``lambda`` is ``1 / height``: points that survive to
+    a large lambda stayed together down to a small distance.
+    """
+    root = count + len(merges) - 1
+    def members(node):
+        stack, out = [int(node)], []
+        while stack:
+            x = stack.pop()
+            if x < count:
+                out.append(x)
+            else:
+                out_left, out_right = merges[x - count][:2]
+                stack += [int(out_left), int(out_right)]
+        return out
+
+    def weight(node):
+        return 1 if node < count else int(merges[int(node) - count][3])
+
+    rows, label, nxt = [], {root: root}, root + 1
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node < count:
+            continue
+        left, right, height, _ = merges[node - count]
+        left, right = int(left), int(right)
+        # Exact duplicates merge at zero height, so their lambda is infinite -- which is
+        # the right answer, not an error: a cluster of identical receptors never comes
+        # apart. `inf` sums without overflowing where a large finite stand-in does not.
+        lam = 1.0 / height if height > np.sqrt(np.finfo(float).tiny) else np.inf
+        big = [side for side in (left, right) if weight(side) >= min_cluster_size]
+        if len(big) == 2:
+            for side in (left, right):
+                label[side] = nxt
+                rows.append((label[node], nxt, lam, weight(side)))
+                nxt += 1
+                stack.append(side)
+        else:
+            for side in (left, right):
+                if big and side == big[0]:
+                    label[side] = label[node]
+                    stack.append(side)
+                else:
+                    for point in members(side):
+                        rows.append((label[node], point, lam, 1))
+    return rows, root
+
+
+def _selected_clusters(rows, root, count):
+    """The leaf-to-root stability choice: keep a cluster only when it is more stable than
+    its children put together.
+
+    Stability of a cluster is the total lambda its points spend inside it --
+    ``sum(lambda_fallout - lambda_birth)`` -- so a cluster that survives over a long range
+    of radii beats one that is an artefact of where the cut happened to fall. This is the
+    whole reason to prefer HDBSCAN over a dendrogram cut, and it introduces no parameter.
+    """
+    birth = {root: 0.0}
+    children = {}
+    for parent, child, lam, _ in rows:
+        if child >= count:
+            birth[child] = lam
+            children.setdefault(parent, []).append(child)
+    stability = {c: 0.0 for c in birth}
+    for parent, child, lam, _ in rows:
+        if child < count:
+            stability[parent] = stability.get(parent, 0.0) + (lam - birth[parent])
+    chosen, order = {}, sorted(birth, key=lambda c: birth[c], reverse=True)
+    for cluster in order:
+        kids = children.get(cluster, [])
+        below = sum(stability[k] for k in kids)
+        if kids and below > stability[cluster]:
+            stability[cluster] = below
+            chosen[cluster] = False
+        else:
+            chosen[cluster] = True
+            for kid in kids:
+                for drop in [kid] + children.get(kid, []):
+                    chosen[drop] = False
+    return {c for c, keep in chosen.items() if keep and c != root}
+
+
+def hdbscan(distances: list[np.ndarray], indices: list[np.ndarray], eps: float,
+            k: int = MIN_POINTS) -> np.ndarray:
+    """HDBSCAN* over the same neighbourhoods DBSCAN reads, with ``NOISE`` for the rest.
+
+    DBSCAN cuts the hierarchy at one radius, so a population whose groups are dense at
+    different scales cannot be read at all: the radius that resolves the tight groups
+    leaves the loose ones as noise, and the radius that reaches the loose ones merges the
+    tight ones. HDBSCAN keeps whichever clusters persist longest across the whole range
+    instead of cutting anywhere, which is why it needs no radius to be chosen.
+
+    It adds no parameter either. ``min_cluster_size`` is ``minPts``, the count that already
+    decides what a dense group is, and the mutual-reachability transform is the one the
+    ``mutual-reachability`` geometry already applies. ``eps`` still bounds the graph,
+    because the edges were searched to a radius and a pair beyond it is absent rather than
+    far.
+
+    Written here rather than taken from scikit-learn, whose sparse precomputed path refuses
+    a graph with more than one connected component -- which a receptor graph at any useful
+    radius always has.
+    """
+    count = len(distances)
+    reachable, order = mutual_reachability(distances, indices, k)
+    merges = _single_linkage(reachable, order, float(eps))
+    if not len(merges):
+        return np.full(count, NOISE, dtype=np.int64)
+    rows, root = _condensed_tree(merges, count, max(k, 2))
+    keep = _selected_clusters(rows, root, count)
+    labels = np.full(count, NOISE, dtype=np.int64)
+    if not keep:
+        return labels
+
+    def members(node):
+        stack, out = [int(node)], []
+        while stack:
+            x = stack.pop()
+            if x < count:
+                out.append(x)
+            else:
+                left, right = merges[x - count][:2]
+                stack += [int(left), int(right)]
+        return out
+
+    # A condensed cluster owns every point that had not yet fallen out of it.
+    owned = {cluster: [] for cluster in keep}
+    for parent, child, _, _ in rows:
+        if child < count and parent in owned:
+            owned[parent].append(child)
+    # Points still inside a kept cluster when the walk ended belong to it as well.
+    for number, cluster in enumerate(sorted(keep)):
+        for point in owned[cluster]:
+            labels[point] = number
+    return labels

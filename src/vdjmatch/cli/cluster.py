@@ -68,6 +68,25 @@ def register(subparsers):
     parser.add_argument("--search-radius", type=float, default=None,
                         help="the radius the edge table was built at. An eps above it "
                              "would read truncated neighbourhoods, so it is refused")
+    parser.add_argument("--method", default="dbscan", choices=("dbscan", "hdbscan"),
+                        help="'dbscan', the default and the baseline every recorded "
+                             "clustering was read at, cuts the hierarchy at one eps. "
+                             "'hdbscan' keeps whichever clusters persist longest over the "
+                             "whole range instead, which is what a population dense at "
+                             "several scales needs; it adds no parameter, since "
+                             "min_cluster_size is --min-points. Needs the diagnostics "
+                             "extra.")
+    parser.add_argument("--pgen-features", type=Path, default=None,
+                        help="prepared inclusive Hamming-one generation probabilities "
+                             "(parquet, junction_aa + pgen). Adds an 'enrichment' column "
+                             "per receptor and 'cluster_enrichment' per cluster: observed "
+                             "neighbours over the mass the rearrangement model puts in "
+                             "that neighbourhood, which separates a receptor whose "
+                             "neighbours were selected from one whose junction is simply "
+                             "generic. It gates nothing on its own -- the score is "
+                             "reported and the caller decides, because a cut in absolute "
+                             "units would need the radius expressed as a Hamming "
+                             "equivalent, which the scoring rule does not supply.")
     parser.add_argument("--output", type=Path, required=True)
     add_rule_options(parser)
     parser.set_defaults(func=main)
@@ -192,13 +211,33 @@ def main(args):
             f"eps {eps} exceeds the search radius {cap:g}{units} the edges were "
             "built at, so the neighbourhoods are truncated")
 
-    labels = dbscan(distances, neighbours, eps, args.min_points)
+    if getattr(args, "method", "dbscan") == "hdbscan":
+        from ..match.cluster import hdbscan
+        labels = hdbscan(distances, neighbours, eps, args.min_points)
+    else:
+        labels = dbscan(distances, neighbours, eps, args.min_points)
     clustered = labels != NOISE
     table = population.select(args.id_col).with_columns(
         cluster=pl.Series("cluster", np.where(clustered, labels, NOISE)))
+    if args.pgen_features is not None:
+        from ..match.cluster import cluster_enrichment, neighbourhood_enrichment
+        if args.junction_col not in population.columns:
+            raise ValueError(f"--pgen-features needs {args.junction_col} in --population "
+                             "to join the prepared masses; name it with --junction-col")
+        features = (pl.read_parquet(args.pgen_features).select("junction_aa", "pgen")
+                      .unique(subset="junction_aa"))
+        mass = (population.select(pl.col(args.junction_col).alias("junction_aa"))
+                          .join(features, on="junction_aa", how="left")["pgen"].to_numpy())
+        enrichment = neighbourhood_enrichment(distances, eps, mass)
+        table = table.with_columns(
+            enrichment=pl.Series("enrichment", enrichment),
+            cluster_enrichment=pl.Series("cluster_enrichment",
+                                         cluster_enrichment(labels, enrichment)))
+        print(f"enrichment: prepared mass covers {int(np.isfinite(mass).sum())} of "
+              f"{count} receptors; the rest score inf and are never gated out for it")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     table.filter(pl.col("cluster") != NOISE).write_csv(args.output, separator="\t")
-    print(f"dbscan[{args.geometry}]: eps {eps:g} ({rule}), min-points {args.min_points} -> "
+    print(f"{getattr(args, 'method', 'dbscan')}[{args.geometry}]: eps {eps:g} ({rule}), min-points {args.min_points} -> "
           f"{int(clustered.sum())} of {count} receptors in "
           f"{int(len(set(labels[clustered])))} clusters -> {args.output}")
     return 0
