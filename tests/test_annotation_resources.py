@@ -161,10 +161,16 @@ print(json.dumps({'native_batches':len(calls), 'native_thread_arguments':sorted(
             tables = {}
             for kind in ("queries", "selection"):
                 frame = pl.read_csv(str(prefix)+f".{kind}.tsv", separator="\t", infer_schema_length=0)
-                assert frame.height == rows_per_sample*len(names)
-                assert frame["query_id"].n_unique() == frame.height
+                # The query axis is what parity is about: every query appears, none is
+                # invented. The selection table carries one row per query PER MATCHED
+                # TARGET, because an equally supported second pMHC is cross-reactivity the
+                # reader has to be able to filter on, so its height is not the query count.
+                assert frame["query_id"].n_unique() == rows_per_sample*len(names)
+                if kind == "queries":
+                    assert frame.height == frame["query_id"].n_unique()
                 assert set(frame["sample_id"]) == set(names)
-                assert frame.group_by("sample_id").len()["len"].to_list() == [rows_per_sample]*len(names)
+                assert (frame.group_by("sample_id").agg(pl.col("query_id").n_unique())
+                        .sort("sample_id")["query_id"].to_list() == [rows_per_sample]*len(names))
                 assert not frame['source_clone_id'].null_count()
                 assert set(frame['source_clone_id']) == {f"clone{i:04}" for i in range(rows_per_sample)}
                 source_columns = (['source_query_id','source_query_ida','source_query_idb'] if input_format=='mixed' else
@@ -185,7 +191,9 @@ print(json.dumps({'native_batches':len(calls), 'native_thread_arguments':sorted(
                     for output in ("queries", "selection"):
                         kind = f"{locus}.{output}"
                         frame = pl.read_csv(f"{prefix}.{kind}.tsv", separator="\t", infer_schema_length=0)
-                        assert frame.height == marginal_rows
+                        assert frame["query_id"].n_unique() == marginal_rows
+                        if output == "queries":
+                            assert frame.height == marginal_rows
                         tables[kind] = frame.sort("sample_id", "query_id")
             if baseline is None:
                 baseline = tables

@@ -368,6 +368,14 @@ queries. It writes ``.queries.tsv`` with input identities and dispositions,
 reference provenance. Supply a matching null bank to add calibrated calls.
 See :doc:`score-formalism` for the score definition.
 
+``.queries.tsv`` holds exactly one row per query. ``.selection.tsv`` holds one row
+per query **per selected target**: where several pMHCs carry equal support the query
+appears once for each of them, because which of them matters is the reader's question
+-- they may be filtering by peptide, by HLA restriction, or by how deep the reference
+is -- and an annotation that answers "ambiguous" and names nothing cannot be filtered
+at all. Those rows carry ``selection_status`` ``ambiguous``, so a caller that needs one
+answer per query can drop them or keep the first.
+
 .. code-block:: bash
 
    vdjmatch annotate sample.tsv --threads 4 -o annotation
