@@ -16,6 +16,14 @@ saved radius factor or a recorded clustering is not comparable across the bounda
   remains available and is the preserved baseline every clustering recorded before this
   release was read at.
 
+- `.selection.tsv` carries one row per query **per selected target**. Where several pMHCs
+  carry equal support the query now appears once for each of them rather than being
+  reported as `ambiguous` with nothing named: which of them matters is the reader's
+  question — they may be filtering by peptide, by HLA restriction, or by how deep the
+  reference is — and an annotation that names nothing cannot be filtered at all. Those
+  rows still carry `selection_status` `ambiguous`, so a caller that needs exactly one
+  answer per query can drop them. `.queries.tsv` is unchanged at one row per query.
+
 **New.**
 
 - `vdjmatch cluster --method hdbscan` keeps whichever clusters persist longest across the
