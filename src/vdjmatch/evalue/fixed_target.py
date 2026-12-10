@@ -2,20 +2,22 @@
 
 import numpy as np
 
-from .competitive import reduced_hits
-
-
-def fixed_target_scores(native, correction, exact, background, source_log2, rules, chains,
-                        target=None, proximity=None):
+def fixed_target_scores(native, correction, exact, target=None, proximity=None):
     """Return native and VDJmatch scores while masking exact hits only.
 
     ``proximity`` turns the nearest distance into evidence; unset, the deployed negation
     applies and the score is bitwise the deployed one.
 
     ``target`` replaces ``native + correction`` on the target side only. The comparator's
-    own score, which query is supported at all, and the competing-distance background stay
-    on ``native``, so an alternate geometry is measured against a fixed competitor term
-    rather than against itself.
+    own score and which query is supported at all stay on ``native``, so an alternate
+    geometry is measured against a fixed reference rather than against itself.
+
+    The score is the nearest eligible distance, negated. The twelve fitted lane constants
+    that used to shape it -- a competition margin, its penalty slope, a second-hit gap
+    weight, a background rank and a source bonus -- are gone with the competitive route
+    they belonged to: measured on TCRvdb, that route scored 0.5837 mean AUROC over 24
+    (view, epitope) cells against 0.8027 for the neighbourhood rule that carries no
+    fitted constant at all.
     """
     if not native.shape[1]:
         return tuple(np.full(len(native), -np.inf) for _ in range(2))
@@ -26,14 +28,9 @@ def fixed_target_scores(native, correction, exact, background, source_log2, rule
         scored = eligible[supported] + correction[supported]
     else:
         scored = np.where(exact[supported], np.inf, np.asarray(target, dtype=np.float64)[supported])
-    target = scored - rules["source_bonus"] * np.asarray(source_log2, dtype=np.float64)
-    width = min(2, target.shape[1])
-    hits = np.partition(target, width - 1, axis=1)[:, :width]
-    first = hits[:, 0]
-    second = first if width == 1 else np.where(np.isfinite(hits[:, 1]), hits[:, 1], first)
+    first = scored.min(axis=1)
     candidate = np.full(len(native), -np.inf)
-    candidate[supported] = reduced_hits(first, second, background[supported], rules, chains,
-                                        proximity=proximity)
+    candidate[supported] = -first if proximity is None else proximity(first)
     return native_score, candidate
 
 

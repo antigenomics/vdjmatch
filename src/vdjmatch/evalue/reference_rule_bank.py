@@ -6,7 +6,7 @@ from scipy.special import digamma
 
 
 def stream_reference_rules(queries, reference, *, paired=False, species='human', threads=1,
-                           radius=90, consume, identity_keys=()):
+                           radius=None, consume, identity_keys=()):
     """Emit the scalar rule scores without retaining a detailed case grid.
 
     Inputs use resolved ``seq0/v0 [seq1/v1]`` and reference epitope. Query IDs
@@ -21,6 +21,10 @@ def stream_reference_rules(queries, reference, *, paired=False, species='human',
     from ..match.geometry import (grouped_total_distance_count_batch, distance_units,
                                   distance_cutoff, precompute_v_loop_distances)
 
+    # 22.5 residue ceilings of the deployed table, matching reference_epitope_rules, rather
+    # than a constant fixed to a retired substitution scale.
+    if radius is None:
+        radius = 22.5*distance_units()[0]
     axes = range(2 if paired else 1)
     seq, v = [f'seq{i}' for i in axes], [f'v{i}' for i in axes]
     keys = [*seq, *v, *identity_keys]
@@ -110,7 +114,7 @@ def stream_reference_rules(queries, reference, *, paired=False, species='human',
         batches += 1
         iterator = grouped_total_distance_count_batch(part.select(keys), whole.select(keys), cuts,
             paired=paired, species=species, threads=threads, ctrim=3, v_loop_weight=0,
-            matrix='clipped', same_v_gene=conditional, exclude_exact=True, v_loop_distances=context,
+            matrix='vdjam', same_v_gene=conditional, exclude_exact=True, v_loop_distances=context,
             chunk_size=chunk_size, reference_target_offsets=offsets,
             reference_target_ids=W.indices, target_peptide_ids=list(range(T)),
             reference_exclusive_peptide_ids=exclusive_peptides)

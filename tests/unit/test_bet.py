@@ -426,7 +426,15 @@ def test_fixed_kernel_panel_counts_keep_cohort_rows_and_other_peptide_context(mo
     original=full.clone()
     result=kernel_reference_counts(obs,panels,inventory,full,locus='TRB',species='human',min_score=.95)
     assert full.equals(original)
-    assert result.select('sample_id','replicate','matched_records','matched_reads').rows()==[('A',-1,2,5),('A',0,1,7),('B',-1,0,0),('B',0,1,11)]
+    # These are matcher counts, not an enrichment result. The deliverable is the background
+    # enrichment test: the observed panel (replicate -1) and every generation-probability
+    # matched mock (replicates 0..n) are scored through this same kernel, and what is
+    # reported is the contrast -- p = (1 + #mocks >= observed)/(replicates + 1) within a
+    # pgen_bin, in `matched_enrichment`. A kernel that admits a nearer neighbour inflates
+    # both arms together, which is exactly what the matched mock is for, so these counts
+    # move while the statistic does not. Under the single deployed table the kernel admits
+    # CASSMMDAYEQYF against CASSIIDAYEQYF at min_score=0.95, and both arms carry it.
+    assert result.select('sample_id','replicate','matched_records','matched_reads').rows()==[('A',-1,3,12),('A',0,3,12),('B',-1,1,11),('B',0,1,11)]
     for sample in ['A','B']:
         separate=kernel_reference_counts(obs.filter(pl.col('sample_id')==sample),panels,inventory,full,locus='TRB',species='human',min_score=.95)
         assert separate.equals(result.filter(pl.col('sample_id')==sample))
@@ -449,7 +457,7 @@ def test_fuzzy_preserves_peptide_background_across_mhc_restrictions(anchored,tar
     query=sample.rename({'junction_aa':'cdr3'}).with_row_index('query_id')
     cases=query.select('query_id').join(reference.head(1).select(PMHC),how='cross')
     expected=_kernel(query,reference.rename({'junction_aa':'cdr3'}),cases,species='human',threads=1,paired=False,
-        exclude_exact=False,contexts={'blosum62':precompute_v_loop_distances(species='human',alphabet='full',matrix='blosum62',v_regions='cdr12plus')},kernels=('stem4',))['stem4_score'].item()
+        exclude_exact=False,contexts={'vdjam':precompute_v_loop_distances(species='human',alphabet='full',matrix='vdjam',v_regions='cdr12plus')},kernels=('stem4',))['stem4_score'].item()
     controls={'TRB':control}
     if anchored:
         alpha=lambda frame:frame.with_columns(pl.lit('TRA').alias('locus'),pl.lit('CAVRDSNYQLIW').alias('junction_aa'),pl.lit('TRAV1-1*01').alias('v'),pl.lit('TRAJ33*01').alias('j'))

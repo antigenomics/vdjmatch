@@ -31,7 +31,6 @@ def annotate_sample(
     link=None,
     exclude_exact=False,
     search_mode="fixed",
-    unified_distance="edit",
     retain_hits=True,
     paired_marginals=False,
     max_radius=5,
@@ -43,18 +42,16 @@ def annotate_sample(
     """
     if paired and locus is not None:
         raise ValueError("a locus hint is for single-chain queries; omit it with paired=True")
-    if search_mode not in {"fixed", "ball", "unified"}:
-        raise ValueError("search_mode must be fixed, ball or unified")
+    if search_mode not in {"fixed", "ball"}:
+        raise ValueError("search_mode must be fixed or ball")
     if search_mode != 'ball' and max_radius != 5:
         raise ValueError('max_radius applies only to ball mode')
     if paired_marginals and species not in ('human','mouse','HomoSapiens','MusMusculus'):
         raise ValueError('paired marginal scopes require explicit human or mouse species')
-    if paired_marginals and (not paired or search_mode == 'unified'):
+    if paired_marginals and not paired:
         raise ValueError('paired marginal scopes require paired fixed or ball mode')
     if search_mode == "ball" and paired and not paired_marginals:
         raise ValueError("paired graded balls are not supported; use fixed mode with an explicit scope")
-    if search_mode == "unified" and (paired or match_v or match_j or not with_evalue or matrix is not None):
-        raise ValueError("unified mode requires single-chain controls and its own geometry; paired, V/J restrictions, matrix overrides and --no-evalue are unsupported")
     ann = Annotator(index)
     gap = DEFAULT_SCALE if matrix is not None else 1
     params = match.search_params(
@@ -136,13 +133,6 @@ def annotate_sample(
         queries = ann._matching_queries(queries, match_v=match_v, match_j=match_j, species=species)
         for kind,flag in [('v',match_v),('j',match_j)]:
             if flag:report[kind+'_imputed_rows']=int(queries[kind+'_imputed'].sum())
-    if search_mode == "unified":
-        hits, c = ann.unified_candidates(queries, threads=threads, control=control,
-            species=species, exclude_exact=exclude_exact, return_hits=True, distance=unified_distance)
-        return {"hits": hits, "candidates": c,
-                "calls": _append_calls(queries, queries, c, index.genes, "vdjmatch_"),
-                "summary": aggregate.epitope_summary(hits),
-                "ingestion": pl.DataFrame([report])}
     if search_mode == "ball":
         result = ann.graded_candidates(
             queries, threads=threads, matrix=matrix, control=control,

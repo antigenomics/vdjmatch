@@ -27,7 +27,7 @@ def _penalty(q,r):
 
 
 def test_original_edges_excluded_and_weighted_cdf_matches_brute_oracle(monkeypatch):
-    from vdjmatch.match.unified import historical_pssm_extension
+    from vdjmatch.match.pssm import historical_pssm_extension
     q='CASSLGQAYEQYF';old=q[:-2]+'AF';r=q[:6]+'A'+q[6:];cross=q[:6]+'G'+q[6:];six='ATTTIA'+q[6:]
     queries=pl.DataFrame({'query_id':['q','duplicate','unknown'],'cdr3':[q,q,q],'v':['TRBV19','TRBV19*01','unknown']})
     refs=pl.DataFrame({'cdr3':[q,old,r,cross,r,six],'v':['TRBV19','TRBV19','TRBV19','TRBV5-1','TRBV5-1','TRBV19']})
@@ -66,7 +66,7 @@ def test_original_edges_excluded_and_weighted_cdf_matches_brute_oracle(monkeypat
 
 
 def test_no_length_switch_unchanged_original_and_invalid_id_retention():
-    from vdjmatch.match.unified import historical_pssm_extension
+    from vdjmatch.match.pssm import historical_pssm_extension
     from vdjmatch.match.historical import density
     q='CASSLGQAYEQYF';old=q[:-2]+'AF';long='CASSLGQAYEQYFQAYEQYFF'
     refs=pl.DataFrame({'cdr3':[old,q[:6]+'A'+q[6:],long[:6]+'A'+long[6:]],'v':['TRBV19']*3,
@@ -89,7 +89,7 @@ def test_no_length_switch_unchanged_original_and_invalid_id_retention():
 
 def test_missing_positional_kernel_fails_before_control_loading(monkeypatch):
     from types import SimpleNamespace
-    from vdjmatch.match.unified import historical_pssm_extension
+    from vdjmatch.match.pssm import historical_pssm_extension
     def old_count(queries,refs,thresholds,threads=0):
         raise AssertionError('old native code must not be called')
     monkeypatch.setattr(gapblock,'count_batch',old_count)
@@ -102,14 +102,14 @@ def test_missing_positional_kernel_fails_before_control_loading(monkeypatch):
 
 def test_stale_native_binding_is_rejected(monkeypatch):
     from seqtree import _core
-    from vdjmatch.match.unified import require_historical_pssm_kernel
+    from vdjmatch.match.pssm import require_historical_pssm_kernel
     monkeypatch.setattr(_core,'gapblock_matrix',lambda:None)
     with pytest.raises(RuntimeError,match='requires positional seqtree'):
         require_historical_pssm_kernel()
 
 
 def test_original_raw_v_alias_weight_is_preserved():
-    from vdjmatch.match.unified import historical_pssm_extension
+    from vdjmatch.match.pssm import historical_pssm_extension
     q='CASSLGQAYEQYF';r=q[:6]+'A'+q[6:]
     query=pl.DataFrame({'query_id':['alias'],'cdr3':[q],'v':['TRAV14']})
     ref=pl.DataFrame({'cdr3':[r],'v':['TRAV14/DV4']})

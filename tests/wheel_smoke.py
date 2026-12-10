@@ -127,7 +127,7 @@ def mouse():
     Path("mouse-null.tsv").write_text(header + unique.replace("unique", "null"))
     options = ("--vdjdb", "mouse-reference.zip", "--species", "mouse", "--locus", "paired", "--threads", 1)
 
-    cli("score", "mouse-null.tsv", *options, "--score-matrix", "clipped", "--score-regions", "cdr12plus",
+    cli("score", "mouse-null.tsv", *options, "--score-matrix", "vdjam", "--score-regions", "cdr12plus",
         "--score-position-weighting", "uniform", "--maxima-only", "--null-source", "synthetic", "--output-dir", "null")
     cli("calibrate-ordered-calls", "null/maxima.tsv", "--target-fpr", ".01", "--confidence", ".95", "--output", "ordered.json")
     recipe = read_json("ordered.json")

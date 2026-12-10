@@ -51,10 +51,10 @@ def abundance_coverage(counts, *, nboot=200, seed=0, threads=1):
 
 def _sw_geometry(search, *, species, locus, cdr_loops, gap_open, gap_extend, threads):
     """Prepare full-loop geometry with flagged templates and unchanged raw keys."""
-    from ..match.geometry import load_v_loops, impute_reference_v_alleles, require_geometry_capabilities
+    from ..match.geometry import load_v_loops, impute_reference_v_alleles, require_alignment_mode
     from seqtree import SubstitutionMatrix
     from seqtree.pairwise import dist_matrix
-    require_geometry_capabilities('sw')
+    require_alignment_mode()
     matrix = SubstitutionMatrix.blosum62()
     if not cdr_loops:
         return search.with_columns(pl.lit(0).alias('_vgroup'), pl.lit(False).alias('v_geometry_imputed')), [[0]], matrix

@@ -473,21 +473,6 @@ class Annotator:
             c = c.with_columns(pl.lit(None, dtype=pl.UInt16).alias("radius"))
         return (h, c) if return_hits else c
 
-    def unified_candidates(self, data, *, cdr3="cdr3", v=None, j=None, locus=None,
-                           threads=0, control=None, species=None, exclude_exact=False,
-                           sequence_convention=None, return_hits=False, distance="edit"):
-        """Experimental fixed-ball background-mass evidence for a selected distance.
-
-        Both edit and anchored BLOSUM62 gap-block distances cover all query lengths.
-        No length switch, label-dependent route or top-K cap.
-        Sequence-only controls do not provide V-conditioned or paired calibration.
-        """
-        from .match.unified import unified_evidence
-        _, q = _prepare(data, cdr3, v, j, locus, sequence_convention, reference_loci=self.loci)
-        h, c = unified_evidence(self, q, threads=threads, control=control,
-                                species=species, exclude_exact=exclude_exact, distance=distance)
-        return (h, c) if return_hits else c
-
     def ranked_candidates(self, data, *, cdr3="cdr3", v=None, j=None, locus=None,
                           k=10, threads=0, matrix=None, control=None,
                           sequence_convention=None, exclude_exact=False, paired=False):

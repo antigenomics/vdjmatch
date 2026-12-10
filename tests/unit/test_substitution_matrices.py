@@ -34,31 +34,39 @@ def _model(bundled):
     return pytest.importorskip("vdjtools.model").load_bundled(locus, organism=organism)
 
 
-def test_the_deployed_table_is_the_clipped_blosum_map_it_has_always_been():
-    similarity = _blosum()
-    offset = similarity[OFF_DIAGONAL].max()
-    expected = np.where(np.eye(len(SYMBOLS), dtype=bool), 0,
-                        np.clip(offset - similarity, 0, offset))
-    assert np.array_equal(_substitution_costs(), expected)
-    assert distance_units(_substitution_costs()) == (4, 1)
+def test_the_deployed_table_resolves_substitutions_instead_of_tying_them():
+    """The deployed table must separate substitutions, not pin them to one cost.
+
+    A capped table pinned 494 of the 552 off-diagonal pairs -- 89.5 % -- to a single
+    value, leaving five distinct costs in the whole table. Those ties enter at the bottom
+    of the score and propagate into distances, ranks and the final call, so the deployed
+    table is required to resolve the pairs instead.
+    """
+    from vdjmatch.match.scoring import STANDARD_RESIDUES
+    from seqtree import amino_acids
+
+    costs = _substitution_costs()
+    symbols = amino_acids()
+    cysteine = symbols.index("C")
+    # Cysteine is charged the ceiling at every exchange, by rule, so its row is one tied
+    # group on purpose and is not what this test is about: the question is whether the
+    # table resolves the pairs a junction actually varies over.
+    real = [symbols.index(a) for a in STANDARD_RESIDUES if a != "C"]
+    block = costs[np.ix_(real, real)]
+    off = block[~np.eye(len(real), dtype=bool)]
+    assert len(np.unique(off)) == 155
+    _, counts = np.unique(off, return_counts=True)
+    assert counts.max() / off.size < 0.025
+    # The unit is a real substitution, never a padding symbol no junction contains.
+    unit, quantum = distance_units(costs)
+    assert (unit, quantum) == (1453, 1)
+    assert costs[cysteine, symbols.index("A")] == unit
+    assert len(set(costs[cysteine, real].tolist())) == 1
+    assert np.array_equal(costs, costs.T)
+    assert (np.diag(costs) == 0).all()
 
 
-def test_minmax_is_the_same_map_without_the_ceiling():
-    similarity = _blosum()
-    offset = similarity[OFF_DIAGONAL].max()
-    table = _substitution_costs(matrix="minmax")
-    expected = np.where(np.eye(len(SYMBOLS), dtype=bool), 0, offset - similarity)
-    assert np.array_equal(table, expected)
-    # Below the ceiling the two tables agree exactly, so nothing BLOSUM62 already separates
-    # is reordered; above it, the pairs the deployed table pins are spread apart again.
-    deployed = _substitution_costs()
-    below = deployed < offset
-    assert np.array_equal(table[below], deployed[below])
-    assert (deployed[OFF_DIAGONAL] == offset).sum() == 494
-    assert (table[OFF_DIAGONAL] == table[OFF_DIAGONAL].max()).sum() == 66
-
-
-@pytest.mark.parametrize("matrix", ["clipped", "minmax"])
+@pytest.mark.parametrize("matrix", ["vdjam"])
 def test_the_discreteness_axis_survives_a_change_of_table(matrix):
     """Exact and one-mismatch matching stay the two ends whatever the graded table is."""
     graded = _substitution_costs(matrix=matrix)
@@ -91,10 +99,16 @@ def test_the_rearrangement_table_is_a_log_odds_matrix(bundled):
 def test_rearrangement_costs_are_the_same_affine_map_as_minmax(bundled):
     scores, _, _ = log_odds(_model(bundled))
     off = ~np.eye(len(STANDARD), dtype=bool)
-    table = cost_table(_model(bundled))
+    table = cost_table(_model(bundled), scale=2)
     assert np.array_equal(np.diag(table), np.zeros(len(STANDARD), dtype=int))
     assert table[off].min() == 0 and table.min() >= 0
-    assert np.array_equal(table[off], np.rint(2 * (scores[off].max() - scores[off])))
+    # The affine map holds everywhere the cysteine rule does not override it.
+    cysteine = STANDARD.index("C")
+    plain = off.copy()
+    plain[cysteine, :] = False
+    plain[:, cysteine] = False
+    assert np.array_equal(table[plain], np.rint(2 * (scores[off].max() - scores[plain])))
+    assert len(set(table[cysteine, [i for i in range(len(STANDARD)) if i != cysteine]].tolist())) == 1
 
 
 def test_the_substitution_prior_is_specific_to_the_locus_and_the_species():
@@ -162,41 +176,6 @@ def test_the_named_matrix_reaches_the_native_geometry(species, locus):
     assert scale > 0 and quantum >= 1
 
 
-def test_the_uncapped_table_is_reachable_from_the_scoring_cli():
-    """The arm must be runnable through the published CLI, not only from the library.
-
-    `score --reference-format labels` is what the LLL-LLW-ELA mini-assignment runs: the
-    three-pMHC assay is read as a fixed mini-database and queried through the ordinary
-    target scorer. It is also the only benchmark lane where VDJmatch computes its own
-    junction distance -- the TCRvdb and measured-NLV lanes score a rectangle of distances
-    supplied by the native comparator, so a substitution table cannot reach them. The
-    choice and the context it resolves to are pinned together.
-
-    This used to read `equal-tail`'s parser, which 1.4.0 retired; the lane had already
-    moved to `score`, so the assertion was being made against a command nobody runs.
-    """
-    import argparse
-
-    from vdjmatch.cli.rule_options import add_rule_options
-    from vdjmatch.match.geometry import precompute_v_loop_distances
-
-    parser = argparse.ArgumentParser()
-    add_rule_options(parser)
-    choices = next(a.choices for a in parser._actions if a.dest == 'score_matrix')
-    assert 'minmax' in choices
-
-    deployed = precompute_v_loop_distances()
-    arm = precompute_v_loop_distances(matrix='minmax')
-    assert arm['matrix'] == 'minmax'
-    # Twice the scale, because the cap removed was at half the widest BLOSUM62 spread.
-    assert arm['distance_units'][0] == 2 * deployed['distance_units'][0]
-    # Shape, not scale: no constant takes one aligned V-loop table to the other.
-    a, b = deployed['tables']['TRB'][1].astype(float), arm['tables']['TRB'][1].astype(float)
-    nonzero = a > 0
-    ratio = b[nonzero] / a[nonzero]
-    assert ratio.min() < ratio.max()
-
-
 def test_bundled_models_are_addressed_by_organism_not_a_prefixed_locus():
     """``load_bundled`` takes ``organism``; a ``mouse_TRA``-style key passed as ``locus``
     builds the directory name ``MOUSE_TRA``, which resolves on a case-insensitive
@@ -235,7 +214,7 @@ def test_rearrangement_reaches_the_scoring_verbs_and_routes_by_species_and_locus
         name = resolve_matrix("rearrangement", species, locus)
         assert name == f"rearrangement-{species}-{locus}"
         assert _substitution_costs("full", name).shape == (24, 24)
-    assert resolve_matrix("clipped", "human", "TRB") == "clipped"
+    assert resolve_matrix("vdjam", "human", "TRB") == "vdjam"
     assert resolve_matrix(None, "human", "TRB") is None
     with pytest.raises(ValueError, match="none is bundled"):
         resolve_matrix("rearrangement", "human", "paired")

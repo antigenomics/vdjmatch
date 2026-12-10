@@ -16,9 +16,7 @@ primary locus for calibrated calls, E-values and null-tail counts.
 Paired queries also receive separate TRA and TRB rankings using unlinked
 reference chains. The paired result determines the primary call.
 Compatible custom tables with peptide–MHC targets support ranked VDJmatch evidence.
-Calibrated annotation requires the reference ZIP used to fit the bank. Select
-``--score-model kernel`` to replay the previous model or use peptide-only
-custom references.
+Calibrated annotation requires the reference ZIP used to fit the bank.
 See :doc:`score-formalism`.
 
 1.2.4

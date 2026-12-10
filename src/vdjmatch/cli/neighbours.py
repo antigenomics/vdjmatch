@@ -1,9 +1,6 @@
 """Native junction/V-loop single-chain/linked-pair distance neighbourhoods."""
 from pathlib import Path
 
-GEOMETRY_EXTRAS = ('flank', 'framev', 'framemid', 'framej', 'freegap', 'jw',
-                   'stem4j', 'jlen', 'vjlen', 'norm', 'jnorm', 'sw', 'nw')
-J_GEOMETRY_EXTRAS = frozenset(('jw', 'stem4j', 'jlen', 'vjlen', 'jnorm'))
 
 
 from . import cpu_budget
@@ -15,26 +12,6 @@ def _grouped_detailed_eligible(a,kernel,selection_only,groups,references):
         a.conditional_j or a.epitope_rules or getattr(a,'chemistry',False)) and
         all(task['epitope'] is not None for task,_,_ in groups) and
         (len(groups)>1 or not references['epitope'].null_count()))
-
-
-def _apply_geometry_extra(a):
-    """Apply a retained fixed recipe before preparing its shared V matrices."""
-    extra = getattr(a, 'geometry_extra', None)
-    if extra is None:
-        return
-    if extra not in GEOMETRY_EXTRAS:
-        raise ValueError('unknown geometry extra')
-    if (a.neighbour_weighting != 'kernel' or not a.selection_only or
-            a.background != 'vdjdb-other' or a.alphabet != 'full' or
-            a.position_weighting != 'uniform' or a.v_regions != 'cdr12plus' or
-            a.v_loop_weight != 1):
-        raise ValueError('geometry extras require compact uniform full-alphabet kernel scoring with all V regions')
-    from ..match.geometry import require_geometry_capabilities
-    require_geometry_capabilities(extra,paired=a.locus in ('paired','auto'))
-    a.distance_matrix = 'clipped' if extra in ('framev', 'framemid', 'framej', 'freegap') else 'blosum62'
-    a.junction_ends = 'trim3'
-    a.stem_depth = 4 if extra == 'stem4j' else 0
-    a.stem_weight = 1.0
 
 
 def register(subparsers, name='neighbours'):
@@ -61,12 +38,12 @@ def register(subparsers, name='neighbours'):
     p.add_argument('--withhold-epitope',action='append',help='hide this peptide from candidate hits at every MHC restriction; keep the full background model fixed')
     p.add_argument('--threads',type=cpu_budget, default="0",help='native threads (0 = automatic, all allocated physical cores)')
     p.add_argument('--verbose',action='store_true',help='report grouped query/reference workload and count progress')
-    p.add_argument('--distance-matrix',default='clipped',
-                   help='clipped, blosum62, pam250, mj, vdjam, or an explicit aa.1/aa.2/cost TSV')
+    p.add_argument('--distance-matrix',default='vdjam',
+                   help='vdjam, or an explicit aa.1/aa.2/cost TSV')
     p.add_argument('--alphabet',choices=['full','imgt'],default='full',
                    help='experimental ordered IMGT-class geometry; same projected matrix for CDR3/V loops, raw identities retained')
     p.add_argument('--junction-ends',choices=['trim32','trim3'],default='trim32',
-                   help='clipped BLOSUM62 geometry trims 3 N/2 C residues; trim3 tests 3 residues at both ends')
+                   help='the VDJAM geometry trims 3 N/2 C residues; trim3 tests 3 residues at both ends')
     p.add_argument('--v-loop-weight',type=int,choices=[0,1],default=1,
                    help='fixed experimental CDR3-only(0) versus CDR3+V(1); identical V eligibility')
     v_regions = ['cdr12plus', 'cdr12']
@@ -80,7 +57,7 @@ def register(subparsers, name='neighbours'):
                    help='joint V-J hairpin stem levels added to the junction distance. '
                         'The CDR3 loop pairs position i with position L-1-i; a level counts '
                         'as matched only when both residues match. 0 reproduces '
-                        'clipped BLOSUM62 geometry exactly; 4 uses four stem levels. '
+                        'the VDJAM geometry exactly; 4 uses four stem levels. '
                         'Defaults: 4 for annotate/evidence, 0 for neighbours.')
     p.add_argument('--stem-weight',type=float,default=1.0,
                    help='weight of the joint stem term, in shared substitution-matrix cost '
@@ -96,20 +73,18 @@ def register(subparsers, name='neighbours'):
     p.add_argument('--kernel-scorer', choices=['v-bounded','all-bounded','vonly-bounded',
                    'v-rare','all-rare','vonly-rare','count-enrichment'], default='v-bounded',
                    help='advanced ladder alternative; v-bounded is the targeted default')
-    p.add_argument('--geometry-extra', choices=GEOMETRY_EXTRAS,
-                   help='advanced retained fixed geometry; sets its matrix, trim3 ends and stem recipe; requires compact kernel scoring')
     p.add_argument('--rank-signal-prior',type=float,default=.5,
                    help='prior for the local-rank model only; not biological specificity prevalence')
     radius=p.add_mutually_exclusive_group()
     radius.add_argument('--radius',type=int,help='absolute maximum distance for historical reproduction; paired uses the linked alpha+beta sum')
-    radius.add_argument('--radius-factor',type=float,help='radius / maximum effective matrix substitution cost; default22.5 (radius90 with clipped BLOSUM62)')
+    radius.add_argument('--radius-factor',type=float,help='radius / maximum effective matrix substitution cost; default22.5')
     p.add_argument('--reference-radius',action='store_true',help='reference-only Kneedle radius per compatible target; uniform nearest-rank mode')
     p.add_argument('--knee-floor-factor',type=float,default=.5,help='positive-knee median floor within this species/locus/geometry')
     p.add_argument('--exclude-exact',action='store_true',
                    help='opt-in evaluation/record-reliability mode; ordinary queries retain exact hits')
     if name == 'neighbours':
         p.add_argument('--resolved-v-nearest', action='store_true',
-                       help='unbounded nearest with resolved V alleles and canonical junctions of length >=5; defaults to clipped BLOSUM62')
+                       help='unbounded nearest with resolved V alleles and canonical junctions of length >=5; defaults to the VDJAM table')
     p.add_argument('--unbounded-nearest',action='store_true',help='exhaustive nearest reference for each sample-declared target; neighbour counts retain the radius')
     p.add_argument('--conditional-j',action='store_true',help='experimental J usage conditional on V and junction length; ranking only')
     p.add_argument('--epitope-rules',action='store_true',help='experimental joint V usage with V-conditioned CDR3/motif kernels; ranking only')
@@ -118,10 +93,10 @@ def register(subparsers, name='neighbours'):
     p.add_argument('--chemistry-bandwidth-factor',type=float,default=1.0,help='Gaussian bandwidth / amino-acid-table KF4 standard deviation')
     p.add_argument('--nearest-rank',action='store_true',help='experimental background rank at the exhaustive nearest target distance; uniform geometry only')
     p.add_argument('--shortlist-audit',action='store_true',help='audit actual CDR3-only radius retrieval and unchanged V costs; uniform single-chain only')
-    p.add_argument('--score-matrix', choices=('clipped', 'blosum62', 'vdjam', 'minmax', 'mj'), default=None,
-                   help='substitution table for the VDJmatch score; unset keeps the deployed clipped table. '
-                        '"vdjam" is the 2018 empirical CDR3 substitution log-odds table, which admits a '
-                        'Karlin-Altschul scale where the clipped table does not')
+    p.add_argument('--score-matrix', choices=('vdjam',), default=None,
+                   help='substitution table for the VDJmatch score: the VDJAM empirical CDR3 '
+                        'substitution log-odds, which admits a Karlin-Altschul scale and so lets the '
+                        'junction term be read in bits')
     p.add_argument('--score-regions', choices=('cdr12plus', 'cdr12', 'double-cdr12',
                                               'cdr12plus-mhc', 'cdr12-fmu'), default=None,
                    help='germline regions the VDJmatch score covers; unset keeps the deployed cdr12plus. '
@@ -220,9 +195,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
     from ..match.geometry import distance_matrix,paired_distance_matrix,load_v_loops,impute_reference_v_alleles,distance_units,distance_cutoff,_substitution_costs
     from ..evalue.control import _organism
     start=time.perf_counter()
-    _apply_geometry_extra(a)
-    geometry_extra=getattr(a,'geometry_extra',None)
-    j_geometry=geometry_extra in J_GEOMETRY_EXTRAS
+    j_geometry=False
     kernel=a.neighbour_weighting=='kernel'
     selection_only=getattr(a,'selection_only',False)
     rules_only=getattr(a,'rules_only',False)
@@ -235,12 +208,12 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
     if double_cdr12 and (not resolved_v_nearest or a.distance_matrix != 'blosum62'):
         raise ValueError('double-cdr12 requires --resolved-v-nearest --distance-matrix blosum62')
     if resolved_v_nearest:
-        default_geometry = a.distance_matrix == 'clipped' and a.v_regions == 'cdr12plus'
+        default_geometry = a.distance_matrix == 'vdjam' and a.v_regions == 'cdr12plus'
         if (not (default_geometry or double_cdr12) or a.junction_ends != 'trim32' or a.stem_depth or
                 a.v_loop_weight != 1 or a.alphabet != 'full' or
                 a.position_weighting != 'uniform' or a.background or a.shortlist_audit or
                 a.neighbour_weighting != 'ball'):
-            raise ValueError('--resolved-v-nearest requires its clipped default or full BLOSUM62 with double-cdr12, and the uniform nearest reducer')
+            raise ValueError('--resolved-v-nearest requires the default VDJAM geometry with cdr12plus and the uniform nearest reducer')
         a.unbounded_nearest = True
     matrix_path=Path(a.distance_matrix).expanduser()
     from ..runner.annotation import _validate_output_paths
@@ -265,14 +238,14 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
     if evidence_only and (selection_only or not kernel or a.background!='vdjdb-other' or
             a.position_weighting!='uniform' or a.shortlist_audit or a.unbounded_nearest or
             a.reference_radius or a.nearest_rank or a.conditional_j or a.epitope_rules or
-            a.chemistry or geometry_extra):
+            a.chemistry):
         raise ValueError('--evidence-only requires uniform vdjdb-other kernel scoring without other diagnostics')
     if rules_only and (not (a.epitope_rules and a.targets_from_sample and a.unbounded_nearest and
             a.background=='vdjdb-other' and a.neighbour_weighting=='linear' and
-            a.position_weighting=='uniform' and a.distance_matrix=='clipped' and a.alphabet=='full') or
+            a.position_weighting=='uniform' and a.distance_matrix=='vdjam' and a.alphabet=='full') or
             a.all_targets or selection_only or a.nearest_rank or a.reference_radius or a.shortlist_audit or
-            a.conditional_j or a.chemistry or a.stem_depth or geometry_extra or a.withhold_epitope):
-        raise ValueError('--rules-only requires declared-target unbounded clipped epitope rules with linear vdjdb-other background and no other diagnostics')
+            a.conditional_j or a.chemistry or a.stem_depth or a.withhold_epitope):
+        raise ValueError('--rules-only requires declared-target unbounded epitope rules with linear vdjdb-other background and no other diagnostics')
     if marginal_tables is not None and (a.locus!='paired' or not kernel):
         raise ValueError('run-local marginal tables require paired kernel scoring')
     if selection_only and (not kernel or a.shortlist_audit or a.unbounded_nearest):
@@ -519,7 +492,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
             residuals=grouped_reference_epitope_rules(features(r).with_columns(r['epitope']),
                 [(task,features(part,True),features(selected)) for task,part,selected in groups],
                 paired=paired,exclude_exact=a.exclude_exact,species=organism,threads=a.threads,radius=a.radius,
-                v_loop_distances=(v_loop_distances if a.distance_matrix=='clipped' and a.alphabet=='full' else None))
+                v_loop_distances=(v_loop_distances if a.distance_matrix=='vdjam' and a.alphabet=='full' else None))
             rule_batches={tuple(task[c] for c in PMHC):residual for (task,_,_),residual in zip(groups,residuals)}
             background_costs['epitope_rules']=time.perf_counter()-rule_start
             if rules_only:
@@ -695,7 +668,6 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
                 query_keys=query_keys,search_keys=search_keys,paired=paired,
                 cutoffs=kernel_cutoffs,radius=a.radius,kernel_scale=22.5*matrix_scale,
                 scorer=a.kernel_scorer,assayed=a.targets_from_sample,
-                geometry_preset=geometry_extra,
                 progress=getattr(a,'verbose',False),
                 **{k:v for k,v in options.items() if k!='linear_mass'})
             background_costs['native_count_batches']+=time.perf_counter()-count_start
@@ -826,7 +798,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
                         reference_epitope_rules(features(part,True),features(reference_part),
                         features(r.filter(pl.col('epitope')!=task['epitope'])),paired=paired,exclude_exact=a.exclude_exact,
                         species=organism,threads=a.threads,radius=a.radius,
-                        v_loop_distances=(v_loop_distances if a.distance_matrix=='clipped' and a.alphabet=='full' else None)))
+                        v_loop_distances=(v_loop_distances if a.distance_matrix=='vdjam' and a.alphabet=='full' else None)))
                 else:
                     from ..match.chemistry import local_chemistry_evidence
                     residual=local_chemistry_evidence(features(part,True),features(reference_part),
@@ -1135,13 +1107,6 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         **({'rules_only':True,'status_derivation':'preserve ingestion/target precedence; matched iff fixed reference population exceeds excluded exact hits; availability unchanged'} if rules_only else {}),
         **({'paired_call_event':paired_call_event(),'paired_source_sha256':paired_pipeline_sources(),
             'selection_sha256':sha256(Path(str(prefix)+'.selection.tsv'))} if paired and kernel else {}),
-        **({'geometry_extra':geometry_extra,
-            'geometry_extra_status':'advanced retained diagnostic',
-            'normalization':('fixed V-weighted reference population'
-                if geometry_extra in ('norm','jnorm') else 'fixed reference population'),
-            **({'paired_normalization':'extension using the joint resolved V-family tuple; no historical joint validation'}
-               if paired and geometry_extra in ('norm','jnorm') else {}),
-            'calibration_transfer':'requires its own geometry and all-label selection calibration'} if geometry_extra else {}),
         **({'marginal_execution':'run-local union chain population services'} if marginal_tables is not None else {}),
         'output_tables':(['queries','enrichment'] if rules_only else ['queries','selection'] if selection_only else ['queries']+([] if evidence_only else ['candidates'])+
             (['enrichment','selection'] if kernel else ['enrichment'] if a.background else [])+
@@ -1196,7 +1161,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
                if a.stem_depth else {}),
             'native_units_per_distance_unit':200,'native_radius':native_radius,
             'definition':'maximum effective '+a.distance_matrix+' substitution cost; shared CDR3/V-loop matrix' if a.alphabet=='full' else
-                'zero within IMGT11 class; minimum clipped BLOSUM62 cost across classes; shared CDR3/V-loop matrix; raw unknown symbols remain singletons',
+                'zero within IMGT11 class; minimum VDJAM cost across classes; shared CDR3/V-loop matrix; raw unknown symbols remain singletons',
             'boundary_rounding':'floor to native integer units'},
         **({'reference_radius':{'selection':'reference-only nonexact leave-one-junction-out nearest-distance strongest confirmed Kneedle S=1 bend; no smoothing',
             'floor_factor':a.knee_floor_factor,'floor':floor,'floor_source':floor_source,
@@ -1206,7 +1171,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
             'probability_interpretation':'none; radius selection does not transfer fixed-radius model calibration'}} if a.reference_radius else {}),
         'selection':('exhaustive nearest nonexcluded reference; n_neighbours counts only within radius'
                      if a.unbounded_nearest else 'radius ball'),
-        'distance':('full BLOSUM62 3*CDR3+2*CDR1+2*CDR2+CDR2.5' if double_cdr12 else ('clipped BLOSUM62 geometry default' if ctrim==2 else 'experimental symmetric-trim')+
+        'distance':('full VDJAM 3*CDR3+2*CDR1+2*CDR2+CDR2.5' if double_cdr12 else ('VDJAM geometry default' if ctrim==2 else 'symmetric-trim')+
                     (' 3*CDR3+CDR1+CDR2'+('+CDR2.5' if a.v_regions=='cdr12plus' else '')) if a.v_loop_weight else
                     'experimental CDR3-only:3*CDR3')+
                    (f'+joint stem depth {a.stem_depth}' if a.stem_depth else '')+'; '+
@@ -1267,10 +1232,10 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         'calibration':'none','wall_seconds':time.perf_counter()-start}
     if rules_only:
         manifest.update(selection='fixed-model unbounded hit eligibility; nearest distances omitted',
-            distance='rule-only clipped 3*CDR3, trim3/3; V usage counted once, no V-loop distance',
+            distance='rule-only 3*CDR3, trim3/3; V usage counted once, no V-loop distance',
             junction_end_trim={'n_terminal':3,'c_terminal':3})
         manifest['background_enrichment'].update(v_loop_weight=0,v_regions='unused',
-            geometry='rule-only clipped CDR3, trim3/3',
+            geometry='rule-only CDR3, trim3/3',
             formula='rule_* predictive ratios and conditional multi-reference ranks',
             kernel='spatial and motif kernels declared in epitope_rules; ordinary comparator omitted',
             calibration='none; empirical reference ranking only',nearest_output='omitted')

@@ -12,7 +12,7 @@ pass it to each command unchanged, which is what keeps a pipeline's stages compa
 #: ``rearrangement-<species>-<locus>`` -- so human TRB and mouse TRA are scored by their own
 #: priors rather than by one table standing in for both. It is the only entry here whose
 #: value depends on ``--species`` and ``--locus``; every other name is a fixed table.
-TABLES = ("clipped", "blosum62", "vdjam", "minmax", "mj", "rearrangement")
+TABLES = ("vdjam", "rearrangement")
 REGIONS = ("cdr12plus", "cdr12", "double-cdr12", "cdr12plus-mhc", "cdr12-fmu")
 WEIGHTINGS = ("uniform", "ndn", "auto")
 

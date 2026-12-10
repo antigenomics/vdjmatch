@@ -4,64 +4,62 @@
 The shipped code computes them with lookup tables and fast paths, which is the right way
 to compute them and the wrong way to read them.
 
-The cost table is why this file exists: Supplementary Note A1.1 stated
-``(4/7)(B_max - B62)`` where the shipped table is ``clip(4 - B62, 0, 4)``, and the two
-disagree on 438 of 576 residue pairs. No computed result was affected -- only the
-description was wrong -- but nothing compared the two, so nothing caught it.
+The cost table is the VDJAM empirical substitution log-odds, whose scale the gap and
+distance units are expressed in, so the constants are pinned against each other here
+rather than against themselves.
 """
 import numpy as np
 import pytest
 
 from vdjmatch.cli.score import _combine_paired_neighborhood
-from vdjmatch.match.geometry import _substitution_costs, amino_acids
+from vdjmatch.match.geometry import _substitution_costs, amino_acids, distance_units
 
 INF = float("inf")
 
 
 # --------------------------------------------------------------- equation (A1), the cost
 
-def methods_substitution_cost(similarity, a, b):
-    """delta(a,b) = min{4, [4 - B(a,b)]_+}, and zero for identical residues."""
+def methods_substitution_cost(penalty, a, b):
+    """delta(a,b) is the VDJAM substitution penalty, and zero for identical residues."""
     if a == b:
         return 0
-    return min(4, max(0, 4 - similarity(a, b)))
+    return penalty(a, b)
 
 
 def test_cost_table_is_the_table_the_supplement_states():
-    from seqtree import SubstitutionMatrix
+    """Transcribed from Methods, independently of the implementation.
 
-    blosum62 = SubstitutionMatrix.blosum62()
-    symbols = amino_acids()
-    shipped = _substitution_costs()
-    stated = np.array([[methods_substitution_cost(blosum62.similarity, a, b) for b in symbols]
-                       for a in symbols], dtype=np.int32)
-    assert np.array_equal(shipped, stated)
-
-
-def test_the_retired_scaled_form_is_not_the_shipped_table():
-    """The formula the supplement used to state, kept so the correction cannot be undone.
-
-    If someone restores ``(4/7)(B_max - B62)`` to the supplement, this test still passes --
-    it is a test of the code, not of the prose -- but the number it asserts is the one to
-    quote when explaining why that formula is not what the software does.
+    ``M_ab = 100 (S_aa + S_bb - 2 S_ab)`` over the twenty residues a junction can contain;
+    every cysteine exchange is then charged the ceiling, the largest penalty between two
+    residues that do occur; and the symbols no junction contains are padded at that same
+    ceiling, so the distance unit is always a real substitution.
     """
-    from seqtree import SubstitutionMatrix
+    from vdjmatch.match.scoring import STANDARD_RESIDUES, _read_vdjam
 
-    blosum62 = SubstitutionMatrix.blosum62()
+    similarity = _read_vdjam(None)
+    n = len(STANDARD_RESIDUES)
+    stated = np.array([[100 * (similarity[a, a] + similarity[b, b] - 2 * similarity[a, b])
+                        for b in STANDARD_RESIDUES] for a in STANDARD_RESIDUES])
+    cysteine = STANDARD_RESIDUES.index("C")
+    others = [i for i in range(n) if i != cysteine]
+    ceiling = stated[np.ix_(others, others)][~np.eye(len(others), dtype=bool)].max()
+    stated[cysteine, :] = ceiling
+    stated[:, cysteine] = ceiling
+    stated[cysteine, cysteine] = 0.0
+
     symbols = amino_acids()
-    similarity = np.array([[blosum62.similarity(a, b) for b in symbols] for a in symbols], float)
-    off_diagonal = ~np.eye(len(symbols), dtype=bool)
-    retired = np.where(off_diagonal, (4 / 7) * (similarity[off_diagonal].max() - similarity), 0.0)
-    disagreements = int((np.abs(_substitution_costs() - retired) > 1e-9).sum())
-    assert disagreements == 438
-    assert np.abs(_substitution_costs() - retired).max() == pytest.approx(12 / 7)
+    padded = np.full((len(symbols), len(symbols)), int(round(ceiling)), dtype=np.int32)
+    index = [symbols.index(a) for a in STANDARD_RESIDUES]
+    padded[np.ix_(index, index)] = np.rint(stated).astype(np.int32)
+    np.fill_diagonal(padded, 0)
+    assert np.array_equal(_substitution_costs(), padded)
 
 
 def test_identical_residues_cost_nothing_and_the_table_is_symmetric():
     costs = _substitution_costs()
     assert np.array_equal(np.diagonal(costs), np.zeros(len(amino_acids()), dtype=np.int32))
     assert np.array_equal(costs, costs.T)
-    assert costs.min() == 0 and costs.max() == 4
+    assert costs.min() == 0 and costs.max() == distance_units()[0]
 
 
 # ------------------------------------------------------- equation (2), the paired mixture
@@ -142,17 +140,17 @@ def test_one_core_substitution_costs_three_times_the_residue_cost(other):
 
 
 def test_one_gap_residue_costs_twelve_weighted_units():
-    """Methods: one gap block spans the length difference at 12 weighted units a residue.
+    """Methods: one gap block spans the length difference at three ceilings a residue.
 
-    Twelve is the junction weight of three times the four-unit residue ceiling, so this
-    also pins the two constants against each other rather than against themselves.
+    The gap cost is the junction weight of three times the residue ceiling, so this pins
+    the two constants against each other rather than against themselves.
     """
     from vdjmatch.match.geometry import distance_units
 
     ceiling, _ = distance_units()
     query = "CASSLGQAYEQYF"
     inside = query[:6] + "G" + query[6:]          # a boundary inside the legal window
-    assert junction_distance(query, inside) == 3 * ceiling == 12
+    assert junction_distance(query, inside) == 3 * ceiling
 
 
 def test_the_legal_gap_boundaries_are_the_ones_methods_states():
@@ -162,8 +160,10 @@ def test_the_legal_gap_boundaries_are_the_ones_methods_states():
     insertion is charged the bare gap cost exactly where the block may be placed, and
     more than that where the alignment has to put it somewhere else and substitute.
     """
+    from vdjmatch.match.geometry import distance_units
+
     query = "CASSLGQAYEQYF"
-    bare = 12
+    bare = 3 * distance_units()[0]
     cheap = {i for i in range(1, len(query))
              if junction_distance(query, query[:i] + "G" + query[i:]) == bare}
     # Insertions at 5 and 6 produce the same reference string here, so the observable

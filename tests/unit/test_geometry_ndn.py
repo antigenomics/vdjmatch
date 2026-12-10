@@ -16,12 +16,26 @@ def test_fixed_ndn_weights_and_validation():
     r=['AASSLGQAYEQYF','CASSAGQAYEQYF','CASSLGQAYEQAF']
     v=['TRBV19*01']
     kw=dict(position_weighting='ndn',query_boundaries=[(4,9)],reference_boundaries=[(4,9)]*3)
-    # These equal-length substitutions each have clipped BLOSUM cost4:
-    # flanks contribute240 native units, NDN2400, with unchanged V loops.
-    assert total_distance_count_batch(q,r,v,v*3,[[239,240,2399,2400]],**kw)==[[0,2,2,3]]
+    # One equal-length substitution each, with unchanged V loops: a flank position carries
+    # weight10 and an NDN position weight100, both over the sixfold CDR3 term, so a
+    # substitution of cost c contributes 60c in a flank and 600c inside the NDN. The costs
+    # are read off the deployed table rather than assumed equal.
+    from vdjmatch.match.geometry import _substitution_costs, amino_acids
+    symbols=amino_acids();costs=_substitution_costs()
+    cost=lambda a,b:int(costs[symbols.index(a),symbols.index(b)])
+    flank0,ndn1,flank2=60*cost('C','A'),600*cost('L','A'),60*cost('Y','A')
+    # The anchor substitution is a cysteine exchange and so carries the table ceiling; the
+    # ordering of the three is incidental, what the weighting claims is the tenfold factor
+    # between a flank and the NDN, so the cuts are taken in whatever order they fall.
+    assert flank2<flank0<ndn1
+    low,mid,high=sorted((flank0,ndn1,flank2))
+    assert total_distance_count_batch(q,r,v,v*3,[[low-1,low,mid,high-1,high]],**kw)==[[0,1,2,2,3]]
     # Unavailable boundary uses100 throughout, never a fabricated flank/core split.
-    assert total_distance_count_batch(q,r,v,v*3,[[240,2400]],position_weighting='ndn',
-        query_boundaries=[None],reference_boundaries=[None]*3)==[[0,3]]
+    # Every position now carries weight100, so the three references sit at 600 times their
+    # own substitution cost: nothing below the cheapest, all three at the dearest.
+    uniform=[600*cost(a,'A') for a in 'CLY']
+    assert total_distance_count_batch(q,r,v,v*3,[[min(uniform)-1,max(uniform)]],
+        position_weighting='ndn',query_boundaries=[None],reference_boundaries=[None]*3)==[[0,3]]
     for bounds in ([(9,4)],[(0,14)],[],[(True,9)]):
         with pytest.raises((ValueError,TypeError)):
             total_distance_count_batch(q,r,v,v*3,[[2400]],position_weighting='ndn',

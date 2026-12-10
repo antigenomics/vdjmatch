@@ -88,21 +88,11 @@ def _cmd_index(a: argparse.Namespace) -> int:
 
 
 def _cmd_annotate(a: argparse.Namespace) -> int:
-    if a.control and a.background == 'vdjdb-other':
-        if (getattr(a, "score_model", "auto") == "vdjmatch" or getattr(a, "score_null_dir", None)
-                or getattr(a, "score_tie_policy", "abstain") == "literal"):
-            raise ValueError("VDJmatch annotation does not use the legacy --control kernel path")
-        from .combined import main
-        return main(a)
-    if (a.mock_replicates != 200 or a.seed != 0 or a.evidence_type or a.min_score
-            or (a.fpr != .01 and not getattr(a, "score_null_dir", None))):
-        raise ValueError('Mock draws and evidence filters require --control with the default background. '
-                         'The FPR option also accepts --score-null-dir.')
     from ..runner.annotation import annotate_repertoires
 
     options = vars(a).copy()
     for name in ("cmd", "func", "sample", "metadata", "vdjdb", "output_prefix",
-                 "locus", "species", "threads", "mock_replicates", "seed", "fpr", "evidence_type", "min_score"):
+                 "locus", "species", "threads", "fpr"):
         options.pop(name, None)
     annotate_repertoires(a.sample, metadata=a.metadata, reference=a.vdjdb,
         output_prefix=a.output_prefix, locus=a.locus, species=a.species,
@@ -182,15 +172,6 @@ def _cmd_match(a: argparse.Namespace) -> int:
     max_radius = getattr(a, 'max_radius', 5)
     if search_mode != 'ball' and max_radius != 5:
         raise ValueError('--max-radius requires --search-mode ball')
-    if search_mode == "unified":
-        requested_matrix = getattr(a, "matrix", None)
-        if requested_matrix is None and a.config:
-            requested_matrix = json.loads(Path(a.config).read_text()).get("matrix")
-        if requested_matrix not in {None, "none"}:
-            raise ValueError("unified mode defines its own geometry; explicit matrix overrides are unsupported")
-        p.matrix = "none"
-    if getattr(a, "unified_distance", None) is not None and search_mode != "unified":
-        raise ValueError("--unified-distance requires --search-mode unified")
     paired = getattr(a, "paired", False)
     if paired and p.locus is not None:
         raise ValueError("--locus selects a single chain; omit it with --paired")
@@ -326,7 +307,6 @@ def _cmd_match(a: argparse.Namespace) -> int:
             control=controls,
             exclude_exact=getattr(a, "exclude_exact", False),
             search_mode=search_mode,
-            unified_distance=(getattr(a, "unified_distance", None) or "edit"),
             retain_hits=not getattr(a, 'no_hit_table', False),
             paired_marginals=paired_marginals,
             max_radius=max_radius,
@@ -352,10 +332,6 @@ def _cmd_match(a: argparse.Namespace) -> int:
             "control_species": control_species,
             "controls": control_provenance,
             "search_mode": search_mode,
-            "unified_model": {"estimator": "background-mass-v1", "distance": (getattr(a, "unified_distance", None) or "edit"),
-                "short_scope": "5,2,2,5", "long_matrix": "blosum62", "long_cutoff_scales": 5,
-                "gap_open_scales": 2, "gap_extend_scales": 1, "gap_positions": [3, 4, -4, -3],
-                "routing": "none; selected component evaluated over all lengths", "experimental": True} if search_mode == "unified" else None,
             "radii": list(range(1, max_radius+1)) if search_mode == "ball" else None,
             "ball_model": {
                 "max_radius": max_radius,
@@ -685,10 +661,8 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument(
         "--paired", action="store_true", help="read linked TRA/TRB cell rows"
     )
-    m.add_argument("--search-mode", choices=["fixed", "ball", "unified"], default="fixed",
-                   help="fixed scope, five graded balls, or experimental background-mass component scoring")
-    m.add_argument("--unified-distance", choices=["edit", "gapblock"], default=None,
-                   help="experimental unified-mode component, evaluated at every query length")
+    m.add_argument("--search-mode", choices=["fixed", "ball"], default="fixed",
+                   help="fixed scope or five graded balls")
     m.add_argument("--fresh-reference", action="store_true", help="build the reference index from raw input in memory; never read or write a prepared bundle")
     m.add_argument("--no-hit-table", action="store_true", help="omit the expanded observation hit export; retain candidate and call tables")
     m.add_argument("--link", default=None, help="cell linkage column for --paired")
@@ -971,25 +945,13 @@ def build_parser() -> argparse.ArgumentParser:
                 action.option_strings.append("-o")
                 annotation._option_string_actions["-o"] = action
     annotation.add_argument("--metadata", help="TSV with path and optional sample_id; paths relative to this TSV")
-    annotation.add_argument("--score-model", choices=("auto", "vdjmatch", "kernel"), default="auto",
-                            help="auto uses VDJmatch for ordinary human and mouse annotation")
     annotation.add_argument("--score-null-dir", type=Path, action="append",
                             help="matched score null directory for each primary locus (TRA, TRB or paired)")
-    annotation.add_argument("--score-tie-policy", choices=("abstain", "literal"),
-                            help="paired VDJmatch tie policy (default: use the matched bank, otherwise abstain)")
-    annotation.add_argument("--details", dest="selection_only", action="store_false",
-                            help="use the kernel workflow and export per-target evidence and candidates")
-    annotation.add_argument('--mock-replicates', type=int, default=200,
-                            help='with --control: fresh draws per direction (default: 200)')
-    annotation.add_argument('--seed', type=int, default=0, help='with --control: reproducible randomization seed')
     annotation.add_argument('--fpr', type=float, default=.01,
-                            help='any-call false-positive rate with --control or --score-null-dir (default: 0.01)')
-    annotation.add_argument('--evidence-type', action='append', help='with --control: filter reference evidence before recalibration')
-    annotation.add_argument('--min-score', type=int, default=0, help='with --control: minimum reference evidence score')
-    annotation._option_string_actions['--control'].help = 'one raw control repertoire; calibrate the complete combined score on demand'
+                            help='any-call false-positive rate with --score-null-dir (default: 0.01)')
     basic = {'help', 'vdjdb', 'locus', 'species', 'reference_population', 'epitope', 'mhc_a', 'mhc_b',
-             'mhc_match', 'threads', 'verbose', 'control', 'exclude_exact', 'output_prefix', 'metadata',
-             'mock_replicates', 'seed', 'fpr', 'evidence_type', 'min_score', 'score_model', 'score_null_dir', 'score_tie_policy'}
+             'mhc_match', 'threads', 'verbose', 'exclude_exact', 'output_prefix', 'metadata',
+             'fpr', 'score_null_dir'}
     advanced = annotation.add_argument_group('Advanced scorer diagnostics')
     for action in list(annotation._optionals._group_actions):
         if action.dest not in basic:
@@ -1099,8 +1061,6 @@ def main(argv: list[str] | None = None) -> int:
     evidence_commands.add('repertoire-exact')
     evidence_commands.add('graph-noise')
     evidence_commands.update({'reference-diagnostics', 'reference-profiles', 'reference-rule-scores', 'prepare-control', 'reference-density', 'score-policy', 'score-confusion', 'paired-labels', 'motif-position', 'index', 'update', 'bet', 'repertoire-tcrnet'})
-    if a.cmd == 'annotate' and a.control and a.background == 'vdjdb-other':
-        evidence_commands.add('annotate')
     previous_kernels = original_kernels if a.cmd in evidence_commands else {}
     if a.cmd in {"match", "update", "first-hit", "database-evidence", "search", "historical-density", "neighbours", "evidence", "annotate", "scoring-audit", "pgen", "reference-calls", "paired-evidence-order", "reference-radius", "reference-support", "reference-structure", "reference-coverage", "fixed-scope", "trained-score"} | evidence_commands:
         import os

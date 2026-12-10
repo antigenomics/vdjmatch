@@ -259,61 +259,6 @@ def test_custom_beta_only_wide_is_unlinked_and_bare_cdr3_is_rejected():
     with pytest.raises(ValueError, match='anchors'):
         schema.normalize(pl.DataFrame({'cdr3_aa_alpha': ['AVV'], 'cdr3_aa_beta': ['ASS'], 'epitope': ['PEP']}))
 
-
-@pytest.mark.parametrize('layout', ['wide', 'long'])
-def test_custom_paired_reference_one_control_cli_preserves_mock_roles(tmp_path, monkeypatch, layout):
-    from vdjmatch.cli.__main__ import main
-    from vdjmatch.evalue import combined
-    from vdjmatch.evalue.paired import build_paired_ref
-    reference = tmp_path / 'custom-reference.tsv'
-    pl.DataFrame({'junction_aa_alpha': ['CAVRDSNYQLIW', None],
-        'junction_aa_beta': ['CASSLGQETQYF', 'CASSIGQETQYF'],
-        'v_alpha': ['TRAV1-2', None], 'j_alpha': ['TRAJ33', None],
-        'v_beta': ['TRBV1'] * 2, 'j_beta': ['TRBJ1-1'] * 2,
-        'pair_id': ['reference-pair', '0'], 'epitope': ['E'] * 2}).write_csv(reference, separator='\t')
-    if layout == 'long':
-        pl.DataFrame({'junction_aa': ['CAVRDSNYQLIW', 'CASSLGQETQYF', 'CASSIGQETQYF'],
-            'v_call': ['TRAV1-2', 'TRBV1', 'TRBV1'], 'j_call': ['TRAJ33', 'TRBJ1-1', 'TRBJ1-1'],
-            'locus': ['TRA', 'TRB', 'TRB'], 'pair_id': ['reference-pair', 'reference-pair', '0'],
-            'epitope': ['E'] * 3}).write_csv(reference, separator='\t')
-    sample = tmp_path / 'sample.tsv'
-    pl.DataFrame({'query_id': ['complete', 'partial'],
-        'junction_aa_alpha': ['CAVRDMNYQLIW', None],
-        'junction_aa_beta': ['CASSMGQETQYF', 'CASSVGQETQYF'],
-        'v_alpha': ['TRAV1-2', None], 'j_alpha': ['TRAJ33', None],
-        'v_beta': ['TRBV1'] * 2, 'j_beta': ['TRBJ1-1'] * 2}).write_csv(sample, separator='\t')
-    control = tmp_path / 'control.tsv'
-    pl.DataFrame({'junction_aa': ['CAVRDTNYQLIW', 'CAVRDMNYQLIW', 'CASSAGQETQYF', 'CASSVGQETQYF'],
-        'locus': ['TRA', 'TRA', 'TRB', 'TRB'],
-        'v_call': ['TRAV1-2'] * 2 + ['TRBV1'] * 2,
-        'j_call': ['TRAJ33'] * 2 + ['TRBJ1-1'] * 2,
-        'occurrences': [4] * 4}).write_csv(control, separator='\t')
-    monkeypatch.setattr(combined, 'compute_pgen', lambda ref, events, **kw:
-        pl.concat([ref.select('junction_aa'), events.select('junction_aa')]).unique().with_columns(pl.lit(.01).alias('pgen')))
-    observed = []
-    mock_models = combined.iter_mock_models
-    def verify_models(model, *args, **kwargs):
-        expected = model.select('gene', 'complex_id')
-        paired_population = 'TRA' in args[0]
-        roles = [('TRB', 'reference-pair'), ('TRB', '0')]
-        assert expected.rows() == ([('TRA', 'reference-pair')] + roles if paired_population else roles)
-        assert build_paired_ref(model).height == int(paired_population)
-        for randomized in mock_models(model, *args, **kwargs):
-            assert randomized.select('gene', 'complex_id').equals(expected)
-            assert build_paired_ref(randomized).height == int(paired_population)
-            observed.append(randomized.height)
-            yield randomized
-    monkeypatch.setattr(combined, 'iter_mock_models', verify_models)
-    prefix = tmp_path / 'result'
-    assert main(['annotate', str(sample), '--vdjdb', str(reference), '--control', str(control),
-        '--mock-replicates', '2', '--seed', '7', '-o', str(prefix)]) == 0
-    queries = pl.read_csv(str(prefix) + '.queries.tsv', separator='\t')
-    assert queries.height == 4 and queries['calibration_status'].to_list().count('missing_sequence') == 1
-    assert queries['calibration_pair_status'].to_list().count('complete_pair') == 2
-    assert observed == [2, 2, 3, 3]  # Beta marginal models, then complete paired models.
-    assert not list(tmp_path.glob('result*.json'))
-
-
 @pytest.mark.parametrize('identity', ['record_id', 'cell_id'])
 def test_clone_metadata_does_not_merge_declared_observation_pairs(identity):
     raw = pl.concat([pairs(**{identity: [name] * 2, 'clone_id': ['shared-clone'] * 2})

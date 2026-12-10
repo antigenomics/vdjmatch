@@ -61,6 +61,12 @@ def test_a_resolved_boundary_removes_the_positions_it_measures_as_germline():
             ndn_weights(13, V, J, CHAIN, boundary=bad)
 
 
+def _unit():
+    """The deployed residue ceiling: every cutoff below is expressed in these."""
+    from vdjmatch.match.geometry import distance_units
+    return distance_units()[0]
+
+
 def test_the_native_geometry_charges_the_core_more_than_the_flank():
     from conftest import native_per_input_geometry
 
@@ -70,14 +76,15 @@ def test_the_native_geometry_charges_the_core_more_than_the_flank():
     profile = [ndn_weights(len(query[0]), V, J, CHAIN)]
     if not native_per_input_geometry():
         with pytest.raises(RuntimeError, match="native per-input"):
-            total_distance_count_batch(query, core, genes, genes, [[2400]],
+            total_distance_count_batch(query, core, genes, genes, [[600 * _unit()]],
                                        position_weighting="retention",
                                        query_boundaries=profile, reference_boundaries=profile)
         return
 
     def reach(references):
         """Smallest native cutoff at which the single reference is a hit."""
-        cutoffs = list(range(0, 24001, 60))
+        unit = _unit()
+        cutoffs = list(range(0, 6000 * unit + 1, max(1, 15 * unit)))
         counts = total_distance_count_batch(
             query, references, genes, genes, [cutoffs], position_weighting="retention",
             query_boundaries=profile, reference_boundaries=profile)[0]

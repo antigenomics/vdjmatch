@@ -8,7 +8,7 @@ CANONICAL = frozenset("ACDEFGHIKLMNPQRSTVWY")
 #: Substitution tables an alternate-geometry arm may be run with. The rearrangement tables
 #: are log-odds read off one locus's own recombination model, so they name their locus and a
 #: paired rectangle has to be scored one chain at a time rather than with a single name.
-TARGET_MATRICES = ("minmax", "blosum62", "pam250", "mj", "vdjam",
+TARGET_MATRICES = ("vdjam",
                    "rearrangement-human-TRA", "rearrangement-human-TRB",
                    "rearrangement-mouse-TRA", "rearrangement-mouse-TRB")
 
@@ -76,7 +76,7 @@ def main(args):
     import numpy as np
     import polars as pl
 
-    from .score import CHAINS, RULES, _regional_corrections
+    from .score import CHAINS, _regional_corrections
     from ..db.cache import sha256
     from ..evalue.fixed_target import fixed_target_scores, recomputed_target
     from ..match.geometry import precompute_v_loop_distances, resolve_v_alleles
@@ -150,12 +150,7 @@ def main(args):
     if args.exclude_exact:
         for column in range(len(chains)):
             exact &= np.equal.outer(q_seq[:, column], r_seq[:, column])
-    rules = RULES[args.locus]
-    if args.second_hit_gap_weight is not None:
-        rules = dict(rules, second_hit_gap_weight=args.second_hit_gap_weight)
-    native_scores, scores = fixed_target_scores(
-        native, correction, exact, background, source, rules, len(chains),
-        target=target)
+    native_scores, scores = fixed_target_scores(native, correction, exact, target=target)
     if sha256(inputs) != digest:
         raise ValueError("fixed target rectangle changed during scoring")
 
@@ -172,7 +167,6 @@ def main(args):
         "contact_partner": args.contact_partner,
         "contact_statistic": args.contact_statistic if args.contact_partner else None,
         "target_matrix": args.target_matrix,
-        "second_hit_gap_weight": rules["second_hit_gap_weight"],
         "target_position_weighting": args.target_position_weighting if args.target_matrix else None,
         "target_v_regions": args.target_v_regions if args.target_matrix else None,
         "target_interface_weight": (args.target_interface_weight

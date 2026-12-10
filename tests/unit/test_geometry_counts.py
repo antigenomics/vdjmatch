@@ -23,7 +23,12 @@ def test_counts_equal_dense_distance(species,genes,ctrim):
 def test_full_identity_same_cores_v_offsets_and_aliases():
     q='CASSLGQAYEQYF';r='A'+q[1:]
     opts=dict(query_v=['TRBV19*01'],reference_v=['TRBV19*01','TRBV19*01','TRBV7-9*01'])
-    assert geometry.total_distance_count_batch([q],[q,r,r],thresholds=[[0,100000]],exclude_exact=True,**opts)==[[1,2]]
+    # This test is about identity, V offsets and aliasing, not about a radius, so the upper
+    # cut is the representable range rather than a multiple tuned to whichever table is
+    # deployed: a thousand residue ceilings used to clear the cross-V distance by a hair and
+    # silently stopped doing so when the ceiling moved. Native groups start at 2**28.
+    wide=2**27
+    assert geometry.total_distance_count_batch([q],[q,r,r],thresholds=[[0,wide]],exclude_exact=True,**opts)==[[1,2]]
     assert geometry.total_distance_count_batch([q],[q],['TRBV19*01'],['TRBV7-9*01'],[[0]],exclude_exact=False)==[[0]]
     # Resolve physical aliases on both axes through the existing model resolver.
     assert geometry.total_distance_count_batch([q],[r],['TRAV14'],['TRAV14/DV4*01'],[[0]])==[[1]]
@@ -31,16 +36,16 @@ def test_full_identity_same_cores_v_offsets_and_aliases():
 
 def weighted_pair(q,r,ctrim):
     from vdjmatch.match.regions import significance_weights
-    from seqtree import SubstitutionMatrix
-    b=SubstitutionMatrix.blosum62()
+    from vdjmatch.match.geometry import _substitution_costs, amino_acids
+    symbols=amino_acids();costs=_substitution_costs()
     longer,shorter=(q,r) if len(q)>=len(r) else (r,q)
     n=len(shorter);delta=len(longer)-n
     weights=[max(1,round(100*w)) for w in significance_weights(len(longer))]
-    def sub(a,c):return 0 if a==c else max(0,min(4,4-b.similarity(a,c)))
+    def sub(a,c):return 0 if a==c else int(costs[symbols.index(a),symbols.index(c)])
     if not delta:return sum(6*sub(a,c)*w for a,c,w in zip(q,r,weights))
     low,high=5,n-5
     while low>high:low-=1;high+=1
-    return 2400*delta+min(sum(6*sub(shorter[j],longer[j if j<i else j+delta])*weights[j if j<i else j+delta] for j in range(n)) for i in range(low,high+1))
+    return 600*geometry.distance_units()[0]*delta+min(sum(6*sub(shorter[j],longer[j if j<i else j+delta])*weights[j if j<i else j+delta] for j in range(n)) for i in range(low,high+1))
 
 
 def test_significance_weighted_exhaustive_oracle():
@@ -49,7 +54,8 @@ def test_significance_weighted_exhaustive_oracle():
     r=q+['AASSLGQAYEQYF','CASSLGRAYEQYF'];qv=['TRBV19*01']*3;rv=qv+['TRBV19*01','TRBV7-9*01']
     loops=[int(geometry.distance_matrix([q[0]],[q[0]],[qv[0]],[v])[0,0])*200 for v in rv]
     scores=np.array([[weighted_pair(a,b,ctrim)+loops[j] for j,b in enumerate(r)] for a in q])
-    thresholds=[[-1,0,1000,3000,10000,*scores[i].tolist()] for i in range(len(q))]
+    unit=geometry.distance_units()[0]
+    thresholds=[[-1,0,250*unit,750*unit,2500*unit,*scores[i].tolist()] for i in range(len(q))]
     for threads in (1,4):
         got=geometry.total_distance_count_batch(q,r,qv,rv,thresholds,ctrim=ctrim,threads=threads,position_weighting='significance',exclude_exact=True)
         assert got==[[sum(a!=b and scores[i,j]<=v for j,b in enumerate(r)) for v in thresholds[i]] for i,a in enumerate(q)]

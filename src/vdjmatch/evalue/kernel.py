@@ -142,7 +142,7 @@ def _compact_kernel_selection(scores, exact, permutation, starts, peptides):
 
 def grouped_kernel_selection(queries, references, groups, *, query_keys, search_keys,
         paired, cutoffs, radius, kernel_scale, scorer, assayed=False, withheld_column=None,
-        position_weighting='uniform', geometry_preset=None, _detailed=False, progress=False,
+        position_weighting='uniform', _detailed=False, progress=False,
         _allow_empty_background=False, _scores_only=False, _consume=None, _return_hits=False, **geometry):
     """Compact all-label selection from one bounded native reference traversal.
 
@@ -174,7 +174,7 @@ def grouped_kernel_selection(queries, references, groups, *, query_keys, search_
     if progress:
         print(f'Kernel batch: {unique.height} unique query keys, {whole.height} reference keys; '
               f'{unique.height*whole.height} reference-key visits',file=sys.stderr,flush=True)
-    normalise=geometry_preset in ('norm','jnorm')
+    normalise=False
     if (normalise or _allow_empty_background) and scorer == 'count-enrichment':
         raise ValueError('count enrichment requires unweighted target populations')
     same_v_totals=None
@@ -236,12 +236,9 @@ def grouped_kernel_selection(queries, references, groups, *, query_keys, search_
     def axes(frame, reference=False):
         seqs=['alpha','beta'] if reference and paired else ['cdr3a','cdr3b'] if paired else ['cdr3']
         genes=['_allele_alpha','_allele_beta'] if reference and paired else ['_allelea','_alleleb'] if paired else ['_allele']
-        from ..match.geometry import J_GEOMETRY_PRESETS
-        jcols=['j_alpha','j_beta'] if reference and paired else ['ja','jb'] if paired else ['j']
         return frame.select(*[pl.col(c).alias('seq'+str(i)) for i,c in enumerate(seqs)],
                             *[pl.col(c).alias('v'+str(i)) for i,c in enumerate(genes)],
-                            *([pl.col(c).alias('j'+str(i)) for i,c in enumerate(jcols)]
-                              if geometry_preset in J_GEOMETRY_PRESETS else []))
+                            )
     native_cuts=sorted(set([int(200*t) for t in cutoffs]+[distance_cutoff(radius)]))
     ladder_indices=np.searchsorted(native_cuts,np.asarray(cutoffs)*200)
     ladder_slice=slice(None) if len(native_cuts)==len(cutoffs) else ladder_indices
@@ -252,7 +249,7 @@ def grouped_kernel_selection(queries, references, groups, *, query_keys, search_
         raise ValueError('one grouped query exceeds the 256 MiB native count-buffer budget; restrict requested targets')
     retained_bytes=0
     iterator=grouped_total_distance_count_batch(axes(unique),axes(whole,True),native_cuts,
-        paired=paired,position_weighting=position_weighting,geometry_preset=geometry_preset,reference_target_offsets=offsets,
+        paired=paired,position_weighting=position_weighting,reference_target_offsets=offsets,
         reference_target_ids=members['_target'].to_numpy(),target_peptide_ids=target_peptides,
         reference_exclusive_peptide_ids=exclusive,
         chunk_size=min(65536,max(1,256*1024**2//bytes_per_query)),**folds,**geometry)

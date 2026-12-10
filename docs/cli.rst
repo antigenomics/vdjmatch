@@ -85,9 +85,9 @@ Unit and graded substitution costs
 
 ``vdjmatch.match.geometry.graded_costs(d)`` interpolates the integer
 substitution table and rounds each intermediate cost to a native integer.
-By default, ``d=0`` uses clipped BLOSUM62. At ``d=1``, each unequal
+By default, ``d=0`` uses VDJAM. At ``d=1``, each unequal
 residue pair costs the maximum of the selected table. The named matrix
-``"unit"`` supplies the constant-penalty table at the clipped-BLOSUM62 scale.
+``"unit"`` supplies the constant-penalty table at the VDJAM scale.
 For example,
 
 .. code-block:: python
@@ -386,8 +386,7 @@ For a custom VDJmatch reference, provide species, junctions, resolvable V calls,
 and complete ``epitope``, ``mhc_a``, ``mhc_b`` and ``mhc_class`` fields.
 Provide paired references as wide rows or link long TRA and TRB rows with
 ``pair_id``. Paired VDJmatch also reports single-chain evidence for observed
-TRA and TRB chains. Use ``--score-model kernel`` with peptide-only
-references or to reproduce the previous kernel outputs.
+TRA and TRB chains.
 
 The example files include a synthetic reference and query table. From a
 source checkout, run:
@@ -423,32 +422,6 @@ Paired inputs also report separate uncalibrated ``.TRA.selection.tsv`` and
 ``.TRB.selection.tsv`` evidence for the observed chains.
 See :doc:`score-formalism` for the commands to build and apply a null bank.
 
-Alternative scoring and control calibration
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Use ``--score-model kernel`` for the retained stem4 scorer or add
-``--details`` for its per-target evidence export. With the default
-``--score-model auto``, legacy-only options such as ``--details`` select
-their corresponding scorer. Use ``--score-model scored`` to require VDJmatch and
-reject options specific to the older workflows.
-
-With the default ``--background vdjdb-other``, ``--control RAW_TABLE`` opts into
-the retained combined-score calibration. The control supplies full junction/V/J
-events. Productive and amino-acid eligibility are reported separately. Use
-``--mock-replicates N`` (default 200), ``--seed N`` (default 0), repeatable
-``--evidence-type TYPE`` and ``--min-score N`` (default 0). Reference filters apply
-before the null populations are created. Query and control must be different
-inputs. Unsupported nondefault geometry/selection options raise an error.
-
-The outputs are ``.queries.tsv``, ``.database.tsv``, ``.epitopes.tsv`` and
-``.calibration.tsv``. No JSON or fitted calibration input is needed. Every raw
-chain row survives with a generated calibration identity and disposition;
-genuine incomplete pairs route eligible chains to single-chain calibration.
-Database tails include all-label and available-axis maxima. Fixed full-pMHC
-rows retain components, weights, directional tails and separate null match rates.
-See :doc:`control-calibration` for the conditional laws and candidate prior policy.
-``--background real``/``generative`` retain their existing control behavior.
-
 Stem4 kernel score
 ~~~~~~~~~~~~~~~~~~
 
@@ -473,8 +446,8 @@ Compact kernel output includes query dispositions, selection TSVs and a manifest
 Every eligible target is scored; restrictions of each peptide are reduced before
 retaining the winner, strongest competing peptide, score ties and exact-label
 ambiguity. Tables retained in memory grow with query count rather than the
-query-by-target product. ``--details`` additionally writes candidate and full
-all-label enrichment TSVs for continuous accuracy or detailed inspection.
+query-by-target product. ``vdjmatch evidence`` additionally writes candidate and
+full all-label enrichment TSVs for continuous accuracy or detailed inspection.
 The advanced ``evidence`` kernel route enables compact output with
 ``--selection-only``; its default detailed exports remain unchanged.
 ``evidence --evidence-only`` exports all-label enrichment, selection and query
@@ -493,24 +466,25 @@ false-call recommendation; component calibration does not transfer.
 
 Paired runs emit linked alpha+beta evidence and separate ``.TRA``/``.TRB``
 outputs using all compatible single-chain references, including unlinked ones.
-With ``--details``, ``.paired-evidence.tsv`` keeps those three scores together. Selection reports
+``vdjmatch evidence`` writes ``.paired-evidence.tsv``, which keeps those three scores
+together. Selection reports
 three component labels/statuses and ``has_support``; missing linked references
 cannot veto a supported marginal. There is no inferred joint probability.
 
-The advanced alternatives remain in ``evidence``; see its installed ``--help``
-for options. The original PSSM-density scorer was a command of its own until
+The diagnostic routes remain in ``evidence``; see its installed ``--help``.
+None of them is an option to weigh against the VDJmatch score. The original PSSM-density scorer was a command of its own until
 1.4.0, which retired the surfaces that only reproduced an arm the deployed score
 does not use; it is in git at 6a69e91d. Enrichment exports all/V-weighted/
 same-V-only ladder scores with bounded and rare-control denominators. These
-alternatives need calibration of their complete selection procedures.
+diagnostic routes need calibration of their complete selection procedures.
 ``--kernel-scorer`` selects ``v-bounded`` (default), ``all-bounded``,
 ``vonly-bounded``, ``v-rare``, ``all-rare`` or ``vonly-rare`` for selection.
 Historical V-similarity ratios are also precomputed per invocation, preserving
 query/reference direction and the original unknown-gene behavior.
 Mixed compact single/paired cohorts share marginal chain searches; the V-loop
 tables are prepared once for the cohort. ``--v-regions cdr12`` retains the
-``vcdr12`` alternative, omitting only CDR2.5. Its recorded geometry also uses
-``--stem-depth 0 --distance-matrix clipped --junction-ends trim3``.
+``vcdr12`` diagnostic, omitting only CDR2.5. Its recorded geometry also uses
+``--stem-depth 0 --junction-ends trim3``.
 Default geometry retains CDR1, CDR2 and CDR2.5. Calibration belongs to the entire
 selected geometry and scorer.
 The matrix extras are ``--distance-matrix pam250``, ``mj`` and ``vdjam``;
@@ -521,8 +495,8 @@ For explicit matrix comparisons, ``--distance-matrix COSTS.tsv`` accepts the
 existing ``aa.1``, ``aa.2``, ``cost`` table format. Its hash is recorded.
 
 ``--position-weighting significance-trimmed`` selects the recorded ``sig``
-geometry with ``--distance-matrix clipped --stem-depth 0 --junction-ends trim3``;
-``sigb62`` changes the matrix to ``blosum62``. These require compact output.
+geometry with ``--stem-depth 0 --junction-ends trim3``.
+These require compact output.
 The full-junction profile is restricted to the retained window, normalized to
 mean one and rounded to integer weights; the junction component is floored
 before V-loop and stem addition, independently for each paired chain.
@@ -922,22 +896,6 @@ removed from the CLI and sample runner. The lower-level
 ``Annotator.ranked_candidates`` research API remains available for reproducing
 historical diagnostics; it is not the production annotation workflow.
 
-Experimental background-mass components
----------------------------------------
-
-``match --search-mode unified --matrix none --unified-distance edit`` evaluates
-an experimental five-edit ball (at most two insertions and two deletions).
-``--unified-distance gapblock`` instead evaluates an anchored BLOSUM62
-single-gap penalty ball at every query length. There is no length switch or
-neighbour cap. These are component diagnostics, not a validated combined scorer.
-The default fixed-mode scorer is unchanged.
-
-Both components rank a pMHC by ``M/N * sum(1/(b(d)+1))`` over its distinct matched
-junctions: ``M`` is the number of unique control junctions, ``N`` the pMHC
-reference junction count, and ``b(d)`` the number of controls at distance at most
-that neighbour's distance. The existing ``ned_score`` column carries this score;
-``estimator=background-mass-v1`` distinguishes it from NED. Fixed-ball Poisson
-statistics are separate model-conditional evidence, not posterior specificity.
 The gap-block cutoff is five BLOSUM62 scale units, gap opening two units and
 extension one unit, with allowed starts 3, 4, -4 and -3. Target and control use
 the same predicate and exact-hit exclusion. Native dense distance buffers are
@@ -1012,7 +970,7 @@ The CDR3 loop folds as a hairpin, so junction position ``i`` sits opposite posit
 maximum rather than a sum. The term is evaluated on untrimmed junctions, which is
 why it adds information the trimmed alignment cannot see, and it uses the same
 substitution table selected by ``--distance-matrix`` as the junction alignment
-and V loops. The clipped geometry uses bounded substitution costs; targeted annotation uses unclipped
+and V loops. The VDJAM geometry uses bounded substitution costs; targeted annotation uses unclipped
 BLOSUM62 Gram penalties.
 
 The default ``--stem-depth 0`` omits the terminal stem term.
@@ -1042,7 +1000,7 @@ before counting.
 
 ``--junction-ends trim3`` is an experimental comparison that removes three
 residues at both junction ends. The default ``--junction-ends trim32``
-preserves the clipped BLOSUM62 geometry three-N/two-C trim. Both keep full-junction exact
+preserves the VDJAM geometry three-N/two-C trim. Both keep full-junction exact
 exclusion and V-loop distances; paired distances use the same option on both
 linked chains. The manifest records the trim and distinguishes the experimental
 geometry from the native default. No confidence calibration is added.
@@ -1050,7 +1008,7 @@ geometry from the native default. No confidence calibration is added.
 ``vdjmatch evidence SAMPLE --vdjdb REFERENCE --locus TRB --threads 4
 --radius 90 --exclude-exact --output-prefix OUT`` exports minimum distance and
 neighbour counts per pMHC, plus a separate query-availability table. It reproduces
-the default clipped BLOSUM62 geometry distance: three times the trimmed, restricted-gap CDR3
+the default VDJAM geometry distance: three times the trimmed, restricted-gap CDR3
 distance, plus aligned V-gene CDR1, CDR2 and CDR2.5 distances. The bundled loop
 models and their license/provenance are under ``resources/vloops``. Use
 ``--species human|mouse`` to choose the organism. Missing allele
@@ -1064,7 +1022,7 @@ than eight residues remain unavailable in the query table. This command reports
 distances, not specificity probabilities.
 
 The default radius is ``22.5`` times the maximum effective substitution cost
-of the shared clipped BLOSUM62 matrix (currently 4, giving radius 90).
+of the shared VDJAM matrix (1453, giving radius 32692.5).
 ``--radius-factor`` changes that factor; ``--radius`` supplies an absolute
 historical distance instead. The CDR3 gap cost is three matrix units
 (currently 12); CDR3 substitutions retain weight 3 and V-loop substitutions
@@ -1101,14 +1059,14 @@ neighbours. Explicit ``--epitope``, ``--mhc-a`` and ``--mhc-b`` selectors suppor
 The existing seqtree gap-block batch kernel computes CDR3 distances; vectorized
 lookups add germline-loop distances. Single-chain distance outputs are bounded
 to 64 MiB per batch; paired matrix work uses a 32 MiB budget. These allocation
-bounds do not establish whole-process RSS. The clipped BLOSUM62 matrix has nonnegative bounded substitution penalties; ordinary
+bounds do not establish whole-process RSS. The VDJAM matrix has nonnegative bounded substitution penalties; ordinary
 seqtree BLOSUM Gram penalties are a different metric.
 
-Exhaustive clipped BLOSUM62 geometry nearest reference
-------------------------------------------------------
+Exhaustive VDJAM geometry nearest reference
+-------------------------------------------
 
 ``evidence --targets-from-sample --unbounded-nearest`` reports the
-minimum native clipped BLOSUM62 geometry distance over every usable, nonexcluded reference in each
+minimum native VDJAM geometry distance over every usable, nonexcluded reference in each
 query's declared compatible pMHC union. A minimum may exceed ``--radius``;
 ``n_neighbours`` continues to count only references within that radius. With
 ``--exclude-exact``, exclusion compares the complete junction. In paired mode,
@@ -1124,7 +1082,7 @@ unchanged. The new flag requires ``--targets-from-sample``.
 
 For nearest-reference ranking with resolved V alleles, use
 ``evidence --targets-from-sample --resolved-v-nearest``. This selects an
-unbounded minimum with the full alphabet, clipped BLOSUM62, three N-terminal
+unbounded minimum with the full alphabet, VDJAM, three N-terminal
 and two C-terminal residues trimmed, and unit weight for the three aligned V
 loops. Query and reference junctions must be canonical and at least five
 residues long. Unresolved V alleles are unavailable. The bundled allele
@@ -1397,7 +1355,7 @@ remain available to the two marginal axes.
 
 The paired statistic is ``kernel_any_axis_score``, the maximum of the final
 selected linked, alpha and beta scores. This defines an any-axis call event and
-introduces no combined label. Paired ``annotate --score-model kernel`` outputs preserve the linked
+introduces no combined label. Paired ``vdjmatch evidence`` outputs preserve the linked
 ``kernel_score`` and existing labels, and add ``kernel_alpha_score``,
 ``kernel_beta_score`` and ``kernel_any_axis_score`` with marginal ties.
 Fit/apply a matching recipe with ``--score-column kernel_any_axis_score``, or
@@ -1465,8 +1423,8 @@ Fixed V/J versus NDN geometry
 The experimental ``evidence --position-weighting ndn`` arm requires
 ``vdjmatch[ndn]`` and a seqtree native build with per-input positional weights.
 Use it with ``--background`` and default ``--junction-ends trim32``. It weights
-verified ARDA V/J junction flanks by0.1 and NDN by1, retaining the clipped
-BLOSUM62 substitution matrix, V-loop contribution and positive length-gap costs.
+verified ARDA V/J junction flanks by0.1 and NDN by1, retaining the VDJAM
+substitution matrix, V-loop contribution and positive length-gap costs.
 Aligned substitutions use the larger of the query and reference position weights.
 
 Annotation uses one shared query/reference/control catalog. Conflicting or
@@ -1477,7 +1435,7 @@ manifest records geometry, counts and source identities. Generated draw
 multiplicity and observed junction/V population units remain unchanged.
 
 This option changes background enrichment/local-rank geometry only. The nearest
-distance output retains its clipped BLOSUM62 geometry comparator geometry. It provides an
+distance output retains its VDJAM geometry. It provides an
 experimental ranking contrast, with no default annotation or confidence change.
 
 Fixed V-loop information contrast
@@ -1516,8 +1474,7 @@ Unresolved V calls receive the fixed co-locus template used by ``evidence``.
 The nearest-distance table retains ``original_v0`` (and ``original_v1`` for
 pairs) and geometry-imputation flags; imputation does not merge original keys.
 
-Use ``--matrix blosum62`` for full BLOSUM62 costs; the default remains
-``clipped``. The selected matrix supplies junction and V-loop costs, gaps,
+The matrix supplies junction and V-loop costs, gaps,
 coverage units and the knee-radius ratio. The manifest records this geometry;
 radii from different matrices are not interchangeable. ``pam250``, ``mj`` and
 ``vdjam`` are also supported by the existing distance backend.
@@ -1536,7 +1493,7 @@ within the same species, locus and geometry. If there are no positive knees,
 the floor uses the median positive nonexact nearest distance. Missing knees
 remain missing in ``reference-radius``; the scoring command explicitly falls
 back to its positive fixed radius. The default fallback is 22.5 times
-the largest substitution cost, which is 90 for the clipped matrix.
+the largest substitution cost, which is 42412.5 for VDJAM.
 No positive scale means no inferred radius.
 The scoring command rounds either selection upward to a multiple of
 the matrix distance quantum, which can admit an additional boundary.
@@ -1546,7 +1503,7 @@ Cohort-relative paired evidence ordering
 ----------------------------------------
 
 The opt-in ``paired-evidence-order`` command reduces existing fixed-radius
-clipped BLOSUM62 geometry evidence; it performs no sequence search and changes no default scorer::
+VDJAM geometry evidence; it performs no sequence search and changes no default scorer::
 
    vdjmatch paired-evidence-order evidence.tsv --output ordered.tsv
 
@@ -3002,12 +2959,12 @@ are streamed in blocks sized so one distance plane stays bounded whatever the
 reference size, and each block is a single native batch.
 
 Starting with 1.5.2, omitting ``--score-matrix`` uses VDJAM. To reproduce
-a distance table generated with the implicit 1.5.1 matrix, specify
-``--score-matrix clipped``.
+a distance table generated with an explicit cost table, supply it as a
+three-column ``aa.1 aa.2 cost`` file to ``--score-matrix``.
 
 Distances are reported in the deployed unit, where one maximal substitution costs
 4, **whatever table ``--score-matrix`` names**. The graded ``vdjam`` table puts a
-maximal substitution at 1885 internally, so without that conversion a radius would
+maximal substitution at 1453 internally, so without that conversion a radius would
 mean a different thing under each table; with it, the same ``--radius`` is the same
 geometric statement everywhere and the tables can be compared directly.
 
@@ -3044,7 +3001,7 @@ the composition BLOSUM62 was published against.
 
 .. code-block:: console
 
-   $ vdjmatch matrix-scale --matrix clipped --matrix vdjam \
+   $ vdjmatch matrix-scale --matrix mj --matrix vdjam \
        --matrix rearrangement-human-TRB \
        --junctions vdjdb.txt --junction-column cdr3 \
        --output-prefix tables
@@ -3058,8 +3015,8 @@ this verb's verdict to a run that uses it. Costs, not similarities: the maximum
 score minus the score, on half-bit quanta, with zero on the diagonal.
 
 ``--matrix`` is repeatable and accepts ``blosum62``, ``pam250``, ``mj``,
-``vdjam``, ``rearrangement-<species>-<locus>``, a cost-table path, or a named
-cost family such as ``clipped``. A cost table has no intrinsic zero, so it is
+``vdjam``, ``rearrangement-<species>-<locus>``, or a cost-table path.
+A cost table has no intrinsic zero, so it is
 reported in the similarity orientation it implies, which is the orientation in
 which a positive expected score is the defect. ``--cys-trim`` and
 ``--anchor-trim`` default to the trims the junction term itself applies, so the
@@ -3141,6 +3098,81 @@ It returns NaN for an unsupported target or when :math:`S/u` falls outside
 :math:`[-1074,1024)` in float64. The TSV leaves this field blank in either
 case. A finite ``score`` still gives :math:`\log_2 R=S/u` at either extreme.
 
+Comparing targets of unequal reference count
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The inverse-rank similarity term is a negative mean distance inside the ball the
+query's :math:`i`-th nearest hit defines, and the :math:`i`-th smallest of :math:`N`
+draws from a background with distribution :math:`F` is expected at
+:math:`F^{-1}(i/(N+1))`. A target with more reference records therefore scores higher
+on that term for no reason but its size. ``--neighborhood-centring`` offers two
+answers, both off by default:
+
+``order-statistic``
+   Adds back the proximity a target of that reference count is expected to yield under
+   the lane's own background distance distribution, at each rank of the budget. It is a
+   constant within a target, so it cannot reorder a target's own queries; what it
+   changes is the comparison *between* targets.
+
+``tail-probability``
+   Replaces the term with the surprisal of the order statistic itself,
+   :math:`s_i = -\log_2 I_{F(r_i)}(i,\, N-i+1)` bits, where :math:`I` is the
+   regularised incomplete beta and :math:`r_i` the :math:`i`-th rank radius. This
+   carries the *spread* of the size effect as well as its mean, which matters when the
+   decision is a maximum over many declared targets, and it puts the similarity term in
+   the same unit as the enrichment term.
+
+The background is a sample of the lane's own reference receptors scored under the same
+distance options. Its size is derived, not chosen: the deepest quantile the budget ever
+reads is :math:`1/(N_{\max}+1)` for the largest declared target, and the sample is made
+large enough for that quantile to rest on 1,000 observations.
+
+Stating the prevalence of a target
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The enrichment term is a likelihood ratio: it already divides by the target's own
+reference count. A search that compares targets therefore needs their prevalence stated,
+and ``--target-prior catalogue-share`` states it as :math:`\log_2` of the target's share
+of the declared reference records -- the ordinary Bayes prior, one bit per doubling of
+the pool. It is a constant within a target, so it leaves each target's own ranking
+untouched.
+
+Without it, and with ``--neighborhood-centring standardised``, the decision is the
+likelihood alone: every declared target is treated as equally likely a priori, which is
+what a panel of a few comparable targets wants. With it, the decision is a posterior,
+which is what an open-set search over a catalogue of thousands of unequally studied
+targets wants. Which is appropriate is a property of the lane, so neither is a default.
+
+A reference count is not a prevalence, and on a declared panel the two can point opposite
+ways. Of the three MART-1-family and HCV targets in the ELAGIGILTV / LLLGIGILV /
+LLWNGPMAV co-staining panel, the assay itself holds 898, 233 and 87 human TRB constructs,
+while the rest of VDJdb holds 1,103, 1 and 24,689 independent keys for the same three
+peptides. Taking either count for the other target's prevalence would be an error of two
+orders of magnitude, so state the prior only where the reference population is genuinely
+a sample of what is seen.
+
+One-versus-many panel evidence
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A declared panel asks *which of these targets*, not *is this a binder*.
+``--panel-evidence`` adds, for every target, the evidence its reference population
+gives against the pooled rest of the declared panel: the CDR3 position residues and the
+V identity, each a Dirichlet(1/2) smoothed log-odds in bits, summed at unit weight
+because both are already bits. CDR3 positions are indexed from both ends of the trimmed
+junction, so junctions of unequal length share their conserved flanks.
+
+Every reference record carrying the query's own junction is withdrawn from every
+profile before the query is scored, at its exact multiplicity in each target. The hit
+list and the profile therefore exclude the same records, and nothing else about the
+reference population changes.
+
+The statistic is one-versus-many, so it is meaningful only against a declared panel and
+only for the decision of *which* target. It is measured to help where the panel's
+targets are mutually confusable and their references are scarce, and to cost accuracy
+where the targets are already well separated by distance and backed by large independent
+reference pools. It is therefore an explicit setting and not a default, and it does not
+belong in a per-target score read as a binder ranking.
+
 ``vdjmatch blast`` reports the winning label for each query of such a run, with its
 E-value against a matched null source and its abstention when the evidence does not
 clear the declared false-call rate.
@@ -3175,8 +3207,8 @@ otherwise. Two options select the de-novo alternatives, and both are unset by
 default, so an ordinary run is unchanged:
 
 ``--score-matrix``
-   The substitution table. The deployed ``clipped`` table is not a log-odds
-   matrix -- its expected score under independence is positive, so it admits no
+   The substitution table. A contact-energy table such as ``mj`` is not a
+   log-odds matrix -- its expected score under independence is positive, so it admits no
    Karlin--Altschul scale and its scores are not in bits. ``vdjam``, the
    empirical 2018 table for substitutions in same-antigen CDR3 groups, admits
    a scale on the pinned release and is the default for ``score`` and ``dist``.
@@ -3200,9 +3232,12 @@ default, so an ordinary run is unchanged:
    measured no gain worth promoting, so it is offered for lanes that are already
    stratified by class rather than recommended for an ordinary run.
 
-The distance unit is the maximum cost over the full 24-symbol alphabet,
-four in the clipped table and 1885 in VDJAM. Among the 20 canonical residues,
-the largest VDJAM substitution penalty is 1470 native units.
+The distance unit is the largest penalty between two residues that occur in a
+junction, 1453 native units in VDJAM, attained by the aspartate-arginine
+exchange and by every cysteine exchange under the cysteine rule. The 24-symbol
+alphabet carries the IUPAC ambiguity codes and the stop so that an alignment can
+read any sequence; those four symbols appear in no junction and take the same
+ceiling rather than a separate fill, so the unit is always a real substitution.
 The competitive annotation score and the benchmark neighbourhood
 score have different reductions. To reproduce the benchmark, use ``score
 --neighborhood inverse-rank --score-matrix vdjam --score-regions cdr12-fmu
@@ -3224,8 +3259,59 @@ which is DBSCAN's own ``minPts`` -- while a border point joins a cluster without
 extending it. ``--min-points 2`` asks for one neighbour and so reproduces single
 linkage exactly; separation begins at three.
 
+``--geometry``
+   What the radius is measured in. Three choices, none of which adds a parameter, and
+   each a transform of the edge list applied once before the curve is read, so the knee,
+   the censoring check and DBSCAN itself all speak the same units.
+
+   ``mutual-reachability`` (default)
+      Each pair is raised to :math:`\max\{\operatorname{core}_k(a),
+      \operatorname{core}_k(b), d(a,b)\}`, HDBSCAN's transform, where
+      :math:`\operatorname{core}_k` is the point's own k-distance. Distances inside dense
+      regions are left alone and those around sparse points are inflated, so a single
+      radius behaves like a locally adaptive one. That is the failure mode a receptor
+      catalogue has: median 4-distance spans 3.56x across the 29 human TRB MHC class II
+      epitopes carrying at least 30 receptors, 8.40 to 29.88, against 1.09x across the
+      three labels of the co-staining panel. ``k`` is ``minPts - 1``, the same count that
+      already decides which points are core, so nothing is introduced.
+
+      Measured at matched retention over 65 (cohort, retention) cells across 13 cohorts
+      -- the twelve balanced VDJdb lanes and the co-staining panel, at retention 0.05,
+      0.10, 0.15, 0.20 and 0.30 -- it gains **0.0443 adjusted Rand** on ``raw`` and wins
+      **48 of the 65 cells** and 9 of the 13 cohorts, for **0.0266 purity**. Composing it
+      with ``length-normalised`` adds 0.0013 adjusted Rand over it and wins fewer than
+      half the cells, so the second transform is not kept.
+
+      Because it only ever raises a distance it censors the k-distance curve sooner than
+      ``raw`` does at the same search radius -- 76.3% of the co-staining panel at radius
+      24 -- so build the edges wider for it, and read every geometry off one set when
+      comparing, or the comparison is not matched.
+
+   ``raw``
+      The rule's own distance, unchanged. The preserved baseline: every clustering
+      recorded before 10 December 2026 was read at this geometry.
+
+   ``length-normalised``
+      Each pair is divided by the mean compared junction length, so the radius is a cost
+      **per residue**. Inside a search radius the pair distance barely depends on how
+      long the compared junctions are -- Pearson :math:`r` of +0.0903 on the three-pMHC
+      co-staining panel and +0.0363 on the balanced VDJdb human TRB MHC class II lane,
+      over equal-length pairs -- but a point's k-distance depends on it strongly, +0.4398
+      and +0.3047, and on the panel the median 4-distance runs from 25.41 at junction
+      length 13 to 37.20 at length 17, a rise of 1.71 units per residue. Long junctions
+      are not scored on a larger scale; they are **sparser**, because their sequence
+      space is larger and the catalogue samples it no more deeply, so one global radius
+      is a strictly harder criterion for them. Dividing by the mean compared length drops
+      that correlation to -0.1478 and -0.0281. It is the same move that makes sequence
+      identity a fraction rather than a count. A paired receptor counts both junctions,
+      because both are scored; name the second column with ``--alpha-junction-col``.
+
 ``--eps``
-   The radius, in the rule's distance units. Omit it and the radius is the Kneedle knee
+   The radius, in the rule's distance units -- or in the geometry's, when one is chosen:
+   per residue under ``length-normalised``, and in raised distance under
+   ``mutual-reachability``. ``--search-radius`` is converted to the same units before it
+   is enforced, so an ``--eps`` that could read a truncated neighbourhood is still
+   refused. Omit it and the radius is the Kneedle knee
    of the k-distance curve: sort each point's distance to its k-th nearest neighbour
    ascending, normalise both axes to the unit square, and take the point lying furthest
    below the chord from first to last, which is where a convex increasing curve turns

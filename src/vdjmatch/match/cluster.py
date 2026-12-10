@@ -13,6 +13,17 @@ point** and joins that cluster *without extending it*; everything else is noise.
 chain therefore runs only through dense regions, and a single edge between two dense
 groups cannot merge them.
 
+The radius is measured in the **mutual reachability** of
+:func:`mutual_reachability` by default: each pair is raised to the larger of the two
+points' core distances, so one radius behaves as a locally adaptive one. A catalogue's
+density varies several-fold between targets inside a single lane -- median 4-distance
+spans 3.56x across the 29 human TRB MHC class II epitopes carrying at least 30 receptors
+-- and a single global radius is exactly what that defeats. Measured at matched retention
+over 65 (cohort, retention) cells across 13 cohorts, it gains 0.0443 adjusted Rand on the
+untransformed distance and wins 48 of them, for 0.0266 purity. The untransformed distance
+remains available as ``--geometry raw`` and is the baseline every earlier clustering here
+was read at.
+
 Two parameters, each with a selection rule rather than a fitted value:
 
 ``k`` (``--min-points``)
@@ -90,6 +101,85 @@ def k_distance_curve(neighbours: list[np.ndarray], k: int) -> np.ndarray:
     return np.sort(kth)
 
 
+def core_distances(distances: list[np.ndarray], k: int) -> np.ndarray:
+    """Each point's distance to its k-th nearest listed neighbour, in point order.
+
+    Same quantity :func:`k_distance_curve` sorts, kept unsorted because the mutual
+    reachability transform needs it per point. Infinity where the point has fewer than
+    ``k`` neighbours inside the search radius.
+    """
+    return np.array([row[k - 1] if row.size >= k else np.inf for row in distances])
+
+
+def _resorted(distances, neighbours, transformed):
+    """Re-sort each point's neighbours ascending under a transformed distance."""
+    out_d, out_n = [], []
+    for values, ids in zip(transformed, neighbours):
+        order = np.argsort(values, kind="stable")
+        out_d.append(np.asarray(values)[order])
+        out_n.append(np.asarray(ids)[order])
+    return out_d, out_n
+
+
+def length_normalised(distances: list[np.ndarray], neighbours: list[np.ndarray],
+                      lengths: np.ndarray):
+    r"""Divide each pair distance by the mean junction length of the two receptors.
+
+    **The TCR-specific fact this corrects, measured rather than assumed.** Inside a
+    search radius the pair distance barely depends on how long the compared junctions
+    are -- Pearson :math:`r` of +0.0903 on the three-pMHC co-staining panel and +0.0363
+    on the balanced VDJdb human TRB MHC II lane, over equal-length pairs. A point's
+    *k-distance* depends on it strongly: +0.4398 and +0.3047, and on the panel the
+    median 4-distance runs from 25.41 at junction length 13 to 37.20 at length 17,
+    +1.71 units per residue. Long junctions are not scored on a larger scale; they are
+    **sparser**, because their sequence space is larger and the catalogue samples it no
+    more deeply. One global :math:`\varepsilon` is therefore a strictly harder criterion
+    for a long CDR3 than for a short one, which is a property of the alphabet rather
+    than of antigen recognition.
+
+    Dividing by the mean compared length removes it: the same correlation falls to
+    -0.1478 and -0.0281. It is the same move that makes sequence identity a fraction
+    rather than a count, it introduces no parameter, and the resulting radius is a cost
+    per residue, which is the unit the reader can carry between lanes of different
+    length distributions.
+
+    ``lengths`` is in point order, counting every compared residue -- for a paired
+    receptor, both junctions, because both are scored.
+    """
+    if np.any(lengths <= 0):
+        raise ValueError("every receptor needs a positive compared length")
+    scaled = [values / ((lengths[point] + lengths[ids]) / 2)
+              for point, (values, ids) in enumerate(zip(distances, neighbours))]
+    return _resorted(distances, neighbours, scaled)
+
+
+def mutual_reachability(distances: list[np.ndarray], neighbours: list[np.ndarray],
+                        k: int):
+    r"""Raise each pair distance to the larger of the two points' core distances.
+
+    :math:`d_{\text{mreach}}(a,b) = \max\{\operatorname{core}_k(a),
+    \operatorname{core}_k(b), d(a,b)\}`, which is HDBSCAN's transform. It leaves
+    distances inside dense regions alone and inflates them around sparse points, so a
+    single :math:`\varepsilon` behaves like a **locally adaptive** one: a cluster in a
+    sparsely sampled part of the catalogue is no longer required to meet the density of
+    the most heavily sampled part.
+
+    That is the failure mode the balanced VDJdb lanes actually have. Median 4-distance
+    spans **3.56x** across the 29 human TRB MHC II epitopes carrying at least 30
+    receptors (8.40 to 29.88) and only **1.09x** across the three labels of the
+    co-staining panel, so the correction is aimed at the catalogue, not at the panel.
+
+    No parameter is added: ``k`` is ``minPts - 1``, the same count that already decides
+    which points are core. A point with fewer than ``k`` neighbours inside the search
+    radius has an infinite core distance and so is noise at every finite radius, which
+    is what a point of unmeasurable density should be.
+    """
+    core = core_distances(distances, k)
+    raised = [np.maximum(np.maximum(core[point], core[ids]), values)
+              for point, (values, ids) in enumerate(zip(distances, neighbours))]
+    return _resorted(distances, neighbours, raised)
+
+
 def censored_fraction(curve: np.ndarray) -> float:
     """Share of the population with no k-th neighbour inside the search radius.
 
@@ -161,26 +251,45 @@ def dbscan(neighbours: list[np.ndarray], indices: list[np.ndarray],
     not exceed that radius, or the neighbourhoods are truncated and the clustering is
     silently wrong, so the caller is required to pass one that does not.
     """
-    count = len(neighbours)
-    within = [ids[dist <= eps] for dist, ids in zip(neighbours, indices)]
-    # minPts counts the point itself, so a core point needs k-1 neighbours.
-    core = np.array([ids.size >= k - 1 for ids in within])
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
 
-    labels = np.full(count, NOISE, dtype=np.int64)
-    cluster = 0
-    for seed in range(count):
-        if not core[seed] or labels[seed] != NOISE:
-            continue
-        # Breadth-first over core points only: a border point joins the cluster but is
-        # never expanded from, which is what stops two dense groups chaining together.
-        labels[seed] = cluster
-        frontier = [seed]
-        while frontier:
-            point = frontier.pop()
-            for other in within[point]:
-                if labels[other] == NOISE:
-                    labels[other] = cluster
-                    if core[other]:
-                        frontier.append(other)
-        cluster += 1
+    count = len(neighbours)
+    # The rows are sorted ascending, so the prefix inside eps is a binary search rather
+    # than a scan: at 14 million edges and a sweep of radii, that difference is the
+    # difference between a measurement and an overnight job.
+    kept = np.array([np.searchsorted(dist, eps, side="right") for dist in neighbours])
+    # minPts counts the point itself, so a core point needs k-1 neighbours.
+    core = kept >= k - 1
+    if not core.any():
+        return np.full(count, NOISE, dtype=np.int64)
+
+    rows = np.repeat(np.arange(count), kept)
+    cols = np.concatenate([ids[:take] for ids, take in zip(indices, kept)]) if rows.size \
+        else np.empty(0, dtype=np.int64)
+
+    # Chaining runs through core points only, so the clusters are the connected
+    # components of the core-to-core subgraph; a border point joins one without ever
+    # extending it, which is what stops two dense groups merging on one bridging edge.
+    spine = core[rows] & core[cols]
+    component = connected_components(
+        coo_matrix((np.ones(int(spine.sum()), dtype=np.int8), (rows[spine], cols[spine])),
+                   shape=(count, count)), directed=False)[1]
+    # Number clusters by their lowest-indexed core point, which is the order a scan from
+    # the first seed would have produced, so the labels are stable and reproducible.
+    seeds = np.full(component.max(initial=-1) + 1, count, dtype=np.int64)
+    np.minimum.at(seeds, component[core], np.flatnonzero(core))
+    order = np.full_like(seeds, NOISE)
+    order[np.argsort(seeds, kind="stable")[:np.count_nonzero(seeds < count)]] = \
+        np.arange(int(np.count_nonzero(seeds < count)))
+    labels = np.where(core, order[component], NOISE)
+
+    # A border point takes the lowest-numbered cluster holding a core neighbour, which
+    # is the one a scan in seed order reaches first.
+    border = ~core[rows] & core[cols]
+    if border.any():
+        claim = np.full(count, np.iinfo(np.int64).max, dtype=np.int64)
+        np.minimum.at(claim, rows[border], labels[cols[border]])
+        taken = claim < np.iinfo(np.int64).max
+        labels[taken] = claim[taken]
     return labels

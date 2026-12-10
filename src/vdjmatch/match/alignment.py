@@ -8,7 +8,7 @@ from seqtree import SubstitutionMatrix
 
 
 def native_affine_cdr3_options(native_gap):
-    """Match the clipped native mean substitution and one-residue gap costs."""
+    """Match the native mean substitution and one-residue gap costs."""
     matrix = SubstitutionMatrix.blosum62()
     alphabet = "ACDEFGHIKLMNPQRSTVWY"
     pairs = [(left, right) for left in alphabet for right in alphabet if left != right]

@@ -9,8 +9,6 @@ possibly move.
 import numpy as np
 import pytest
 
-from vdjmatch.cli.score import RULES
-from vdjmatch.evalue.competitive import MAX_MIDPOINT_GAP_PER_CHAIN, reduced_hits
 from vdjmatch.evalue.neighborhood import RANK_BUDGET_BASE, rank_budget
 from vdjmatch.evalue.reference_balance import median_offset
 
@@ -67,88 +65,3 @@ def test_the_rank_budget_is_the_one_place_the_score_still_counts_in_nats():
     # Base two visits more ranks, and by how much is what a replay has to weigh.
     assert rank_budget(40000, base="bits") == 16 and rank_budget(40000) == 11
 
-
-def test_the_second_hit_gap_weight_has_a_measurable_reach():
-    """Its whole reach is the most it could move any endpoint, and on TRB that is tiny.
-
-    The term is ``w * clip((d2 - d1)/2, 0, cap)``, so its entire range is ``|w| * cap``. On
-    TRB the weight is the only positive one in the score -- a *closer* second hit is charged
-    rather than credited -- and its reach is a hundredth of one maximal weighted
-    substitution. A frozen endpoint that moves when it is zeroed was not stable.
-    """
-    reach = {}
-    for lane, rule in RULES.items():
-        chains = 2 if lane == "paired" else 1
-        cap = MAX_MIDPOINT_GAP_PER_CHAIN * chains
-        far = reduced_hits(np.array([0.0]), np.array([2.0 * cap]), np.array([np.inf]),
-                           rule, chains)
-        near = reduced_hits(np.array([0.0]), np.array([0.0]), np.array([np.inf]),
-                            rule, chains)
-        reach[lane] = float(abs(far - near)[0])
-        assert reach[lane] == pytest.approx(abs(rule["second_hit_gap_weight"]) * cap)
-    assert RULES["TRB"]["second_hit_gap_weight"] > 0
-    assert RULES["TRA"]["second_hit_gap_weight"] < 0
-    assert RULES["paired"]["second_hit_gap_weight"] < 0
-    # One maximal weighted substitution of one chain is 3 x 4 = 12 units.
-    assert reach["TRB"] < 0.02 * 12
-    assert reach["TRA"] > 10 * reach["TRB"]
-
-
-def test_zeroing_the_trb_second_hit_weight_leaves_the_nearest_hit_term_alone():
-    """The candidate removes a term, so what it must not do is move the rest of the score."""
-    first, second, background = np.array([3.0]), np.array([9.0]), np.array([40.0])
-    deployed = reduced_hits(first, second, background, RULES["TRB"], 1)
-    zeroed = reduced_hits(first, second, background,
-                          {**RULES["TRB"], "second_hit_gap_weight": 0}, 1)
-    gap = min((second - first)[0] / 2, MAX_MIDPOINT_GAP_PER_CHAIN)
-    assert deployed - zeroed == pytest.approx(RULES["TRB"]["second_hit_gap_weight"] * gap)
-    # With no second hit at all the two rules are the same score, as they must be.
-    assert reduced_hits(first, first, background, RULES["TRB"], 1) == pytest.approx(
-        reduced_hits(first, first, background,
-                     {**RULES["TRB"], "second_hit_gap_weight": 0}, 1))
-
-
-# --- the constants are multiples of one maximal substitution (promotion gate) -------------
-
-def test_the_deployed_rules_are_the_scale_free_ones_at_the_deployed_unit():
-    """Changing the substitution table must not silently change what a margin means."""
-    from vdjmatch.cli.score import DEPLOYED_UNIT, LANE_CONSTANTS, lane_rules
-
-    assert DEPLOYED_UNIT == 4
-    for lane in LANE_CONSTANTS:
-        assert lane_rules(lane) == RULES[lane]
-
-
-@pytest.mark.parametrize("lane, substitutions", [
-    ("paired", 3 / 2), ("TRA", 3), ("TRB", 17 / 16),
-])
-def test_each_margin_is_a_stated_number_of_maximal_substitutions(lane, substitutions):
-    from vdjmatch.cli.score import DEPLOYED_UNIT, lane_rules
-
-    assert RULES[lane]["margin_per_chain"] == pytest.approx(substitutions * DEPLOYED_UNIT)
-    # Under a graded table one maximal substitution is 1885 units, and the margin follows.
-    assert lane_rules(lane, 1885)["margin_per_chain"] == pytest.approx(substitutions * 1885)
-
-
-def test_the_source_bonus_is_a_distance_per_bit_and_scales_with_the_table():
-    from vdjmatch.cli.score import lane_rules
-
-    assert RULES["TRB"]["source_bonus"] == pytest.approx(9 / 32)
-    assert lane_rules("TRB", 1885)["source_bonus"] == pytest.approx(9 / 128 * 1885)
-    for lane in ("TRA", "paired"):
-        assert lane_rules(lane, 1885)["source_bonus"] == 0
-
-
-def test_the_midpoint_cap_is_two_junction_edits_in_whatever_unit_the_table_uses():
-    from vdjmatch.evalue.competitive import MIDPOINT_GAP_SUBSTITUTIONS, midpoint_cap
-
-    assert MIDPOINT_GAP_SUBSTITUTIONS == 6
-    assert midpoint_cap() == MAX_MIDPOINT_GAP_PER_CHAIN == 24
-    assert midpoint_cap(1885) == 6 * 1885
-
-
-def test_the_literal_floor_tracks_the_same_unit():
-    from vdjmatch.cli.score import LITERAL_MIN_SCORE, literal_min_score
-
-    assert literal_min_score() == LITERAL_MIN_SCORE == -24
-    assert literal_min_score(1885) == -6 * 1885

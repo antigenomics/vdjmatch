@@ -6,16 +6,9 @@ import numpy as np
 
 # The midpoint cap is two maximum-cost junction edits per chain: two edits at junction
 # weight three, in maximal substitutions. Multiplying by the geometry's own unit keeps the
-# cap meaning two edits under a graded table as well as under the deployed clipped one,
+# cap meaning two edits under a graded table as well as under the deployed one,
 # where a maximal substitution is four.
-MIDPOINT_GAP_SUBSTITUTIONS = 2 * 3
 DEPLOYED_UNIT = 4
-MAX_MIDPOINT_GAP_PER_CHAIN = MIDPOINT_GAP_SUBSTITUTIONS * DEPLOYED_UNIT
-
-
-def midpoint_cap(unit=DEPLOYED_UNIT):
-    """The midpoint-gap cap per chain, in the units the geometry actually produces."""
-    return MIDPOINT_GAP_SUBSTITUTIONS * unit
 ASSIGNMENT_SIZE_SLOPE = 1 / 400
 
 
@@ -61,23 +54,6 @@ def fr3_sw_distance_correction(context, locus):
     frozen_fr3_weight = 3 / 2 + 1 / 256
     correction[pair] = (distance - old[pair]) * frozen_fr3_weight / 512
     return alleles, correction
-
-
-def reduced_hits(first, second, background, rules, chains, proximity=None):
-    """Reduce the two nearest target hits to one score.
-
-    ``proximity`` maps the nearest distance to evidence, and defaults to its negation --
-    the deployed rule, where the leading term is a distance in substitution-cost units
-    added to a source term in bits. The optional callable transforms the first
-    distance term. Margin and gap terms retain their original units.
-    """
-    midpoint = (first + second) / 2
-    midpoint_gap = np.clip(midpoint - first, 0, MAX_MIDPOINT_GAP_PER_CHAIN * chains)
-    margin_shortfall = np.maximum(first + chains * rules["margin_per_chain"] - background, 0)
-    close = -first if proximity is None else proximity(first)
-    return close - rules["margin_penalty"] * margin_shortfall + rules["second_hit_gap_weight"] * midpoint_gap
-
-
 def assignment_score(scores, target_key_counts):
     """Shift evidence by fixed target size for the score-only assay comparison."""
     return scores + ASSIGNMENT_SIZE_SLOPE * np.log1p(target_key_counts)

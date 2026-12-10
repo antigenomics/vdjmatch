@@ -19,7 +19,7 @@ def write_table(path, costs, symbols):
     return path
 
 
-def test_round_trip_reproduces_the_shipped_clipped_geometry(tmp_path):
+def test_round_trip_reproduces_the_shipped_geometry(tmp_path):
     """A cost table written from the default geometry must read back bit-identical.
 
     This is the contract a derived matrix relies on: costs are consumed directly, never through
@@ -34,7 +34,13 @@ def test_round_trip_reproduces_the_shipped_clipped_geometry(tmp_path):
     assert back.dtype == np.int32
     np.testing.assert_array_equal(back, back.T)
     assert not np.diag(back).any()
-    assert geometry.distance_units(back) == geometry.distance_units(base)
+    # Only the twenty real residues are written, so the reconstructed B/Z/X/* rows need not
+    # reproduce the source table's padding. VDJAM is the one shipped table whose maximum cost
+    # falls on a padding symbol -- 1,885 at (C,B) against 1,470 for the largest real
+    # substitution -- so its full-alphabet scale does not survive a twenty-residue round trip.
+    real = [symbols.index(c) for c in AA]
+    assert geometry.distance_units(back[np.ix_(real, real)]) == \
+        geometry.distance_units(base[np.ix_(real, real)])
 
 
 def test_blosum62_cost_table_round_trips_over_the_whole_alphabet(tmp_path):

@@ -50,7 +50,7 @@ def test_the_pair_weights_average_one_and_are_the_known_pairing_interface(specie
 
 
 def test_the_term_is_zero_between_identical_receptors_and_positive_otherwise():
-    costs = _prepared_costs("full", "clipped", None)
+    costs = _prepared_costs("full", "vdjam", None)
     d = interface_distance("human", ALPHA_V, BETA_V, ALPHA_V, BETA_V, costs)
     assert np.allclose(np.diag(d), 0)
     other = interface_distance("human", ALPHA_V, BETA_V, OTHER_ALPHA_V, OTHER_BETA_V, costs)
@@ -75,7 +75,7 @@ def test_a_single_chain_rectangle_has_no_interface_term_to_take():
 
 def test_it_cannot_be_written_as_a_sum_of_two_per_chain_terms():
     """max of the two halves is not the sum, and that is the whole point of a pair term."""
-    costs = _prepared_costs("full", "clipped", None)
+    costs = _prepared_costs("full", "vdjam", None)
     pairs, weights = interface_pairs("human")
     aligned = aligned_v_table("human")
     joint = interface_distance("human", ALPHA_V, BETA_V, OTHER_ALPHA_V, OTHER_BETA_V, costs)

@@ -198,7 +198,11 @@ def test_stem4_cli_uses_original_panels_and_explicit_dimensionless_threshold(tmp
     assert result.returncode==0,result.stderr
     counts=pl.read_csv(str(prefix)+'.counts.tsv',separator='\t')
     assert counts.height==3
-    assert counts.filter(pl.col('replicate')==-1).select('matched_records','matched_reads').row(0)==(2,5)
+    # Matcher counts, not an enrichment result: the observed panel and every
+    # generation-probability matched mock pass through this same kernel, and the reported
+    # quantity is the contrast between them. The single deployed table admits a nearer
+    # neighbour at min-score .95 than the retired capped one did, in both arms alike.
+    assert counts.filter(pl.col('replicate')==-1).select('matched_records','matched_reads').row(0)==(3,12)
     assert counts['sample_clonotypes'].to_list()==[3]*3
 
 

@@ -1,20 +1,25 @@
 Score definitions
 =================
 
-The default annotation score, assignment rule and whole-query calibration
-are defined in :doc:`score-formalism`. This page describes retained alternative
-scorers and diagnostic statistics.
+**The VDJmatch score is the method.** Its annotation score, assignment rule and
+whole-query calibration are defined in :doc:`score-formalism`, and that is what every
+shipped lane runs.
+
+This page is the reference for the diagnostic statistics and research routes that the
+package still exposes. **None of them is an option to weigh against the VDJmatch score.**
+They exist so a measurement can isolate one component, and each is reported on its own
+terms; reaching for one in ordinary annotation is a mistake, not a tuning choice.
 
 See :doc:`selection-information` for selection factors, likelihood ratios,
 information in bits, masked-four-mer weighting, geometry and comparable tails.
 The VDJmatch benchmark exact-hit policy keeps model populations, priors, motifs and
-graphs fixed. Historical diagnostics below specify their own exclusion rules.
+graphs fixed. The diagnostics below specify their own exclusion rules.
 
 Stem4 kernel
 ------------
 
-``annotate --score-model kernel`` uses the stem4 geometry and the ``v-bounded``
-kernel reducer. Let :math:`N` be the size of the eligible target reference population
+``vdjmatch evidence`` and ``reference-calls --scorer stem4`` use the stem4 geometry
+and the ``v-bounded`` kernel reducer. Annotation does not: it is the VDJmatch score. Let :math:`N` be the size of the eligible target reference population
 before any exact-hit filtering,
 :math:`t_j` the ordered distance cutoffs, :math:`n_j` and :math:`v_j` the target
 and same-V target counts in shell :math:`j`, and :math:`m_j` the cumulative
@@ -46,7 +51,7 @@ Target-specific distance and support ranks
 The experimental equal-tail ranking, whose command surface was retired in 1.4.0
 and is in git at 6a69e91d, ranks a receptor against a specified peptide–MHC
 using the nearest reference distance :math:`D` and stem4 kernel support
-:math:`K`. The default distance uses clipped BLOSUM62. With
+:math:`K`. The default distance uses VDJAM. With
 ``--distance-geometry blosum62-double-cdr12``, :math:`D` uses full BLOSUM62
 and gives aligned CDR1 and CDR2 twice the weight of aligned CDR2.5.
 Each query and background key uses the selected distance. A linked distance
@@ -115,8 +120,8 @@ not a calibrated precision operating point. Its distance ladder includes an
 outer range beyond the nominal search-ball radius, so pruning at that radius
 does not preserve the kernel score. Calibrate each final matching predicate
 against its own reference/null contract, applying exactly the same predicate
-to real and mock tables. Existing experimental alternatives remain available;
-this guidance changes no default or accepted result.
+to real and mock tables. The existing diagnostics remain reachable for
+measurement; this guidance changes no default or accepted result.
 
 
 Experimental count enrichment
@@ -194,49 +199,49 @@ reference pair and other-peptide linked pairs as its joint population. It does
 not multiply independently selected chain matches. Real/generated joint controls
 and paired confidence calibration remain undefined.
 
-The additive clipped BLOSUM62 geometry uses clipped substitution costs, explicit
+The additive geometry uses the VDJAM substitution costs, explicit
 positional weights, a linear gap charge and aligned V loops:
 
 .. math::
 
    c(a,b)=\begin{cases}0,&a=b,\\
-        \min\{B^\star,\,B^\star-s(a,b)\},&a\ne b,\end{cases}
+        \big\lfloor 2\,(S^\star-S(a,b))\big\rceil,&a\ne b,\end{cases}
 
    d(q,r)=d_V(q,r)+\min_A\left[
        w_J\sum_{(i,j)\in A}w_{L,\max(i,j)}\,c(q_i,r_j)
        + w_J c_{\max}\,h\right].
 
-Here :math:`s` is BLOSUM62 and :math:`B^\star=4` is its largest similarity between
-distinct residues, so a substitution costs how far below the most interchangeable
-distinct pair BLOSUM62 places it, and the outer :math:`\min` additionally caps that
-cost at the same :math:`B^\star`. :math:`q,r` are full junctions, :math:`d_V` sums
-aligned CDR1/CDR2/CDR2.5 costs, :math:`A` is an allowed single-block alignment,
-:math:`h` is the length difference, :math:`L` the longer length and :math:`w` the
-positional weight. The junction carries :math:`w_J=3` times the weight of a germline
-loop, and one gap residue costs :math:`w_J c_{\max}` — one maximal substitution, not an
-independent constant. The standard clipped geometry uses unit
+Here :math:`S` is the VDJAM log-odds score and :math:`S^\star` its largest value
+between distinct residues, so a substitution costs how far below the most
+interchangeable distinct pair the table places it, in half-bits. No clamp is
+applied: the table separates 193 distinct costs, with no tied group holding more
+than 2.2 % of the 552 ordered off-diagonal pairs. :math:`q,r` are full junctions,
+:math:`d_V` sums aligned CDR1/CDR2/CDR2.5 costs, :math:`A` is an allowed
+single-block alignment, :math:`h` is the length difference, :math:`L` the longer
+length and :math:`w` the positional weight. The junction carries :math:`w_J=3`
+times the weight of a germline loop, and one gap residue costs
+:math:`w_J c_{\max}` — one maximal substitution, not an independent constant.
+Junction weight, gap charge, radius factors and distance bins all derive from
+``distance_units`` and follow the table's own scale. The geometry uses unit
 interior weights with three N-terminal and two C-terminal residues excluded.
 The CLI's opt-in ``evidence --junction-ends trim3`` excludes
 three residues at each end. Exact exclusion still compares full junctions.
 The existing empirical flank/core profile supplies a separate weighting
 alternative; it is not an exact gene-specific NDN boundary annotation.
 
-Candidate substitution tables
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The substitution table
+~~~~~~~~~~~~~~~~~~~~~~
 
-Two tables are selectable alongside the deployed one. Neither is a default and
-neither has been compared on the benchmark; both are available through
-``matrix=`` so that a comparison can isolate the table.
+VDJAM is the substitution table. It is derived from observed CDR3 substitution
+counts and is the table every shipped lane resolves to; there is no table to
+choose. ``blosum62``, ``pam250``, ``mj`` and ``rearrangement-<species>-<locus>``
+are ablation comparators, used to isolate the table's contribution in a
+measurement, never offered as settings to pick between.
 
-``minmax`` is the same affine map with the cap removed,
-:math:`c(a,b)=B^\star-s(a,b)` for distinct residues. Because off-diagonal
-BLOSUM62 similarity never exceeds :math:`B^\star`, no clamp is required, and the
-table is integral without rounding. The cap pins 494 of the 552 ordered
-off-diagonal pairs of the 24-symbol alphabet to one value; under ``minmax`` the
-top cost holds 66. Below the cap the two tables agree exactly, so no pair that
-BLOSUM62 already separates is reordered. The distance scale becomes 8 rather than
-4; junction weight, gap charge, radius factors and distance bins all derive from
-``distance_units`` and follow automatically.
+An explicit cost table may be supplied as a three-column ``aa.1 aa.2 cost`` file.
+The padding symbols ``B``, ``Z``, ``X`` and ``*`` are reconstructed from BLOSUM62
+rather than inferred from the file, so a partial table cannot silently change the
+alphabet.
 
 ``rearrangement-<species>-<locus>`` is a log-odds table read off the bundled
 recombination model rather than off an alignment. Writing :math:`\pi(c)` for the
@@ -256,7 +261,7 @@ the codons of residue :math:`a`,
    c(a,b)=\big\lfloor 2\,(S^\star-S(a,b))\big\rceil ,\quad c(a,a)=0,
 
 with :math:`S^\star` the largest score between distinct residues, so the cost is
-in half-bits and is formed by the same map as ``minmax``. :math:`\pi` comes from
+in half-bits and is formed by the same map as VDJAM's. :math:`\pi` comes from
 the model's own initial nucleotide distribution, dinucleotide transition matrix
 and insertion-length distribution, and :math:`T` is a Felsenstein 1981 process
 whose equilibrium is that insertion's base composition, run for one expected
@@ -267,7 +272,9 @@ and that is why the process is continuous rather than one change.
 :math:`\bar q` is a distribution over ordered residue pairs and :math:`p` is its
 own marginal, so :math:`S` has positive expectation under :math:`\bar q` and
 negative expectation under independence, the condition that gives Karlin--Altschul
-a positive root. The deployed clipped table does not meet it. The base composition
+a positive root. VDJAM meets it, admitting :math:`\lambda=0.002139` nats per unit
+and 2.074 bits at its best substitution, which is what lets the junction term be
+read as a log-likelihood ratio in bits. The base composition
 differs by locus and species, so the four shipped models give four different
 tables; rhesus has no bundled model and is refused rather than substituted.
 
@@ -652,9 +659,9 @@ Rank sums normalized reciprocal eligible-control ranks over the retained referen
 hits and divides by the fixed full reference count. Tied distances use the same
 reciprocal-rank intervals as the local-rank model above. Excluded exact hits
 contribute zero; they do not return as censored references beyond the last bin.
-Exact distance bins cover every finite CDR3-only distance: clipped substitution
-and gap costs are at most twelve per full-junction residue per chain, and distances
-are multiples of three. With exact-hit filtering, final hit counts omit those hits; model population sizes stay fixed.
+Exact distance bins cover every finite CDR3-only distance: substitution and gap
+costs are bounded by ``distance_units`` per full-junction residue per chain, and
+distances are multiples of the table's greatest common divisor. With exact-hit filtering, final hit counts omit those hits; model population sizes stay fixed.
 
 One cumulative distance count supplies both the triangular kernel mass and
 the rank statistic. For retained hits at distances :math:`d_j`, define
@@ -719,7 +726,7 @@ to ``evidence --epitope-rules --targets-from-sample --unbounded-nearest
 and target-validation precedence. A valid target is matched when its fixed
 reference population exceeds its excluded exact-hit count; exact-only targets
 remain ``no_neighbours`` and empty targets remain ``no_reference``. The first
-projection requires the standard clipped/full/uniform geometry and excludes
+projection requires the standard full/uniform geometry and excludes
 other diagnostics. Ordinary candidate outputs and scoring defaults stay on their
 existing route.
 
@@ -728,7 +735,7 @@ Experimental ordered class alignment
 
 ``evidence --alphabet imgt`` uses the existing alignment engine with
 the IMGT classes AILV, RHK, CM, ST, DE and NQ; G, F, P, W and Y remain separate.
-The cost between two classes is the minimum original clipped BLOSUM62 cost
+The cost between two classes is the minimum original VDJAM cost
 between their members, with zero within a class. Ambiguous symbols retain their
 own classes. Residue order, alignment gaps and the existing positional profile
 are preserved. CDR3 and V loops use the same selected matrix; gaps, radius factors

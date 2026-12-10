@@ -28,7 +28,7 @@ def test_directed_table_matches_scalar_semantics_and_missing_calls():
 
 
 def test_density_and_extension_reuse_exact_scalar_table(monkeypatch):
-    from vdjmatch.match import historical, unified
+    from vdjmatch.match import historical, pssm
     q='CASSLGQAYEQYF'
     refs=pl.DataFrame({'cdr3':[q[:-2]+'AF',q[:6]+'A'+q[6:]],
         'v':['TRBV19','TRBV5-1'], 'epitope':['E','E'],
@@ -36,7 +36,7 @@ def test_density_and_extension_reuse_exact_scalar_table(monkeypatch):
     queries=pl.DataFrame({'query_id':['q','duplicate','missing'],'cdr3':[q]*3,'v':['TRBV19','TRBV19*02',None]})
     control=Index.build([q,refs['cdr3'][0],refs['cdr3'][1]])
     expected_density=historical.density(queries,refs,control)
-    expected_extension=unified.historical_pssm_extension(queries,refs,control)
+    expected_extension=pssm.historical_pssm_extension(queries,refs,control)
     table={(gene_family(qv),gene_family(rv)):vgene.vsim(qv,rv)
            for qv in queries['v'] for rv in refs['v']}
     def forbidden(*args,**kwargs):
@@ -44,6 +44,6 @@ def test_density_and_extension_reuse_exact_scalar_table(monkeypatch):
     monkeypatch.setattr(historical,'precompute_v_similarities',forbidden)
     monkeypatch.setattr(vgene,'precompute_v_similarities',forbidden)
     assert historical.density(queries,refs,control,v_similarities=table).equals(expected_density)
-    assert unified.historical_pssm_extension(queries,refs,control,v_similarities=table).equals(expected_extension)
+    assert pssm.historical_pssm_extension(queries,refs,control,v_similarities=table).equals(expected_extension)
 
 

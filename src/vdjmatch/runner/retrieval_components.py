@@ -59,7 +59,7 @@ def stream_components(queries, reference, control, *, species, locus, threads=1,
     contexts = control.get('v_loop_distances')
     if contexts is None:
         contexts = {matrix: precompute_v_loop_distances(species=organism, alphabet='full',
-            matrix=matrix, v_regions='cdr12plus') for matrix in ('clipped', 'blosum62')}
+            matrix=matrix, v_regions='cdr12plus') for matrix in ('vdjam',)}
 
     def original(frame):
         frame = frame.join(counts, on=PMHC, how='left', nulls_equal=True, validate='m:1')

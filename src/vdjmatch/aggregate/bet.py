@@ -314,8 +314,7 @@ def reference_enrichment(observations: pl.DataFrame, reference: pl.DataFrame,
     contexts = None
     if any(fuzzy_by_locus[locus].height for locus in fuzzy_loci):
         from ..match.geometry import precompute_v_loop_distances
-        matrices={'blosum62' if matchers[locus]=='stem4' else 'clipped' for locus in fuzzy_loci}
-        contexts={matrix:precompute_v_loop_distances(species=species,alphabet='full',matrix=matrix,v_regions='cdr12plus') for matrix in sorted(matrices)}
+        contexts={'vdjam':precompute_v_loop_distances(species=species,alphabet='full',matrix='vdjam',v_regions='cdr12plus')}
     if fuzzy_loci:empty=empty.with_columns(pl.lit(None,dtype=pl.Float64).alias('chain_score'))
     def measure(population, *, detailed=False):
         parts=[]
@@ -466,7 +465,7 @@ def kernel_reference_counts(observations, panels, inventory, full_reference, *,
     queries=queries.rename({'junction_aa':'cdr3'}).with_columns(pl.lit(locus).alias('locus'))
     targets=inventory.select('group_id',*PMHC)
     background=full_reference.filter(~pl.col('epitope').is_in(targets['epitope'].to_list()))
-    contexts={'blosum62':precompute_v_loop_distances(species=species,alphabet='full',matrix='blosum62',v_regions='cdr12plus')}
+    contexts={'vdjam':precompute_v_loop_distances(species=species,alphabet='full',matrix='vdjam',v_regions='cdr12plus')}
     eligible=None
     if min_score>np.exp(-1.):
         # S <= c/N + (1-c/N)*exp(-1), with c target keys inside the fixed
@@ -475,8 +474,8 @@ def kernel_reference_counts(observations, panels, inventory, full_reference, *,
         search_keys=['cdr3','_allele','_v_key']
         models=panels.select('replicate').unique().sort('replicate').with_row_index('_model')
         model_axis=dict(models.select('replicate','_model').iter_rows())
-        prepared=_prepare_kernel_chain(panels.rename({'junction_aa':'cdr3'}),contexts['blosum62']['model'],locus)
-        q=_prepare_kernel_chain(queries,contexts['blosum62']['model'],locus)
+        prepared=_prepare_kernel_chain(panels.rename({'junction_aa':'cdr3'}),contexts['vdjam']['model'],locus)
+        q=_prepare_kernel_chain(queries,contexts['vdjam']['model'],locus)
         eligible=np.zeros((models.height,queries.height),dtype=bool)
         if prepared.height and q.height:
             sizes=prepared.select('replicate','group_id',*search_keys).unique().group_by('replicate','group_id').len().group_by('replicate').agg(pl.col('len').min())
@@ -489,7 +488,7 @@ def kernel_reference_counts(observations, panels, inventory, full_reference, *,
             axes=lambda frame:frame.select(pl.col('cdr3').alias('seq0'),pl.col('_allele').alias('v0'))
             chunks=grouped_total_distance_count_batch(axes(q),axes(whole),[distance_cutoff(22.5*scale)],
                 species=species,threads=threads,ctrim=3,v_loop_weight=1,alphabet='full',stem_depth=4,
-                stem_weight=1.,matrix='blosum62',v_loop_distances=contexts['blosum62'],
+                stem_weight=1.,matrix='vdjam',v_loop_distances=contexts['vdjam'],
                 reference_target_offsets=offsets,reference_target_ids=members['_model'].to_numpy(),
                 target_peptide_ids=np.zeros(models.height,dtype=np.int32),
                 reference_exclusive_peptide_ids=np.zeros(whole.height,dtype=np.int32),

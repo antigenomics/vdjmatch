@@ -49,7 +49,11 @@ def counts(q, r, cuts, paired, **kwargs):
 @pytest.mark.parametrize('threads', [1, 4])
 def test_all_ones_profile_reproduces_the_unweighted_counts_bitwise(tmp_path, paired, threads):
     q, r = frames(paired)
-    cuts = list(range(0, 12001, 37))
+    # The ladder is expressed in residue ceilings, not raw units, so it spans the same
+    # fraction of the distance range whatever the deployed substitution scale is.
+    from vdjmatch.match.geometry import distance_units
+    unit = distance_units()[0]
+    cuts = list(range(0, 3000 * unit + 1, max(1, (37 * unit) // 4)))
     baseline = counts(q, r, cuts, paired, threads=threads)
     weighted = counts(q, r, cuts, paired, threads=threads, position_profile=ones(tmp_path/'ones.tsv'))
     np.testing.assert_array_equal(weighted, baseline)
@@ -83,19 +87,23 @@ def test_profile_weights_match_the_uniform_table_and_zero_the_trimmed_flanks(tmp
 
 
 def test_a_heavier_column_moves_one_known_pair_away_and_a_lighter_one_moves_it_closer(tmp_path):
-    # One Q->R substitution at junction position6 of13: clipped BLOSUM62 cost3, distance 3*cost.
+    # One Q->R substitution at junction position6 of13: distance is 3 (CDR3 weight) times the
+    # deployed substitution cost, in native units of 200.
     # Position6 is the equidistant centre, so both sides carry the multiplier.
     q = pl.DataFrame({'seq0': ['CASSLGQAYEQYF'], 'v0': ['TRBV19']})
     r = pl.DataFrame({'seq0': ['CASSLGRAYEQYF'], 'v0': ['TRBV19']})
     memberships = dict(reference_target_offsets=[0, 1], reference_target_ids=[0],
                        target_peptide_ids=[0], reference_exclusive_peptide_ids=[0])
     def distance(**kwargs):
-        iterator = td.grouped_total_distance_count_batch(q, r, list(range(0, 20001)), ctrim=3,
+        iterator = td.grouped_total_distance_count_batch(q, r, list(range(0, 12 * qr * 200 + 2)), ctrim=3,
             stem_depth=4, **memberships, **kwargs)
         found = np.concatenate([np.asarray(chunk.counts)[:, 0, :] for chunk in iterator])[0]
         return int(np.argmax(found > 0))
+    from vdjmatch.match.geometry import _substitution_costs, amino_acids
+    symbols = amino_acids()
+    qr = int(_substitution_costs()[symbols.index('Q'), symbols.index('R')])
     baseline = distance()
-    assert baseline == 1800  # 3 (CDR3 weight) * 3 (cost) * 200 native units
+    assert baseline == 3 * qr * 200
     # Cores at offset6 on both sides: under `min` only position6 of a length-13 junction, which
     # is offset6 from each anchor, sees the core on both sides, so only the mismatch is reweighted.
     for multiplier in (2, 4):

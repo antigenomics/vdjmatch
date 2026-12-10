@@ -7,12 +7,13 @@ from vdjmatch.cli import cohort
 
 
 def _run(tmp_path, monkeypatch, rows, *, min_records, cap,
-         reference_population="curated-benchmark", mhc_class=None, all_valid=None):
+         reference_population="curated-benchmark", mhc_class=None, all_valid=None,
+         layout="flat"):
     frame = pl.DataFrame(rows)
     out = tmp_path / "cohort.tsv"
     args = SimpleNamespace(vdjdb=tmp_path / "unused.zip", species="human", locus="TRB",
                            reference_population=reference_population, min_records=min_records,
-                           cap=cap, mhc_class=mhc_class, output=out)
+                           cap=cap, mhc_class=mhc_class, layout=layout, output=out)
 
     import vdjmatch.db as db
     from vdjmatch.cli import score
@@ -101,3 +102,21 @@ def test_all_valid_is_an_explicit_historical_reproduction(tmp_path, monkeypatch)
     _run(tmp_path, monkeypatch, rows, min_records=30, cap=0,
          reference_population="all-valid", all_valid=_all_valid)
     assert widened == [30]
+
+
+def test_the_airr_layout_is_the_same_cohort_in_the_spelling_the_verbs_read(tmp_path, monkeypatch):
+    """One row per chain, keyed by pair_id, with the label in ``epitope``.
+
+    The flat layout joins against a clustering label table; this one is handed straight to
+    ``score`` as both the query table and, under ``--reference-format labels``, the
+    reference, which is what makes a cohort searchable against itself.
+    """
+    rows = _rows({"AAAAAAAAA": 31})
+    flat = _run(tmp_path, monkeypatch, rows, min_records=30, cap=0)
+    airr = _run(tmp_path, monkeypatch, rows, min_records=30, cap=0, layout="airr")
+    assert airr.height == flat.height
+    assert set(airr.columns) == {"pair_id", "query_id", "locus", "species", "junction_aa",
+                                 "v_call", "epitope", "mhc_a", "mhc_b", "mhc_class"}
+    assert airr["query_id"].n_unique() == airr.height
+    assert airr["locus"].unique().to_list() == ["TRB"]
+    assert sorted(airr["junction_aa"]) == sorted(flat["junction_aa_beta"])

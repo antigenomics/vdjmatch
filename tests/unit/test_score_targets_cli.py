@@ -16,7 +16,10 @@ def test_score_targets_preserves_binary64_arithmetic_for_lower_precision_inputs(
     assert main(["score-targets", str(rectangle), "--locus", "TRB", "--output-prefix", str(prefix)]) == 0
     actual = pl.read_csv(prefix.with_suffix(".scores.tsv"), separator="\t")
     assert actual["native_score"].item() == -7.0
-    assert actual["score"].item() == -7.0 + (9/32) * float(source)
+    # The score is the nearest eligible distance, negated. The per-lane source bonus that
+    # used to add `9/32` bits of independent-reference support went with the competitive
+    # route's twelve fitted constants.
+    assert actual["score"].item() == -7.0
 
 
 def test_score_targets_excludes_exact_junction_hits_only(tmp_path):
@@ -33,7 +36,9 @@ def test_score_targets_excludes_exact_junction_hits_only(tmp_path):
     assert rows.rows() == [("q", -12.0, -12.0), ("no-support", None, None)]
 
 
-@pytest.mark.parametrize("exclude_exact,expected", [(False, -0.6), (True, -12.0)])
+# Without exclusion the nearest hit is the exact paired key at distance 0, so the score is
+# -0.0; the frozen rule's second-hit gap weight used to pull it to -0.6.
+@pytest.mark.parametrize("exclude_exact,expected", [(False, -0.0), (True, -12.0)])
 def test_score_targets_requires_both_paired_junctions_for_exclusion(
     tmp_path, exclude_exact, expected,
 ):
@@ -132,13 +137,13 @@ def _scores(tmp_path, name, *extra):
 def test_the_target_matrix_arm_replaces_the_target_side_and_leaves_the_comparator_alone(tmp_path):
     """The point of the arm: our geometry scores the targets, theirs still says what a hit is."""
     base, base_manifest = _scores(tmp_path, "base")
-    arm, arm_manifest = _scores(tmp_path, "arm", "--target-matrix", "minmax")
+    arm, arm_manifest = _scores(tmp_path, "arm", "--target-matrix", "vdjam")
     # The comparator's own score is read off the supplied rectangle either way.
     assert arm["native_score"].to_list() == base["native_score"].to_list()
     # The candidate score is not, because the target distance is now ours.
     assert arm["score"].to_list() != base["score"].to_list()
     assert base_manifest["target_matrix"] is None and base_manifest["recomputed_coordinates"] == 0
-    assert arm_manifest["target_matrix"] == "minmax"
+    assert arm_manifest["target_matrix"] == "vdjam"
     # Every coordinate here resolves, so the comparator fallback is not used.
     assert arm_manifest["recomputed_coordinates"] == arm_manifest["target_coordinates"] == 6
 
@@ -152,8 +157,7 @@ def test_an_unresolvable_coordinate_keeps_the_supplied_distance(tmp_path):
              query_v=[["TRBV19*01"]], reference_v=[["not-a-gene"]],
              background=[40.0], source_log2=[0])
     prefix = tmp_path / "result"
-    assert main(["score-targets", str(rectangle), "--locus", "TRB", "--target-matrix", "minmax",
-                 "--output-prefix", str(prefix)]) == 0
+    assert main(["score-targets", str(rectangle), "--locus", "TRB", "--target-matrix", "vdjam", "--output-prefix", str(prefix)]) == 0
     import json
     manifest = json.loads(prefix.with_suffix(".manifest.json").read_text())
     assert manifest["recomputed_coordinates"] == 0 and manifest["target_coordinates"] == 1

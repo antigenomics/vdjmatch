@@ -51,7 +51,7 @@ def test_the_deployed_clipped_table_has_no_scale_either_way():
     """Neither orientation admits a root, which is why its totals are not bits."""
     symbols = amino_acids()
     keep = [symbols.index(a) for a in STANDARD]
-    cost = _substitution_costs("full", "clipped").astype(float)[np.ix_(keep, keep)]
+    cost = _substitution_costs("full", "vdjam").astype(float)[np.ix_(keep, keep)]
     composition = np.ones(len(STANDARD))
     # As the cost itself: every score is at best zero, so no positive score exists.
     assert karlin_altschul_scale(-cost, composition) is None
@@ -83,7 +83,7 @@ def test_the_cli_reports_the_scale_against_the_junctions_it_is_given(tmp_path):
         ["CASSIRSSYEQYF", "CASSLGQAYEQYF", "CAVRDSNYQLIW", "CASSPGQGAETQYF"] * 40) + "\n")
 
     class Options:
-        matrix = ["clipped", "blosum62", "vdjam", "rearrangement-human-TRB"]
+        matrix = ["mj", "blosum62", "vdjam", "rearrangement-human-TRB"]
         junction_column = "cdr3"
         cys_trim, anchor_trim = 3, 1
         output_prefix = str(tmp_path / "out")
@@ -93,10 +93,11 @@ def test_the_cli_reports_the_scale_against_the_junctions_it_is_given(tmp_path):
     out = pl.read_csv(f"{Options.output_prefix}.matrix-scale.tsv", separator="\t")
     by = {r["matrix"]: r for r in out.to_dicts()}
 
-    # The deployed table is not a log-odds matrix and the command must say so, not guess.
-    assert by["clipped"]["is_log_odds_matrix"] is False
-    assert by["clipped"]["lambda_nats_per_unit"] is None
-    assert by["clipped"]["expected_score_under_independence"] > 0
+    # A table that is not log-odds has no Karlin-Altschul root, and the command must say
+    # so rather than guess. The contact-energy comparator is the case in point.
+    assert by["mj"]["is_log_odds_matrix"] is False
+    assert by["mj"]["lambda_nats_per_unit"] is None
+    assert by["mj"]["expected_score_under_independence"] > 0
     # The tables the score may be read in bits from.
     for name in ("blosum62", "vdjam", "rearrangement-human-TRB"):
         assert by[name]["is_log_odds_matrix"] is True
@@ -104,7 +105,7 @@ def test_the_cli_reports_the_scale_against_the_junctions_it_is_given(tmp_path):
         assert by[name]["expected_score_under_independence"] < 0
         # lambda is a scale, so lambda * S is scale-free and comparable across tables.
         assert 0 < by[name]["max_score_bits"] < 10
-    assert by["clipped"]["residues_scored"] == 160 * 9 + 0  # trims applied to every junction
+    assert by["vdjam"]["residues_scored"] == 160 * 9 + 0  # trims applied to every junction
 
 
 def test_the_cli_refuses_an_unknown_rearrangement_model(tmp_path):

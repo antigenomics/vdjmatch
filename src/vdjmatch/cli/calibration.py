@@ -84,7 +84,7 @@ def pipeline_binding(manifest):
             if (not options['all_targets'] or options['background'] != 'vdjdb-other'
                     or options['neighbour_weighting'] != 'kernel'
                     or any(options.get(k) for k in ('epitope','mhc_a','mhc_b','targets_from_sample',
-                        'withhold_epitope','geometry_extra','reference_radius','nearest_rank','conditional_j','epitope_rules','chemistry'))):
+                        'withhold_epitope','reference_radius','nearest_rank','conditional_j','epitope_rules','chemistry'))):
                 raise ValueError('binding requires the complete supported all-label kernel selection')
             g, kernel = manifest['distance_scale'], manifest['kernel']
             if kernel['score_column'] != 'kernel_score' or manifest['junction_end_trim']['n_terminal'] != 3:

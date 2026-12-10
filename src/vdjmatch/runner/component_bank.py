@@ -76,7 +76,7 @@ def score_component_bank(queries,reference,control,*,species,locus,threads=1,exc
     contexts=control.get('v_loop_distances')
     if contexts is None:
         contexts={matrix:precompute_v_loop_distances(species=species,alphabet='full',matrix=matrix,
-            v_regions='cdr12plus') for matrix in ('clipped','blosum62')}
+            v_regions='cdr12plus') for matrix in ('vdjam',)}
     values={}
     def value(name):
         if name not in values:

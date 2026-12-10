@@ -102,12 +102,12 @@ minimizing over paired-chain reference keys. See the
 For contact-derived geometry research, align native structural positions in
 IMGT order and smooth frequencies using resolved-stratum counts. Use the
 valleys to define windows and retain measured positive sites. For weights
-`f` and clipped site costs `delta`, compare the fixed-denominator mean
+`f` and VDJAM site costs `delta`, compare the fixed-denominator mean
 `sum(f*delta)/sum(f)` with the effective-width sum using
 `sum(f)^2/sum(f^2)` as the width. Check native wins and every frozen endpoint
 on the same cases before carrying a geometry through the remaining benchmarks.
 When testing a coupled TRA–TRB term, estimate edge weights on structures
-that resolve both sites. Normalize the weighted product of the two clipped
+that resolve both sites. Normalize the weighted product of the two VDJAM
 site costs by the edge-weight sum and the maximum single-site cost.
 For the benchmarked human research extension, add one thirty-second of
 that result to each paired-chain target distance before ordering hits. Keep
@@ -206,19 +206,19 @@ queries, selections = result["queries"], result["selection"]
   `--vx-null-dir` per primary locus for calibrated calls. Without a bank,
   `score` ranks evidence and `selection_status` marks ambiguous or unsupported
   queries. Paired inputs report marginal TRA/TRB evidence in separate ranking
-  tables. Apply null cutoffs only to the primary selection. Use
-  `--score-model kernel` to reproduce stem4 scores.
+  tables. Apply null cutoffs only to the primary selection. Annotation has one
+  scorer; there is no scorer to select.
 - Ordinary annotation retains exact hits and conflicting-label ambiguity.
   `--exclude-exact` is the explicit benchmark option.
-- Compact output is the default. `--details` selects the kernel workflow and
-  exports per-target evidence and candidates. Its memory grows with queries ×
-  targets. `--epitope` restricts requested targets in the kernel workflow.
-  `--kernel-scorer` selects retained advanced kernel variants;
+- Annotation exports the selection. `vdjmatch evidence` is the separate command that
+  exports per-target evidence and candidates; its memory grows with queries ×
+  targets, and `--epitope` restricts its requested targets there.
+  `--kernel-scorer` selects its kernel variants;
   see the CLI documentation for recorded geometry recipes. Calibration does not
   transfer between scorers, geometries or selection procedures. Preserve the
   original `historical-density` route and its explicitly supplied model assets.
-  PSSM-density and naive fixed-scope scores are current alternatives, not obsolete
-  methods. `fixed-scope` reports unit-edit distances and neighbor counts separately;
+  PSSM-density and naive fixed-scope scores are diagnostics for isolating a
+  component, never options to weigh against the VDJmatch score. `fixed-scope` reports unit-edit distances and neighbor counts separately;
   use a query table with declared full pMHC targets. State the exact operation
   budgets and counting unit, and preserve every no-hit and supplied negative.
   `trained-score` uses the bundled frozen alignment model and hit informativeness;
