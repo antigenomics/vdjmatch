@@ -1,6 +1,52 @@
 # Changelog
 
+## 1.6.0 — 10 December 2026
+
+**Behaviour changes.** Two of these alter numbers a 1.5.x run would have produced, so a
+saved radius factor or a recorded clustering is not comparable across the boundary.
+
+- The geometry unit is a real substitution, `u = 1453.2629253072748`, replacing an invented
+  `(C, B)` padding entry of 1,885 that exceeded every genuine substitution. That entry set
+  `distance_units()`, the radius factor and the gap cost, so a gap block was charged 1.28
+  maximal substitutions — **a 28 % undeclared bias against indels**, now removed. Every
+  caller reads the unit from one place.
+- `vdjmatch cluster --geometry` now defaults to `mutual-reachability` rather than `raw`.
+  Measured at matched retention over 65 (cohort, retention) cells across 13 cohorts it
+  gains 0.0443 adjusted Rand on `raw`, better in 48 of them, for 0.0266 purity. `raw`
+  remains available and is the preserved baseline every clustering recorded before this
+  release was read at.
+
+**New.**
+
+- `vdjmatch cluster --method hdbscan` keeps whichever clusters persist longest across the
+  whole range of radii instead of cutting the hierarchy at one, which is what a population
+  dense at several scales needs. It adds no parameter: `min_cluster_size` is
+  `--min-points`, and the transform is the mutual reachability above. Measured against the
+  DBSCAN ladder at matched retention it gains 0.1052 purity on the balanced human TRB MHC
+  class II lane and 0.2435 on class I. Needs the `diagnostics` extra.
+- `vdjmatch cluster --pgen-features` reports a neighbourhood-enrichment score per receptor
+  and per cluster: neighbours within the radius over the mass the rearrangement model puts
+  in that neighbourhood, which separates a receptor whose neighbours were selected from one
+  whose junction is merely generic. Only the ranking is used, so no conversion between
+  scoring units and a Hamming-one mass is assumed and no constant is fitted. Ranking
+  clusters by it raises purity from 0.5795 to 0.7514 at matched retention on human TRB MHC
+  class II. It gates nothing on its own.
+- `vdjmatch cluster --geometry length-normalised` measures the radius as a cost per
+  residue.
+
+**Removed.**
+
+- `vdjmatch.match.unified` and the kernel-ladder scoring arms it carried. The scoring route
+  resolves to one rule; the panel-evidence and historical-PSSM paths that remain reachable
+  moved to `vdjmatch.evalue.panel_evidence` and `vdjmatch.match.pssm`.
+
+**Internal.** DBSCAN is vectorised — core mask by binary search on the sorted rows,
+connected components of the core-to-core subgraph, border points taking the lowest-numbered
+cluster holding a core neighbour — and pinned label for label against the previous
+seed-order scan over two population sizes, three `minPts` values and 25 radii.
+
 ## 1.5.3
+
 
 - Preserve source substitution precision in neighborhood scoring and dense
   distance calculations. Require seqtree 1.5.1 for floating-point endpoint alignment.
