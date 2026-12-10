@@ -187,7 +187,6 @@ def test_ordinary_paired_mouse_annotation_defaults_to_the_vdjmatch_score(tmp_pat
     assert replay_paired(SimpleNamespace(queries=null_query, vdjdb=release, null_source="generated",
                                         output_dir=null_dir, exclude_exact=False, withhold_peptides=None,
                                         threads=1)) == 0
-    import json
 
     from vdjmatch.cli import competitive
     from vdjmatch.cli.blast import _source
