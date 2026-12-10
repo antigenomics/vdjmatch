@@ -406,7 +406,8 @@ def test_the_cluster_verb_reports_which_geometry_resolved_the_radius(tmp_path, c
         main(SimpleNamespace(edges=edges, population=population, id_col="receptor_id",
                              geometry=geometry, junction_col="junction_aa",
                              alpha_junction_col=None, min_points=3, max_censored=0.5,
-                             eps_factor=None, eps=eps, search_radius=24., output=out))
+                             eps_factor=None, eps=eps, search_radius=24.,
+                             pgen_features=None, output=out))
         assert f"dbscan[{geometry}]" in capsys.readouterr().out
         table = pl.read_csv(out, separator="\t")
         labels[geometry] = {r["receptor_id"]: r["cluster"] for r in table.iter_rows(named=True)}
@@ -438,7 +439,8 @@ def test_a_normalised_radius_is_held_to_the_search_radius_in_its_own_units(tmp_p
     call = dict(edges=edges, population=population, id_col="receptor_id",
                 geometry="length-normalised", junction_col="junction_aa",
                 alpha_junction_col=None, min_points=2, max_censored=0.5,
-                eps_factor=None, search_radius=24., output=tmp_path / "out.tsv")
+                eps_factor=None, search_radius=24., pgen_features=None,
+                output=tmp_path / "out.tsv")
     with pytest.raises(ValueError, match=r"length-normalised units, from a raw radius"):
         main(SimpleNamespace(**call, eps=1.5))
     main(SimpleNamespace(**call, eps=1.))

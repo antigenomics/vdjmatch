@@ -3259,6 +3259,57 @@ which is DBSCAN's own ``minPts`` -- while a border point joins a cluster without
 extending it. ``--min-points 2`` asks for one neighbour and so reproduces single
 linkage exactly; separation begins at three.
 
+``--method``
+   ``dbscan`` (default) or ``hdbscan``.
+
+   ``dbscan`` cuts the cluster hierarchy at one radius. A population dense at several
+   scales cannot be read that way at all: the radius that resolves the tight groups
+   leaves the loose ones as noise, and the radius that reaches the loose ones merges
+   the tight ones.
+
+   ``hdbscan`` keeps whichever clusters persist longest across the whole range of radii
+   instead, so no radius is chosen. It adds no parameter -- ``min_cluster_size`` is
+   ``--min-points``, the count that already decides what a dense group is, and the
+   transform is the ``mutual-reachability`` one above. Measured over the full search
+   radius against the DBSCAN ladder at matched retention: **purity 0.6594 against
+   0.5542 at retention 0.5683** on the balanced human TRB MHC class II lane (4,304
+   receptors, 869 clusters) and **0.5380 against 0.2945 at retention 0.5672** on MHC
+   class I (25,006 receptors, 5,197 clusters). DBSCAN stays the default and the
+   preserved baseline.
+
+   The implementation is ours rather than scikit-learn's, whose sparse precomputed path
+   refuses a graph with more than one connected component -- which a receptor graph at
+   any useful radius always has. It is the standard algorithm: minimum spanning forest
+   over mutual reachability, condensed tree at ``min_cluster_size``, and the
+   leaf-to-root stability choice. The root is never a cluster, since it holds the whole
+   thresholded forest. Needs the ``diagnostics`` extra.
+
+``--pgen-features``
+   Prepared inclusive Hamming-one generation probabilities (parquet, ``junction_aa`` and
+   ``pgen``). Adds an ``enrichment`` column per receptor and ``cluster_enrichment`` per
+   cluster.
+
+   DBSCAN makes a point core on a raw neighbour count, which a short generic junction
+   earns for being generic rather than for having been selected. The Hamming-one
+   generation probability is exactly the mass the rearrangement model puts in a
+   receptor's immediate neighbourhood, so :math:`E_i = k_i / \mathrm{pgen}_i` --
+   neighbours within the radius over that mass -- is observed over expected up to one
+   factor shared by every receptor. Only the **ranking** is used and a ranking does not
+   see that factor, which is what lets the radius stay in the scoring rule's own units
+   while the expectation is a Hamming-one mass. No conversion, no fitted constant. A
+   receptor with no recorded mass scores ``inf``: an absent expectation is not evidence
+   against it.
+
+   Ranking clusters by the median of their members' ``enrichment`` and keeping the top
+   of that order traces a purity-retention frontier along a **selection** axis rather
+   than the radius axis. Measured at matched retention on the balanced human TRB lanes:
+   purity **0.5795 to 0.7514** at retention 0.166 on MHC class II, and the frontier's
+   ceiling rises from 0.7259 to 0.7724 there and from 0.6395 to 0.6804 on MHC class I.
+
+   It gates nothing on its own. An absolute cut would need the radius expressed as a
+   Hamming equivalent, which the scoring rule does not supply, so the score is reported
+   and the caller decides.
+
 ``--geometry``
    What the radius is measured in. Three choices, none of which adds a parameter, and
    each a transform of the edge list applied once before the curve is read, so the knee,
