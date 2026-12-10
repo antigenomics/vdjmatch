@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.6.1 — 11 December 2026
+
+1.6.0 was tagged but never reached PyPI: its wheel smoke caught the first item below and
+the publish job uploaded nothing. 1.6.1 is the first release of that work to be
+installable, and everything in the 1.6.0 notes below applies to it.
+
+- **Ordinary annotation and the benchmark now return the same number for the same
+  receptors.** `vdjmatch annotate` named the substitution table and nothing else, so its
+  distances reached the reducer in native cost units -- hundreds -- and were added to an
+  evidence term in bits with a coefficient of one, which made the evidence term
+  numerically invisible. One demo pair scored -976.415 under annotation against
+  -0.01694575641949503 under the rule every benchmark lane runs. Both entry points now
+  resolve the table, the germline regions, the position weighting and the deployed
+  distance unit through one function, and `vdjmatch score` resolves that rule whoever
+  built its arguments, which also corrects `mouse-paired-rank`. `annotate` gains
+  `--score-position-weighting` so the third part of the rule can be named where the other
+  two already could.
+- Annotating with a null directory no longer fails when a query ties. The cutoff, the null
+  tail and E are properties of a query's score, so the calibration is fitted and applied on
+  the query axis and joined onto every row that query owns.
+- `vdjmatch score --withhold-peptides` is gone with the kernel ladder it belonged to; the
+  removal is recorded under 1.6.0, where it happened.
+
 ## 1.6.0 — 10 December 2026
 
 **Behaviour changes.** Two of these alter numbers a 1.5.x run would have produced, so a
@@ -16,20 +39,6 @@ saved radius factor or a recorded clustering is not comparable across the bounda
   remains available and is the preserved baseline every clustering recorded before this
   release was read at.
 
-- **Ordinary annotation and the benchmark now return the same number for the same
-  receptors.** `vdjmatch annotate` named the substitution table and nothing else, so its
-  distances reached the reducer in native cost units -- hundreds -- and were added to an
-  evidence term in bits with a coefficient of one, which made the evidence term
-  numerically invisible. One demo pair scored -976.415 under annotation against
-  -0.01694575641949503 under the rule every benchmark lane runs. Both entry points now
-  resolve the table, the germline regions, the position weighting and the deployed
-  distance unit through one function, and `vdjmatch score` resolves that rule whoever
-  built its arguments, which also corrects `mouse-paired-rank`. `annotate` gains
-  `--score-position-weighting` so the third part of the rule can be named where the other
-  two already could.
-- Annotating with a null directory no longer fails when a query ties. The cutoff, the null
-  tail and E are properties of a query's score, so the calibration is fitted and applied on
-  the query axis and joined onto every row that query owns.
 - `.selection.tsv` carries one row per query **per selected target**. Where several pMHCs
   carry equal support the query now appears once for each of them rather than being
   reported as `ambiguous` with nothing named: which of them matters is the reader's
