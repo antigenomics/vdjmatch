@@ -89,7 +89,20 @@ def human():
     for table in (retained, masked):
         assert [(row["score_model"], row["selected_epitope"]) for row in table] == [("vdjmatch", "DEMO_A")] * 2
     assert all(float(row["score"]) > 0 for row in retained)
-    assert [float(row["score"]) for row in masked] == [-6, -6]
+    # ONE SCORING ROUTE: ordinary annotation and the benchmarked rule must return the same
+    # number for the same receptors, or a user's annotation is not the method the published
+    # comparison measured. Pinned, because a pinned number is what caught the two drifting:
+    # annotation named the substitution table and nothing else, so its distances reached the
+    # reducer in native cost units and this pair scored -976.4 instead of -0.0169.
+    assert [float(row["score"]) for row in masked] == [-0.01694575641949503] * 2
+    queries = Path("deployed-queries.tsv")
+    queries.write_text("query_id\tjunction_aa\tv_call\tlocus\n"
+                       "0\tCASSIRSSYEQYF\tTRBV19\tTRB\n1\tCASSIRSSYDQYF\tTRBV19\tTRB\n")
+    cli("score", queries, "--vdjdb", reference, "--reference-format", "labels",
+        "--species", "human", "--locus", "TRB", "--neighborhood", "inverse-rank",
+        "--exclude-exact", "--threads", 1, "--output-dir", "deployed")
+    assert [row["maximum"] for row in rows("deployed/maxima.tsv")] == [
+        row["score"] for row in masked]
 
     cli("annotate", INPUTS / "paired.tsv", "--vdjdb", reference, "--locus", "paired", "--threads", 1, "-o", "human-pair")
     pair, partial = rows("human-pair.selection.tsv")
@@ -127,8 +140,10 @@ def mouse():
     Path("mouse-null.tsv").write_text(header + unique.replace("unique", "null"))
     options = ("--vdjdb", "mouse-reference.zip", "--species", "mouse", "--locus", "paired", "--threads", 1)
 
-    cli("score", "mouse-null.tsv", *options, "--score-matrix", "vdjam", "--score-regions", "cdr12plus",
-        "--score-position-weighting", "uniform", "--maxima-only", "--null-source", "synthetic", "--output-dir", "null")
+    # No rule options: the null bank has to be scored by the same rule as the queries, and
+    # ordinary annotation resolves the deployed one, so naming a rule here is how the bank
+    # and the query would come to disagree.
+    cli("score", "mouse-null.tsv", *options, "--maxima-only", "--null-source", "synthetic", "--output-dir", "null")
     cli("calibrate-ordered-calls", "null/maxima.tsv", "--target-fpr", ".01", "--confidence", ".95", "--output", "ordered.json")
     recipe = read_json("ordered.json")
     assert recipe["action"] == "abstain_all"
@@ -136,12 +151,19 @@ def mouse():
 
     args = ("annotate", "mouse.tsv", *options)
     cli(*args, "--score-null-dir", "null", "-o", "mouse-result")
-    unique_row, tied_row, unsupported = rows("mouse-result.selection.tsv")
+    # One row per query per selected target: the unique query, both equally supported
+    # targets of the tied query, and the unsupported one. A tied query is reported, not
+    # withheld, and its calibration is a property of the query, so both of its rows carry
+    # the same null tail.
+    unique_row, first_tie, second_tie, unsupported = rows("mouse-result.selection.tsv")
     assert unique_row["selected_epitope"] == "DEMO_U"
-    assert float(unique_row["score"]) == 0
+    assert float(unique_row["score"]) == 1.584962500721156
     assert float(unique_row["E_null"]) == 1
     assert unique_row["null_tail_count"] == unique_row["null_queries"] == "1"
-    assert tied_row["tied"] == "true" and tied_row["score"] == ""
+    assert [row["selected_epitope"] for row in (first_tie, second_tie)] == ["DEMO_X", "DEMO_Y"]
+    for row in (first_tie, second_tie):
+        assert row["tied"] == "true" and row["score"] == "" and row["null_queries"] == "1"
+        assert row["selection_status"] == "ambiguous" and row["query_id"] == first_tie["query_id"]
     assert unsupported["score"] == unsupported["selected_epitope"] == ""
     for chain in ("TRA", "TRB"):
         assert rows(f"mouse-result.{chain}.selection.tsv")[0]["selected_epitope"] == "DEMO_U"
@@ -161,12 +183,13 @@ def mouse():
     assert "DEMO_U" in ranked_unique["target"]
     assert ranked_tie["tied"] == "true" and ranked_tie["score"] == ""
 
-    # Withhold the declared peptide from all restrictions for this replay.
-    Path("withhold.tsv").write_text("query_id\tepitope\nnull\tDEMO_U\n")
-    cli("score", "mouse-null.tsv", *options, "--withhold-peptides", "withhold.tsv", "--output-dir", "withheld")
-    [withheld] = rows("withheld/maxima.tsv")
-    assert withheld["score"] == ""
-    assert "DEMO_U" not in withheld["target"]
+    # Hiding the declared peptide is `--exclude-exact` here and `reference-calls
+    # --leave-epitope-out` for a full leave-peptide-out replay; `score` carried a third
+    # spelling of it, which went with the kernel ladder in 1.6.0.
+    cli("score", "mouse-null.tsv", *options, "--exclude-exact", "--maxima-only",
+        "--output-dir", "masked-null")
+    [masked_null] = rows("masked-null/maxima.tsv")
+    assert masked_null["score"] == ""
 
 
 def repertoire_and_errors():

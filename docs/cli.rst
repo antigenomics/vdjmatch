@@ -3211,8 +3211,10 @@ Scoring with the de-novo geometry
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``vdjmatch annotate`` scores with the deployed VDJmatch geometry unless asked
-otherwise. Two options select the de-novo alternatives, and both are unset by
-default, so an ordinary run is unchanged:
+otherwise, and it resolves that geometry through the same function ``vdjmatch
+score`` does, so an annotation and the benchmark lane that justified it return
+the same number for the same receptors. The options below name parts of the rule
+and are unset by default, so an ordinary run is the deployed one:
 
 ``--score-matrix``
    The substitution table. A contact-energy table such as ``mj`` is not a
@@ -3227,6 +3229,12 @@ default, so an ordinary run is unchanged:
    The germline regions the score covers. ``cdr12-fmu`` is the IMGT
    decomposition with no CDR2.5 pseudo-loop: CDR1, CDR2 and :math:`F_\mu`, the
    framework positions the structural atlas measures against MHC.
+
+``--score-position-weighting``
+   Shape the junction term by the non-templated share of each position times its
+   informativeness. ``auto``, the deployed setting, applies it where the
+   recombination model says the locus carries a D segment and leaves it flat
+   where it does not.
 
 ``--score-mhc-class``
    On ``score`` and ``dist``, restrict the measured contact weights to one MHC class, ``MHCI`` or
@@ -3246,11 +3254,11 @@ exchange and by every cysteine exchange under the cysteine rule. The 24-symbol
 alphabet carries the IUPAC ambiguity codes and the stop so that an alignment can
 read any sequence; those four symbols appear in no junction and take the same
 ceiling rather than a separate fill, so the unit is always a real substitution.
-The competitive annotation score and the benchmark neighbourhood
-score have different reductions. To reproduce the benchmark, use ``score
---neighborhood inverse-rank --score-matrix vdjam --score-regions cdr12-fmu
---score-position-weighting auto`` with the assay's reference and hit policy.
-Calibrate the resulting scores against a null scored with the same rule.
+``score --neighborhood inverse-rank --score-matrix vdjam --score-regions
+cdr12-fmu --score-position-weighting auto`` names that same rule explicitly, for
+a replay that wants it on the record. Calibrate the resulting scores against a
+null scored with the same rule: a null directory built under a different one is
+refused rather than applied.
 
 ``vdjmatch cluster``
 --------------------

@@ -30,16 +30,30 @@ def test_the_score_verb_takes_the_route_whether_or_not_it_is_named():
             ) == DEFAULT_NEIGHBORHOOD
 
 
-def test_annotation_and_the_benchmarks_read_the_same_v_regions():
-    """These used to differ by route: `cdr12plus` for annotation, `cdr12` for every replay."""
+def test_annotation_and_the_benchmarks_read_the_same_rule():
+    """These used to differ by route: `cdr12plus` for annotation, `cdr12` for every replay,
+    and after that the table alone, without the regions, the position weighting or the
+    division into the deployed distance unit -- which scored one demo pair at -976.415
+    under annotation and -0.01694575641949503 under the rule the benchmarks measure.
+
+    One function now resolves all four for both, so the check is that annotation calls it
+    and that what it returns is the deployed rule rather than the geometry's own argument
+    defaults."""
     import inspect
 
-    from vdjmatch.config import DEFAULT_V_REGIONS
+    from vdjmatch.cli.rule_options import DEFAULT_RULE
+    from vdjmatch.cli.score import resolve_scoring_rule
     from vdjmatch.runner import annotation
 
-    assert DEFAULT_V_REGIONS == "cdr12"
     source = inspect.getsource(annotation)
-    assert "DEFAULT_V_REGIONS" in source and 'v_regions="cdr12plus"' not in source
+    assert "resolve_scoring_rule" in source and 'v_regions="cdr12plus"' not in source
+
+    context, options, matrix, _ = resolve_scoring_rule(species="human", locus="TRB", chains="b")
+    assert (matrix, context["v_regions"]) == (DEFAULT_RULE["matrix"], DEFAULT_RULE["regions"])
+    assert options["position_weighting"] == DEFAULT_RULE["weighting"]
+    # The fourth thing: distances reach the reducer in the deployed unit, where one
+    # maximal substitution is 4, so they are addable to an evidence term in bits.
+    assert options["cost_table_scale"] == context["distance_units"][0] / 4
 
 
 def test_ordinary_annotation_scores_through_the_neighbourhood_rule():

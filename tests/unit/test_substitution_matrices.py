@@ -226,14 +226,16 @@ def test_the_score_verb_resolves_the_rearrangement_name_per_run():
     anything but `rearrangement-<species>-<locus>`. So the arm was unreachable exactly
     where it had to be measured."""
     import argparse
-    from pathlib import Path
 
-    from vdjmatch.cli import score
     from vdjmatch.cli.rule_options import add_rule_options, resolve_matrix
+    from vdjmatch.cli.score import resolve_scoring_rule
 
-    source = Path(score.__file__).read_text()
-    assert "resolve_matrix(score_matrix, species, locus)" in source, (
-        "the score verb must resolve the model-routed name, not pass it through")
+    # Resolved where every entry point reads the rule, so the name reaches the geometry
+    # already routed to this run's species and locus.
+    for locus in ("TRA", "TRB"):
+        _, _, resolved, table = resolve_scoring_rule(
+            species="human", locus=locus, chains=locus[-1].lower(), matrix="rearrangement")
+        assert resolved == table == f"rearrangement-human-{locus}"
 
     parser = argparse.ArgumentParser()
     add_rule_options(parser)

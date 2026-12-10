@@ -21,7 +21,7 @@ DEPLOYED_UNIT = 4
 DISTANCE_SCALED = ("margin_per_chain", "source_bonus")
 
 from ..config import (BACKGROUND_SEED, MAX_BACKGROUND_PROBES, MIN_BACKGROUND_PROBES,
-                      DEFAULT_NEIGHBORHOOD, DEFAULT_V_REGIONS, MIN_TAIL_SAMPLES,
+                      DEFAULT_NEIGHBORHOOD, MIN_TAIL_SAMPLES,
                       NEIGHBORHOOD_CENTRING, TARGET_PRIORS)
 
 
@@ -566,6 +566,83 @@ def _panel_bits(queries, fixed, groups, locus):
     return total
 
 
+def resolve_scoring_rule(*, species, locus, chains, regions=None, matrix=None,
+                         weighting=None, mhc_class=None,
+                         interface_weight=0.0, junction_prior=None, cost_table=None,
+                         neighborhood=True, distance_rule=None):
+    """The deployed rule's geometry and distance options, for every entry point.
+
+    One implementation, because ``score`` and ordinary ``annotate`` must compare receptors
+    alike: a user whose annotation disagrees with the benchmark that justified it has been
+    sold a different method. Four things have to travel together and each of them moves the
+    number -- the substitution table, the germline regions, the position weighting, and the
+    division that puts the distance in the deployed unit where one maximal substitution is
+    4. Separating them is how ordinary annotation came to score a demo pair at -976 while
+    the benchmarked rule scored it at -0.017: the same table read in native cost units,
+    added to an enrichment in bits with a coefficient of one, so the enrichment term the
+    method contributes was numerically invisible.
+
+    Returns the geometry context, the distance options the reducer takes, the resolved
+    matrix name and the table the manifest records.
+    """
+    from ..match.geometry import precompute_v_loop_distances
+
+    regions = regions or DEFAULT_RULE["regions"]
+    weighting = weighting or DEFAULT_RULE["weighting"]
+    if cost_table is not None and matrix is not None:
+        raise ValueError("--neighborhood-cost-table and --score-matrix both set the table")
+    if cost_table is None:
+        # The parser leaves the matrix unset so a named table can still be told from an
+        # unnamed one; an unnamed one is the benchmarked rule, which 1.5.0 ships as the
+        # default so an ordinary annotation and a benchmark lane compare receptors alike.
+        matrix = matrix or DEFAULT_RULE["matrix"]
+    # `rearrangement` names the model of the receptors being compared rather than a fixed
+    # table, so it resolves here, against this run's species and locus. A paired run has
+    # two models and one context, so it raises rather than scoring both chains with one
+    # chain's prior; resolve_matrix says so.
+    matrix = resolve_matrix(matrix, species, locus)
+    table = cost_table if cost_table is not None else matrix
+    continuous_vdjam = bool(neighborhood) and table == "vdjam" and (distance_rule or "native") == "native"
+    context = precompute_v_loop_distances(species=species, v_regions=regions,
+                                          mhc_class=mhc_class,
+                                          **({"continuous_vdjam": True} if continuous_vdjam else {}),
+                                          **({"matrix": table} if table is not None else {}))
+    if junction_prior is not None:
+        from ..match.junction_prior import JunctionPrior
+        from ..match.score_rule import loci_for
+        from seqtree import gapblock
+        if not neighborhood or (distance_rule or "native") != "native":
+            raise ValueError("--junction-prior requires a native neighborhood search")
+        if not hasattr(gapblock, "endpoint_score_matrix"):
+            raise RuntimeError("--junction-prior requires seqtree with float64 endpoint-penalty support")
+        # The context model scales whichever base table the run scores with: the empirical
+        # VDJAM table, or the codon-derived VDJAMr table for this species and locus. One
+        # context model, either base; the manifest records which.
+        context["junction_priors"] = {
+            lane: JunctionPrior.from_counts(junction_prior, species=species, locus=lane,
+                                            penalties=_prior_penalties(table, species, lane))
+            for lane in loci_for(chains)
+        }
+        context["junction_prior_sha256"] = {
+            filename: sha256(junction_prior / filename)
+            for filename in ("transitions.tsv", "codon-origin-counts.tsv", "position-origin-context.tsv")
+        }
+    if weighting == "auto" and (distance_rule or "native") != "native":
+        # `auto` means "shape the junction where it applies". A substituted geometry --
+        # Hamming, Levenshtein, the edit bridge -- carries no per-position weights, so
+        # that is a place it does not apply, and the default must resolve there rather
+        # than refuse. Naming `ndn` outright against such a geometry still raises.
+        weighting = "uniform"
+    distance_options = {"scoring_geometry": distance_rule or "native",
+                        "position_weighting": weighting,
+                        "interface_weight": interface_weight}
+    if table is not None:
+        # Whatever the table, distances reach the reducer in the deployed unit, so the
+        # margins and caps published against it keep their meaning.
+        distance_options["cost_table_scale"] = context["distance_units"][0] / 4
+    return context, distance_options, matrix, table
+
+
 def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, *,
                          arm, threads, exclude_exact, locus, columns, source_masks=None, distance_options=None,
                          target_indices=None, pool_weights=None, parallel_reduction=False,
@@ -1032,7 +1109,6 @@ def main(args):
     from .. import db
     from ..db.cache import sha256
     from ..evalue.equal_tail import _prepare
-    from ..match.geometry import precompute_v_loop_distances
 
     out = args.output_dir
     if out.exists() or out.is_symlink():
@@ -1084,64 +1160,20 @@ def main(args):
         if null_source is None:
             null_source = "withheld"
     digests = {name: sha256(path) for name, path in inputs.items()}
-    regions = getattr(args, "score_regions", None) or DEFAULT_V_REGIONS
-    score_matrix = getattr(args, "score_matrix", None)
-    if cost_table is not None and score_matrix is not None:
-        raise ValueError("--neighborhood-cost-table and --score-matrix both set the table")
-    if cost_table is None and hasattr(args, "score_matrix"):
-        # The parser leaves the matrix unset so a named table can still be told from an
-        # unnamed one; an unnamed one is the benchmarked rule, which 1.5.0 ships as the
-        # default so an ordinary annotation and a benchmark lane compare receptors alike.
-        # A caller that never declared a rule at all -- a hand-built namespace from inside
-        # the package, which is how the paired ranking verb reaches this -- carries no
-        # `score_matrix` attribute and keeps the geometry it asked for.
-        score_matrix = score_matrix or DEFAULT_RULE["matrix"]
-    # `rearrangement` names the model of the receptors being compared rather than a fixed
-    # table, so it resolves here, against this run's species and locus. A paired run has
-    # two models and one context, so it raises rather than scoring both chains with one
-    # chain's prior; resolve_matrix says so.
-    score_matrix = resolve_matrix(score_matrix, species, locus)
-    table = cost_table if cost_table is not None else score_matrix
-    prior_dir = getattr(args, "junction_prior", None)
-    continuous_vdjam = bool(neighborhood) and table == "vdjam" and (distance_rule or "native") == "native"
-    context = precompute_v_loop_distances(species=species, v_regions=regions,
-                                          mhc_class=getattr(args, "score_mhc_class", None),
-                                          **({"continuous_vdjam": True} if continuous_vdjam else {}),
-                                          **({"matrix": table} if table is not None else {}))
-    if prior_dir is not None:
-        from ..match.junction_prior import JunctionPrior
-        from ..match.score_rule import loci_for
-        from seqtree import gapblock
-        if not neighborhood or (distance_rule or "native") != "native":
-            raise ValueError("--junction-prior requires a native neighborhood search")
-        if not hasattr(gapblock, "endpoint_score_matrix"):
-            raise RuntimeError("--junction-prior requires seqtree with float64 endpoint-penalty support")
-        # The context model scales whichever base table the run scores with: the empirical
-        # VDJAM table, or the codon-derived VDJAMr table for this species and locus. One
-        # context model, either base; the manifest records which.
-        context["junction_priors"] = {
-            lane: JunctionPrior.from_counts(prior_dir, species=species, locus=lane,
-                                            penalties=_prior_penalties(table, species, lane))
-            for lane in loci_for(chains)
-        }
-        context["junction_prior_sha256"] = {
-            filename: sha256(prior_dir / filename)
-            for filename in ("transitions.tsv", "codon-origin-counts.tsv", "position-origin-context.tsv")
-        }
-    weighting = getattr(args, "score_position_weighting", "uniform")
-    if weighting == "auto" and (distance_rule or "native") != "native":
-        # `auto` means "shape the junction where it applies". A substituted geometry --
-        # Hamming, Levenshtein, the edit bridge -- carries no per-position weights, so
-        # that is a place it does not apply, and the default must resolve there rather
-        # than refuse. Naming `ndn` outright against such a geometry still raises.
-        weighting = "uniform"
-    distance_options = {"scoring_geometry": distance_rule or "native",
-                        "position_weighting": weighting,
-                        "interface_weight": getattr(args, "score_interface_weight", 0.0)}
-    if table is not None:
-        # Whatever the table, distances reach the reducer in the deployed unit, so the
-        # margins and caps published against it keep their meaning.
-        distance_options["cost_table_scale"] = context["distance_units"][0] / 4
+    # The verb resolves the deployed rule whoever built the namespace. The parser fills
+    # these in for a command line; an internal caller that hands over a bare namespace --
+    # `mouse-paired-rank` is the one in the package -- used to fall through to the
+    # geometry's own argument defaults instead, which left its distances in native cost
+    # units and so in a different scale from the enrichment they were added to.
+    context, distance_options, score_matrix, table = resolve_scoring_rule(
+        species=species, locus=locus, chains=chains,
+        regions=getattr(args, "score_regions", None),
+        matrix=getattr(args, "score_matrix", None),
+        weighting=getattr(args, "score_position_weighting", None),
+        mhc_class=getattr(args, "score_mhc_class", None),
+        interface_weight=getattr(args, "score_interface_weight", 0.0),
+        junction_prior=getattr(args, "junction_prior", None),
+        cost_table=cost_table, neighborhood=neighborhood, distance_rule=distance_rule)
     if distance_rule == "affine-cdr3":
         from ..match.alignment import native_affine_cdr3_options
 

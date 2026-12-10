@@ -1,4 +1,5 @@
 """Native junction/V-loop single-chain/linked-pair distance neighbourhoods."""
+from .rule_options import WEIGHTINGS
 from pathlib import Path
 
 
@@ -99,9 +100,13 @@ def register(subparsers, name='neighbours'):
                         'junction term be read in bits')
     p.add_argument('--score-regions', choices=('cdr12plus', 'cdr12', 'double-cdr12',
                                               'cdr12plus-mhc', 'cdr12-fmu'), default=None,
-                   help='germline regions the VDJmatch score covers; unset keeps the deployed cdr12plus. '
-                        '"cdr12-fmu" is the IMGT decomposition with no CDR2.5 pseudo-loop: CDR1, '
+                   help='germline regions the VDJmatch score covers; unset keeps the deployed '
+                        'cdr12-fmu, the IMGT decomposition with no CDR2.5 pseudo-loop: CDR1, '
                         'CDR2 and F_mu, the measured MHC-contacting framework positions')
+    p.add_argument('--score-position-weighting', choices=WEIGHTINGS, default=None,
+                   help='shape the junction term by the non-templated share of each position times '
+                        'its informativeness; unset keeps the deployed "auto", which applies it '
+                        'where the recombination model says the locus carries a D segment')
     p.add_argument('--output-prefix',required=True)
     p.set_defaults(func=main)
     if name=='annotate':

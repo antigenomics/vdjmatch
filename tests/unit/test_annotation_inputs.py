@@ -70,8 +70,13 @@ def core(monkeypatch):
     """
     from vdjmatch.runner import annotation
     calls = []
-    def run(sample, part, reference, context, threads, reference_population, exclude_exact, locus, tie_policy):
+    def run(sample, part, reference, context, threads, reference_population, exclude_exact, locus,
+            tie_policy, distance_options):
         assert context['species'] in ('human', 'mouse')
+        # The deployed rule reaches the core: the position weighting and the division that
+        # puts the distance in the deployed unit travel with the table, not beside it.
+        assert distance_options['position_weighting'] == 'auto'
+        assert distance_options['cost_table_scale'] == context['distance_units'][0] / 4
         # Only the paired population is written to disk; the core is handed the frame.
         raw = part
         calls.append((types.SimpleNamespace(sample=str(sample), locus=locus, threads=threads,
@@ -87,7 +92,8 @@ def core(monkeypatch):
         axis = pl.DataFrame({"target": pl.Series([], dtype=pl.String)})
         from vdjmatch.cli.score import _score_binding
         binding = _score_binding(0, exclude_exact, context=context, species=context['species'],
-            locus=locus, reference_population=reference_population, tie_policy=tie_policy)
+            locus=locus, reference_population=reference_population, tie_policy=tie_policy,
+            distance_options=distance_options)
         return query, disposition, binding, axis
     monkeypatch.setattr(annotation, "_score_population", run)
     return calls
@@ -319,8 +325,11 @@ def test_score_cli_custom_reference_preserves_exact_hit_policy(tmp_path):
     # evidence in bits, not a negated distance in substitution-cost units.
     assert old["score"].to_list() == pytest.approx([1.584962500721156] * 2)
     # Neighbourhood bits, not a negated distance: one reference, no competitor, so the
-    # enrichment term carries the whole score.
-    assert new["score"].to_list() == pytest.approx([-976.4150374992788] * 2)
+    # enrichment term carries the whole score. The distance that joins it is in the
+    # deployed unit -- one maximal substitution is 4 -- which is what makes the two
+    # addable; read in native cost units the same pair scored -976.415, a number the
+    # enrichment could not move.
+    assert new["score"].to_list() == pytest.approx([-0.01694575641949503] * 2)
 
 
 def test_metadata_paths_relative_to_metadata_and_options(tmp_path, core):

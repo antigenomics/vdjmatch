@@ -16,6 +16,20 @@ saved radius factor or a recorded clustering is not comparable across the bounda
   remains available and is the preserved baseline every clustering recorded before this
   release was read at.
 
+- **Ordinary annotation and the benchmark now return the same number for the same
+  receptors.** `vdjmatch annotate` named the substitution table and nothing else, so its
+  distances reached the reducer in native cost units -- hundreds -- and were added to an
+  evidence term in bits with a coefficient of one, which made the evidence term
+  numerically invisible. One demo pair scored -976.415 under annotation against
+  -0.01694575641949503 under the rule every benchmark lane runs. Both entry points now
+  resolve the table, the germline regions, the position weighting and the deployed
+  distance unit through one function, and `vdjmatch score` resolves that rule whoever
+  built its arguments, which also corrects `mouse-paired-rank`. `annotate` gains
+  `--score-position-weighting` so the third part of the rule can be named where the other
+  two already could.
+- Annotating with a null directory no longer fails when a query ties. The cutoff, the null
+  tail and E are properties of a query's score, so the calibration is fitted and applied on
+  the query axis and joined onto every row that query owns.
 - `.selection.tsv` carries one row per query **per selected target**. Where several pMHCs
   carry equal support the query now appears once for each of them rather than being
   reported as `ambiguous` with nothing named: which of them matters is the reader's
@@ -47,6 +61,10 @@ saved radius factor or a recorded clustering is not comparable across the bounda
 - `vdjmatch.match.unified` and the kernel-ladder scoring arms it carried. The scoring route
   resolves to one rule; the panel-evidence and historical-PSSM paths that remain reachable
   moved to `vdjmatch.evalue.panel_evidence` and `vdjmatch.match.pssm`.
+- `vdjmatch score --withhold-peptides`, which belonged to that route. A leave-peptide-out
+  replay is `vdjmatch reference-calls --leave-epitope-out`, which removes full peptide
+  memberships before counts, population sizes and exclusivity; hiding one peptide from the
+  hit list alone stays `--withhold-epitope` on the neighbour verbs.
 
 **Internal.** DBSCAN is vectorised — core mask by binary search on the sorted rows,
 connected components of the core-to-core subgraph, border points taking the lowest-numbered

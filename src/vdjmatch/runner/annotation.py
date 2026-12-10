@@ -153,7 +153,8 @@ def _restore(frame, mapping):
     return result
 
 
-def _score_population(sample, part, reference, context, threads, reference_population, exclude_exact, locus, tie_policy):
+def _score_population(sample, part, reference, context, threads, reference_population, exclude_exact, locus, tie_policy,
+                      distance_options):
     """Score one receptor population and keep its service row axis."""
     import polars as pl
     from ..cli.neighbours import _paired_input
@@ -197,7 +198,7 @@ def _score_population(sample, part, reference, context, threads, reference_popul
     blocks = _neighborhood_blocks(
         queries, fixed, targets, groups, backgrounds, context, arm=DEFAULT_NEIGHBORHOOD,
         threads=threads, exclude_exact=exclude_exact, locus=locus,
-        columns=max(fixed.height, len(groups)))
+        columns=max(fixed.height, len(groups)), distance_options=distance_options)
     _, maxima = _collect_neighborhood(queries, blocks, labels, None, maxima_only=True)
     selected = targets.with_columns(axis["target"])
     selected = selected.rename({name: "selected_" + name for name in selected.columns if name != "target"})
@@ -225,8 +226,14 @@ def _score_population(sample, part, reference, context, threads, reference_popul
         .when(pl.col("maximum").is_not_null()).then(pl.lit("matched"))
         .otherwise(pl.lit("no_neighbours")).alias("status")
     ).drop("maximum")
+    # The binding records the geometry the run actually scored with, distance options
+    # included. Recording the table alone let a null bank built by `vdjmatch score` under
+    # the deployed rule and an annotation under the same rule disagree on paper while
+    # agreeing in fact -- and, worse, would have let two genuinely different position
+    # weightings bind to each other.
     return query, disposition, _score_binding(
         fixed.height, exclude_exact, context=context, species=species, locus=locus,
+        distance_options=distance_options,
         reference_population=reference_population, tie_policy=tie_policy), axis
 
 
@@ -382,23 +389,29 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
         score_tie_policy = banks["paired"][1]["tie_policy"] if "paired" in banks else "abstain"
     marginal_rows = {}
     score_service_calls = 0
-    from ..match.geometry import precompute_v_loop_distances
     # VDJmatch carries its own geometry defaults, which are not the neighbour path's, so the
-    # neighbour path's options must not reach it. The score_* options are its own, unset
-    # by default; without them the de-novo substitution table and the contact-defined
-    # regions would be reachable only from a benchmark harness, never from ordinary
-    # annotation, which the release gate requires.
-    from ..config import DEFAULT_V_REGIONS
+    # neighbour path's options must not reach it. The score_* options are its own; without
+    # them the de-novo substitution table and the contact-defined regions would be reachable
+    # only from a benchmark harness, never from ordinary annotation, which the release gate
+    # requires.
+    #
+    # ONE SCORING ROUTE, and `resolve_scoring_rule` is it. Ordinary annotation resolves the
+    # table, the germline regions, the position weighting and the deployed distance unit
+    # through the same function `vdjmatch score` does, so an annotation and the benchmark
+    # lane that justified it return the same number for the same receptors. They did not
+    # before: annotation named the table and nothing else, so its distances reached the
+    # reducer in native cost units -- hundreds -- and were added to an enrichment in bits
+    # with a coefficient of one, which made the enrichment term numerically invisible.
+    from ..cli.score import resolve_scoring_rule
+    from ..cli.rule_options import DEFAULT_RULE
 
-    # The same geometry the benchmarks score with. Annotation used to default to
-    # ``cdr12plus`` while every neighbourhood replay used ``cdr12``, so the shipped
-    # annotation was not the scorer any published number was measured on.
-    score_geometry = dict(alphabet="full", matrix="vdjam", v_regions=DEFAULT_V_REGIONS)
-    for argument, option in (("matrix", "score_matrix"), ("v_regions", "score_regions")):
-        chosen = options.get(option, getattr(defaults, option, None))
-        if chosen is not None:
-            score_geometry[argument] = chosen
-    v_loop_distances = precompute_v_loop_distances(species=organism, **score_geometry)
+    rule = {name: options.get(option, getattr(defaults, option, None))
+            for name, option in (("matrix", "score_matrix"), ("regions", "score_regions"),
+                                 ("weighting", "score_position_weighting"))}
+    v_loop_distances, score_distance_options, _, _ = resolve_scoring_rule(
+        species=organism, locus="TRB", chains="b",
+        matrix=rule["matrix"], regions=rule["regions"] or DEFAULT_RULE["regions"],
+        weighting=rule["weighting"] or DEFAULT_RULE["weighting"])
     normalized_reference = None
     def reference_loader():
         nonlocal normalized_reference
@@ -433,7 +446,8 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
             query, selection, binding, axis = _score_population(
                 sample, scoring_part, reference_loader(), v_loop_distances, threads,
                 reference_population, options.get("exclude_exact", defaults.exclude_exact), population,
-                score_tie_policy if population == "paired" else "abstain")
+                score_tie_policy if population == "paired" else "abstain",
+                score_distance_options)
             score_service_calls += 1
             mapping = (_pair_mapping(part, offset) if population == "paired" else
                        service_part.drop("_population").with_columns(
@@ -453,8 +467,19 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
                 nulls, null_binding, source, null_input, null_paths = banks[population]
                 binding["reference_sha256"] = reference_digest
                 binding["target_axis_sha256"] = digest_bytes(axis.write_csv(separator="\t").encode()).hexdigest()
-                selection, recipe = _calibrate(
-                    selection, binding, nulls, null_binding, source, score_target_fpr, .95)
+                # A tied query is one query, reported once per matched target, so the
+                # calibration is fitted and applied on the query axis and joined back onto
+                # every row it covers. Handing the exploded table straight to the
+                # calibrator made an ordinary annotation with a null bank fail outright
+                # the moment any query tied -- the cutoff, the null tail and E are
+                # properties of the query's score, not of which pMHC shares it.
+                calibrated, recipe = _calibrate(
+                    selection.unique(subset="query_id", keep="first", maintain_order=True),
+                    binding, nulls, null_binding, source, score_target_fpr, .95)
+                added = [name for name in calibrated.columns if name not in selection.columns]
+                selection = selection.join(calibrated.select("query_id", *added),
+                                           on="query_id", how="left", validate="m:1",
+                                           maintain_order="left")
                 calibration = {"paired_binding": binding, "calibration": recipe,
                                "calibration_bank_replayed": any(report["source_sha256"] == null_input
                                                                 for report in reports),

@@ -120,12 +120,17 @@ def test_directory_library_metadata_cli_parallel_resource_parity(tmp_path, input
 from functools import wraps
 from seqtree import gapblock
 calls=[]
-score_matrix=gapblock.score_matrix
-@wraps(score_matrix)
-def counted(*args,**kwargs):
-    calls.append(kwargs['threads'])
-    return score_matrix(*args,**kwargs)
-gapblock.score_matrix=counted
+# Both junction entry points: the deployed rule reads the VDJAM table at source precision,
+# which is the float64 endpoint call, and an integer table is the other one. Counting only
+# one of them made a batched run look like no run at all.
+for _name in ('score_matrix','endpoint_score_matrix'):
+    def _count(_inner=getattr(gapblock,_name)):
+        @wraps(_inner)
+        def counted(*args,**kwargs):
+            calls.append(kwargs['threads'])
+            return _inner(*args,**kwargs)
+        return counted
+    setattr(gapblock,_name,_count())
 from vdjtools.cores import kernel_threads
 mode,source,reference,prefix,threads,expected_batches=sys.argv[1:]
 threads=int(threads)
