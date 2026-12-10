@@ -79,10 +79,13 @@ The original implementations are available in the
 `legacy VDJAM resource <https://github.com/antigenomics/vdjmatch/blob/f42fc54d15f2e27439ad6981d086cdf8de629408/src/main/resources/vdjam.txt>`_
 and the `codon-step comparator <https://github.com/antigenomics/vdjmatch/blob/2299423eb52a5a873843e06566f082edb9684f0b/bench/loo_vdjam.py>`_.
 
-The ``clipped`` table below was the default through 1.4 and is the geometry the
-published comparator uses, so it remains the historical reference and an
-available ``--score-matrix`` choice. It admits **no** such scale: its expected
-score is :math:`+0.452574`, strictly positive, so no positive root exists.
+The capped construction below is the published comparator's own distance
+definition, recorded here so its geometry can be stated exactly. It is not a
+setting of ours. It admits **no** Karlin--Altschul scale: its expected score is
+:math:`+0.452574`, strictly positive, so no positive root exists, and it pins 494
+of the 552 ordered off-diagonal pairs to a single cost, leaving five distinct
+values in the whole table. Those ties enter at the bottom of the score and
+propagate into distances, ranks and the final call.
 
 For it, let :math:`B(a,b)` be the BLOSUM62 substitution score and
 :math:`B^\star=\max_{a\neq b} B(a,b)=4` its largest off-diagonal value.
@@ -131,7 +134,8 @@ A 3-N/3-C research variant trims one more C-terminal residue.
 The native comparator also allows a fixed position for the single gap and permits
 custom metrics including Smith–Waterman local alignment. The
 native-default comparator uses the movable gap. The VDJmatch local and
-global alignment experiments are separate alternatives to that default.
+global alignment experiments are separate diagnostics, not options to weigh
+against that default.
 See the `native methods chapter <https://pmc.ncbi.nlm.nih.gov/articles/PMC9719034/>`_
 and :download:`comparison provenance notebook <../examples/comparison-provenance.ipynb>`. For
 the aligned index pairs :math:`(i,j)\in\pi`, the junction cost is
@@ -242,7 +246,7 @@ requires a metric or a separately proven bound. Ward linkage additionally
 requires Euclidean geometry.
 
 The frozen geometry minimizes a sum of substitution and gap costs.
-The clipped BLOSUM62 cost :math:`\delta` is defined above. A native
+The VDJAM substitution cost :math:`\delta` is defined above. A native
 kernel that accepts similarities can represent this cost as
 :math:`s(a,b)=-\delta(a,b)`. Its diagonal is zero, so the kernel's
 conversion :math:`s(a,a)+s(b,b)-2s(a,b)` yields :math:`2\delta(a,b)`.
@@ -266,7 +270,7 @@ The native alignment replay returns the numerator. The two self-scores
 set the similarity scale for the two sequences. For a fixed query and
 reference, they are constant across candidate alignments. Therefore
 maximizing :math:`H(x,y)` minimizes :math:`D_H(x,y)` for that pair.
-Applying a clipped residue cost before alignment defines a different
+Applying a residue cost before alignment defines a different
 objective and can select different alignments. Local and global modes also
 optimize different alignment sets. Treat the resulting distance as a
 dissimilarity unless its metric properties are established for the
@@ -401,8 +405,8 @@ sets the cost of falling short. The order :math:`k` sets the background
 comparison rank. The gap weight :math:`b` penalizes separation for TRA and
 paired-chain receptors and rewards it slightly for TRB. All distance terms have native
 distance units. The weights :math:`\gamma,b` are dimensionless.
-The original BLOSUM62 entries are scaled substitution log odds. The
-clipped costs, the reference competition and the second-hit term
+The VDJAM entries are scaled substitution log odds. Those
+costs, the reference competition and the second-hit term
 define an evidence score in distance units without a likelihood-ratio
 interpretation. Displaying :math:`-S` as a lower-is-better evidence cost
 reverses the cutoff inequality. Its zero does not identify a receptor,
@@ -1016,7 +1020,7 @@ lengths ineligible. For pairs, both chain distances contribute.
 where :math:`e` sums the full-junction Levenshtein and V-allele costs in
 the observed chains. The ``affine-cdr3`` mode retains native CDR1 and CDR2
 distances and replaces only the trimmed junction contribution. It scales
-the BLOSUM62 penalty to match the mean clipped native substitution cost
+the BLOSUM62 penalty to match the mean native substitution cost
 over ordered, unequal canonical residues. It selects equal opening and
 extension magnitudes by matching the mean one-residue gap cost, rounded
 to the nearest feasible integer. As a result, residues in a deleted or
@@ -1109,7 +1113,9 @@ For original empirical similarities :math:`S_{ab}`, the source penalty is
 :math:`M_{ab}=100(S_{aa}+S_{bb}-2S_{ab})`. An endpoint in context :math:`h`
 contributes :math:`C_h(a,b)=M_{ab}E_h(a,b)/E_*(a,b)`, where :math:`E_h`
 and :math:`E_*` are the conditional and pooled expected empirical losses
-derived below. The fixed scale :math:`G=1885` sets gap and reporting units.
+derived below. The scale :math:`G=\max_{a\neq b}M_{ab}=1453`, the largest penalty
+between two residues, sets gap and reporting units, so a CDR3 gap block costs
+exactly one maximal substitution at an aligned position and never more.
 
 Trim three residues from the start and two from the end of each junction.
 For a shorter core of length :math:`l` and a longer core of length
@@ -1240,8 +1246,10 @@ distinct fitted costs whenever their float64 estimates differ. Whole alignments
 can still have equal total costs. The released comparator retains its published
 VDJAM scale and integer geometry.
 
-The unified ``--junction-projection empirical-loss`` uses the 2018 empirical
-VDJAM penalties to score alternatives under the same fitted joint. Normalize
+The pair-relative loss is the projection of the fitted junction prior -- there is
+no projection to select.
+
+Its ingredient is the expected VDJAM loss between two endpoint laws. Normalize
 row :math:`a` of :math:`J` to obtain :math:`p`, and row :math:`b` to obtain
 :math:`q`. Match their common mass at each identical residue, which costs zero.
 With the remaining mass :math:`\delta=\tfrac12\sum_k |p_k-q_k|`, draw
@@ -1253,18 +1261,15 @@ the expected cost at this endpoint is
 
    D(a,b) = (p-q)_+^\mathsf{T} M (q-p)_+ / \delta .
 
-Equal rows have zero cost. Point masses on :math:`a,b` recover
-:math:`M_{ab}`. The same pooled scale convention and endpoint averaging
-apply. The coupling maximizes exact agreements between alternatives. The
-independent residual draws specify how the remaining probability pays
-the empirical penalty. See the discrete construction in
-`Jacob, O’Leary and Atchadé (2020) <https://doi.org/10.1111/rssb.12336>`_.
+Equal rows have zero cost, and point masses on :math:`a,b` recover
+:math:`M_{ab}`. The coupling maximizes exact agreements; the independent
+residual draws specify how the remaining probability pays the empirical
+penalty. See the discrete construction in
+`Jacob, O'Leary and Atchade (2020) <https://doi.org/10.1111/rssb.12336>`_.
 
-
-The pair-relative projection
-(``--junction-projection pair-relative-loss``) preserves each empirical
+The projection preserves each empirical
 substitution cost at the species/locus mean context. If :math:`D_h(a,b)`
-is the conditional expected loss and :math:`D_*(a,b)` is the loss obtained
+is that conditional expected loss and :math:`D_*(a,b)` is the loss obtained
 from the pooled joint law, the endpoint costs
 :math:`M_{ab}D_h(a,b)/D_*(a,b)`. A pooled loss of zero supplies a neutral
 ratio of one. Identical residues retain a zero cost. This projection has

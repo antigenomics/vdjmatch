@@ -8,8 +8,8 @@ from ..config import NEIGHBORHOOD_ARMS
 
 REGION_WEIGHTS = {"cdr1": 1 + 1 / 256, "cdr2": 3 / 4 + 1 / 256, "cdr25": 3 / 2 + 1 / 256}
 
-#: One maximal substitution in the deployed clipped table. A graded table such as
-#: ``vdjam`` puts the same substitution at 1885, so a constant written as a bare number
+#: One maximal substitution in the deployed VDJAM table. A graded table such as
+#: ``vdjam`` puts the same substitution at 1,453, so a constant written as a bare number
 #: here means something different under a different table.
 DEPLOYED_UNIT = 4
 
@@ -19,36 +19,15 @@ DEPLOYED_UNIT = 4
 #: in bits and is subtracted from a distance, so it is a distance per bit. The other three
 #: are dimensionless (a ratio, a ratio, a rank) and do not scale.
 DISTANCE_SCALED = ("margin_per_chain", "source_bonus")
-LANE_CONSTANTS = {
-    "paired": {"margin_per_chain": 3 / 2, "margin_penalty": 1 / 40, "second_hit_gap_weight": -1 / 10,
-               "background_rank": 1, "source_bonus": 0},
-    "TRA": {"margin_per_chain": 3, "margin_penalty": 1 / 10, "second_hit_gap_weight": -1 / 10,
-            "background_rank": 8, "source_bonus": 0},
-    "TRB": {"margin_per_chain": 17 / 16, "margin_penalty": 1 / 4, "second_hit_gap_weight": 1 / 160,
-            "background_rank": 1, "source_bonus": 9 / 128},
-}
+
+from ..config import (BACKGROUND_SEED, MAX_BACKGROUND_PROBES, MIN_BACKGROUND_PROBES,
+                      DEFAULT_NEIGHBORHOOD, DEFAULT_V_REGIONS, MIN_TAIL_SAMPLES,
+                      NEIGHBORHOOD_CENTRING, TARGET_PRIORS)
 
 
-def lane_rules(locus, unit=DEPLOYED_UNIT):
-    """Resolve a lane's constants against the geometry's own maximal substitution."""
-    rule = dict(LANE_CONSTANTS[locus])
-    for key in DISTANCE_SCALED:
-        rule[key] = rule[key] * unit
-    return rule
-
-
-def literal_min_score(unit=DEPLOYED_UNIT):
-    """One maximum-cost weighted junction edit per chain in the paired score."""
-    return -(2 * 3) * unit
-
-
-#: The deployed resolution, kept as a module constant because the frozen replays and the
-#: published cutoffs are written in it.
-RULES = {locus: lane_rules(locus) for locus in LANE_CONSTANTS}
 CHAINS = {"paired": "ab", "TRA": "a", "TRB": "b"}
 JUNCTION_COLUMNS = {"a": "junction_aa_alpha", "b": "junction_aa_beta"}
 V_CALL_COLUMNS = {"a": "v_call_alpha", "b": "v_call_beta"}
-LITERAL_MIN_SCORE = literal_min_score()
 
 
 def register(subparsers):
@@ -71,15 +50,15 @@ def register(subparsers):
     exact_policy.add_argument("--exclude-source-exact", metavar="REFERENCE_ID",
                               help="Single-chain neighborhood benchmark: mask exact hits supported only by this source")
     parser.add_argument("--null-source", help="Declare all input queries as one named calibration null")
-    parser.add_argument("--withhold-peptides", type=Path, help="TSV of query_id, epitope to withhold across restrictions")
     parser.add_argument("--maxima-only", action="store_true",
                         help="Export complete-query winner scores and ties without the per-target matrix")
-    parser.add_argument("--neighborhood", choices=NEIGHBORHOOD_ARMS,
-                        help="Experimental unweighted catalogue enrichment with native CDR1/2/3 distances")
+    parser.add_argument("--neighborhood", choices=NEIGHBORHOOD_ARMS, default=DEFAULT_NEIGHBORHOOD,
+                        help=f"Arm of the neighbourhood score (default: {DEFAULT_NEIGHBORHOOD}). "
+                             "This is the scoring route; the arms other than the default and "
+                             "order-statistic are ablation comparators, not alternatives to choose "
+                             "between.")
     parser.add_argument("--junction-prior", type=Path,
                         help="Directory of observed junction counts for context-dependent CDR3 substitution costs")
-    parser.add_argument("--junction-projection", choices=("gram", "empirical-loss", "pair-relative-loss"),
-                        help="Projection of the fitted junction prior (default: pair-relative-loss)")
     parser.add_argument("--neighborhood-distance", choices=("native", "hamming", "levenshtein", "edit-bridge", "affine-cdr3"),
                         help="Distance for the experimental neighborhood replay (default: native)")
     parser.add_argument("--neighborhood-cost-table", type=Path,
@@ -89,12 +68,26 @@ def register(subparsers):
     add_rule_options(parser)
     parser.add_argument("--reference-balanced", action="store_true",
                         help="Apply source weights and median centering to the human inverse-rank replay")
+    parser.add_argument("--neighborhood-centring", choices=NEIGHBORHOOD_CENTRING, default="none",
+                        help="Place the similarity term on a common scale across targets of "
+                             "unequal reference count. 'order-statistic' subtracts the proximity "
+                             "a target of that size yields under the lane's own background "
+                             "distribution, 'standardised' also divides by the spread that "
+                             "order statistic has, and 'tail-probability' replaces the term with "
+                             "the surprisal of the order statistic itself; 'none' is the frozen "
+                             "scorer.")
+    parser.add_argument("--target-prior", choices=TARGET_PRIORS, default="none",
+                        help="State the prevalence of each declared target explicitly. "
+                             "'catalogue-share' adds log2 of the target's share of the "
+                             "declared reference records, the ordinary Bayes prior to the "
+                             "likelihood ratios the evidence terms already supply.")
+    parser.add_argument("--panel-evidence", action="store_true",
+                        help="Add one-versus-many reference evidence against the rest of the "
+                             "declared panel: CDR3 position residues and V identity, each a "
+                             "Jeffreys-smoothed log-odds in bits summed at unit weight, with "
+                             "the query's own junction withdrawn from every profile")
     parser.add_argument("--paired-marginals", action="store_true",
                         help="Add one-third same-target marginal support to the paired neighborhood score")
-    parser.add_argument("--with-runner-up", action="store_true",
-                        help="Export the exact second-largest label score with --maxima-only")
-    parser.add_argument("--tie-policy", choices=("abstain", "literal"), default="abstain",
-                        help="Paired maxima only: resolve a sufficiently strong tie with a literal nearest hit")
     parser.add_argument("--threads", type=cpu_budget, default="0")
     parser.add_argument("--output-dir", type=Path, required=True, help="Fresh directory for paired motif rank inputs")
     parser.set_defaults(func=main)
@@ -130,15 +123,15 @@ def _declared_targets(rows):
 
 
 def _reference_catalogue(raw, model, *, species="mouse", locus="paired", background_memberships=False,
-                         allow_empty=False, literal_ties=False, target_filter=None, declared_axis=None):
+                         allow_empty=False, target_filter=None, declared_axis=None):
     rows, fixed = _reference_keys(raw, model, locus)
     return _catalogue(rows, fixed, species=species, locus=locus, background_memberships=background_memberships,
-                      allow_empty=allow_empty, literal_ties=literal_ties, target_filter=target_filter,
+                      allow_empty=allow_empty, target_filter=target_filter,
                       declared_axis=declared_axis)
 
 
 def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
-               allow_empty=False, literal_ties=False, target_filter=None, declared_axis=None):
+               allow_empty=False, target_filter=None, declared_axis=None):
     import numpy as np
     import polars as pl
     from .historical import assayed_targets
@@ -162,7 +155,6 @@ def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
             mhc_compatible("mhc_a", a) & mhc_compatible("mhc_b", b)
         ).select("reference_key", "epitope")
     groups, backgrounds = [], []
-    literal_keys = [] if literal_ties else None
     sources = [] if locus == "TRB" else None
     for target, _, selected in assayed_targets(declared.select("query_id"), declared, rows, species):
         if sources is None:
@@ -175,53 +167,11 @@ def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
         pool = pools[tuple(target[field] for field in restrictions)]
         compatible = pool.filter(pl.col("epitope") != target["epitope"])
         groups.append(members)
-        if literal_keys is not None:
-            literal_keys.append(selected.filter(
-                pl.col("mhc_a").eq(target["mhc_a"]), pl.col("mhc_b").eq(target["mhc_b"])
-            )["reference_key"].unique().to_numpy())
         if background_memberships:
             backgrounds.append((compatible["reference_key"].to_numpy(), compatible["epitope"].to_numpy()))
         else:
             backgrounds.append(compatible["reference_key"].unique().sort().to_numpy())
-    return fixed, declared.select(PMHC), groups, backgrounds, sources, literal_keys
-
-
-def _withholding_folds(path, query_ids, reference_peptides):
-    import polars as pl
-    from ..io.airr import _read_table
-
-    frame = _read_table(path)
-    if {"query_id", "epitope"} - set(frame.columns):
-        raise ValueError("withholding requires query_id and epitope columns")
-    frame = frame.select(pl.col("query_id", "epitope").cast(pl.String))
-    if set(frame["query_id"]) != set(query_ids) or not set(frame["epitope"]) <= reference_peptides:
-        raise ValueError("withholding requires every query ID and only known reference peptides")
-    by_query = dict(frame.group_by("query_id").agg(pl.col("epitope").unique().sort()).iter_rows())
-    folds = {}
-    for i, query_id in enumerate(query_ids):
-        folds.setdefault(tuple(by_query[query_id]), []).append(i)
-    return folds
-
-
-def _withheld_scores(queries, fixed, targets, groups, backgrounds, context, *, folds, threads, exclude_exact,
-                     distance_options=None):
-    import numpy as np
-
-    result = np.full((queries.height, targets.height), -np.inf)
-    for excluded, rows in folds.items():
-        columns = np.flatnonzero(~targets["epitope"].is_in(excluded).to_numpy())
-        if not len(columns):
-            continue
-        remaining = []
-        for column in columns:
-            keys, peptide = backgrounds[column]
-            remaining.append(np.unique(keys[~np.isin(peptide, excluded)]))
-        result[np.ix_(rows, columns)] = _base_scores(
-            queries[rows], fixed, [groups[column] for column in columns], remaining, context,
-            threads=threads, exclude_exact=exclude_exact, distance_options=distance_options)
-    return result
-
-
+    return fixed, declared.select(PMHC), groups, backgrounds, sources
 def _regional_corrections(context, locus):
     """How much the scored V-loop term differs from the native unit-weighted sum.
 
@@ -303,6 +253,18 @@ def _coded(codes, sequences, missing=-1):
     import numpy as np
 
     return np.fromiter((codes.get(name, missing) for name in sequences), dtype=np.int64, count=len(sequences))
+
+
+def _prior_penalties(table, species, locus):
+    """The base substitution table the junction prior rescales, over the twenty residues."""
+    if table in (None, "vdjam"):
+        return None
+    from ..match.geometry import REARRANGEMENT_PREFIX
+    if table != "rearrangement" and not (isinstance(table, str) and table.startswith(REARRANGEMENT_PREFIX)):
+        raise ValueError("--junction-prior scales the vdjam or the rearrangement table")
+    from vdjtools.model import load_bundled
+    from ..match.rearrangement import RESOLVED_SCALE, cost_table
+    return cost_table(load_bundled(locus, organism=species), scale=RESOLVED_SCALE).astype(float)
 
 
 def _endpoint_penalties(prior, junctions):
@@ -457,38 +419,6 @@ def _shortlisted_competitor(native, rows, background, rank, shortlist):
     if not enough.all():
         result[~enough] = _competitor(native[np.ix_(rows[~enough], background)], rank)
     return result
-
-
-def _base_scores(queries, fixed, groups, backgrounds, context, *, threads, exclude_exact,
-                 locus="paired", sources=None, distance_options=None):
-    import numpy as np
-    from ..evalue.competitive import reduced_hits
-
-    result = np.full((queries.height, len(groups)), -np.inf)
-    if not len(groups):
-        return result
-    rule = RULES[locus]
-    for rows, native, hits in _distance_blocks(queries, fixed, context, threads=threads,
-                                               exclude_exact=exclude_exact, columns=fixed.height, locus=locus,
-                                               **(distance_options or {})):
-        shortlist = _native_shortlist(native)
-        block_rows = np.arange(len(rows))
-        for column, (members, background) in enumerate(zip(groups, backgrounds, strict=True)):
-            competitor = _shortlisted_competitor(native, block_rows, background, rule["background_rank"], shortlist)
-            index = min(1, len(members) - 1)
-            target_hits = hits[:, members]
-            if sources is not None:
-                target_hits -= rule["source_bonus"] * sources[column]
-            top = np.partition(target_hits, index, axis=1)[:, :index + 1]
-            first = top[:, 0]
-            supported = np.isfinite(first)
-            second = top[:, 1] if index else first
-            second = np.where(np.isfinite(second), second, first)
-            result[rows[supported], column] = reduced_hits(
-                first[supported], second[supported], competitor[supported], rule, len(CHAINS[locus]))
-    return result
-
-
 def _source_exact_masks(raw, model, fixed, targets, groups, backgrounds, *, species, locus, source):
     """Compare membership provenance on the fixed target axis."""
     import numpy as np
@@ -497,7 +427,7 @@ def _source_exact_masks(raw, model, fixed, targets, groups, backgrounds, *, spec
     from_source = pl.col("reference_id").eq(source).fill_null(False)
     if raw.filter(from_source & (pl.col("gene") == locus)).is_empty():
         raise ValueError("source-exact mask requires a matching reference source in the selected locus")
-    independent, _, members, controls, _, _ = _reference_catalogue(
+    independent, _, members, controls, _ = _reference_catalogue(
         raw.filter(~from_source), model, species=species, locus=locus, declared_axis=targets,
     )
     chain = CHAINS[locus]
@@ -534,9 +464,112 @@ def _search_target_indices(path, targets):
     return selected
 
 
+def _background_probes(reference, largest):
+    """Background receptors to probe, from the smallest quantile the budget will read.
+
+    The deepest the order statistic reaches is ``1 / (N + 1)`` for the largest target, so
+    the sample has to be big enough that this quantile rests on ``MIN_TAIL_SAMPLES``
+    observations. One probe contributes ``reference`` distances, which fixes the count.
+    """
+    if reference < 1:
+        return 0
+    needed = -(-MIN_TAIL_SAMPLES * (largest + 1) // reference)
+    return int(min(max(needed, MIN_BACKGROUND_PROBES), MAX_BACKGROUND_PROBES, reference))
+
+
+def _background_distances(fixed, context, *, locus, threads, distance_options=None,
+                          sample=None, seed=BACKGROUND_SEED):
+    """A sample of the lane's background receptor-to-reference distances.
+
+    The order-statistic centring needs to know where the ``i``-th nearest of ``N``
+    references lands by chance, which is a property of the reference population's own
+    distance distribution. Measuring it on a fixed sample of the reference against the
+    whole reference keeps it independent of the query set and of every label, and costs
+    one batched native search. Self-distances are dropped: a receptor's distance to
+    itself is not a background distance.
+    """
+    import numpy as np
+
+    if fixed.is_empty():
+        return np.zeros(0)
+    rows = min(sample or fixed.height, fixed.height)
+    index = np.sort(np.random.default_rng(seed).choice(fixed.height, rows, replace=False))
+    probe = fixed[index]
+    # The same distance options the search itself runs under, so the sample lands in the
+    # unit the reducer sees. Dropping the table scale here would measure native units
+    # against deployed ones and shift every target by a factor of the matrix scale.
+    collected = []
+    for taken, native, _ in _distance_blocks(probe, fixed, context, threads=threads,
+                                             exclude_exact=False, columns=fixed.height,
+                                             locus=locus, native_only=True,
+                                             **(distance_options or {})):
+        block = np.array(native, dtype=float, copy=True)
+        block[np.arange(len(taken)), index[taken]] = np.inf
+        collected.append(block[np.isfinite(block)])
+    if not collected:
+        return np.zeros(0)
+    return np.concatenate(collected)
+
+
+def _finish_scores(scores, panel_bits, rows, standardise=None, prior=None):
+    """Standardise each target's column, add its prior and the panel evidence, in place."""
+    import numpy as np
+
+    if standardise is not None:
+        for column, (offset, scale) in enumerate(standardise):
+            column_scores = scores[:, column]
+            finite = np.isfinite(column_scores)
+            column_scores[finite] = (column_scores[finite] + offset) / scale
+    for addend in (prior, None if panel_bits is None else panel_bits[rows]):
+        if addend is not None:
+            finite = np.isfinite(scores)
+            scores[finite] = (scores + addend)[finite]
+    return scores
+
+
+def _panel_channel(frame, chain):
+    """The chain's junctions and its V identity as the geometry resolved it.
+
+    The V allele name is used where the prepared frame carries it; otherwise the
+    resolved native V geometry, which is the same identity in the form the search uses.
+    """
+    import polars as pl
+
+    junctions = frame["cdr3" + chain].fill_null("").to_list()
+    column = next((c for c in ("allele" + chain, "native" + chain) if c in frame.columns), None)
+    if column is None:
+        return junctions, None
+    series = frame[column]
+    if series.dtype != pl.Utf8:
+        series = pl.Series([None if v is None else str(v) for v in series.to_list()])
+    return junctions, series.fill_null("").to_list()
+
+
+def _panel_bits(queries, fixed, groups, locus):
+    """One-versus-many reference evidence in bits, summed over chains and channels.
+
+    The declared panel is what the targets are, so the statistic is each target's
+    reference composition against the rest of the declared panel's. The query's own
+    junction is withdrawn from every profile first, which is the benchmark hit-list
+    exclusion carried into the model rather than stopping at the hit list.
+    """
+    import numpy as np
+
+    from ..evalue.panel_evidence import panel_evidence
+
+    total = np.zeros((queries.height, len(groups)))
+    for chain in CHAINS[locus]:
+        reference, reference_values = _panel_channel(fixed, chain)
+        query, query_values = _panel_channel(queries, chain)
+        total += panel_evidence(query, reference, groups,
+                                query_values=query_values, reference_values=reference_values)
+    return total
+
+
 def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, *,
                          arm, threads, exclude_exact, locus, columns, source_masks=None, distance_options=None,
-                         target_indices=None, pool_weights=None, parallel_reduction=False):
+                         target_indices=None, pool_weights=None, parallel_reduction=False,
+                         centring="none", panel_evidence=False, target_prior="none"):
     from concurrent.futures import ThreadPoolExecutor
 
     import numpy as np
@@ -576,15 +609,55 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
         query_ids = _coded(identities, queries[junction], missing=len(identities))
     # Empty paired lanes use the same slices of the prevalidated paired roster.
     if fixed.is_empty():
-        for part in queries.with_row_index("_i").iter_slices(max(1, 4_000_000 // columns)):
+        for part in queries.with_row_index("_i").iter_slices(max(1, 4_000_000 // max(1, columns))):
             yield part["_i"].to_numpy(), np.full((part.height, len(groups)), -np.inf)
         return
+    prior = None
+    if target_prior == "catalogue-share":
+        # Ordinary Bayes: the evidence terms are likelihood ratios, already divided by
+        # the target's own pool size, so the prevalence of a target among the declared
+        # references has to be stated rather than left to leak in through the distance.
+        counts = np.array([len(members) for members in groups], dtype=float)
+        total = counts.sum()
+        prior = np.where(counts > 0, np.log2(np.maximum(counts, 1) / max(total, 1.)), -np.inf)
+    shift = standardise = None
+    if arm == "order-statistic":
+        # The derived rule is the order-statistic tail itself, so the lane background is
+        # not an optional centring for it -- it is the distribution the score is a
+        # probability under. Asking for a different centring beside it would be asking
+        # for two scores.
+        if centring != "none":
+            raise ValueError("the order-statistic arm is the tail; it takes no separate centring")
+        centring = "tail-probability"
+    if centring != "none":
+        from ..evalue.neighborhood import (inverse_rank_centres, inverse_rank_standardisation,
+                                           inverse_rank_tails)
+
+        # A per-target constant. Ranking within one target is what the TCRvdb and
+        # measured-NLV curves read, and a constant leaves it untouched wherever the
+        # whole rank budget is reached; what it changes is the comparison *between*
+        # targets of unequal reference count, which is where the size bias lives.
+        sizes = [len(members) for members in groups]
+        background = _background_distances(
+            fixed, context, locus=locus, threads=threads, distance_options=distance_options,
+            sample=_background_probes(fixed.height, max(sizes, default=0)))
+        if centring == "standardised":
+            # A positive affine map per target: the frozen score, centred on what a
+            # target of that size expects and divided by the spread it expects, so the
+            # ranking inside each target is identical and the targets are comparable.
+            standardise = inverse_rank_standardisation(background, sizes)
+        else:
+            build = (inverse_rank_centres if centring == "order-statistic"
+                     else inverse_rank_tails)
+            shift = build(background, sizes)
+    panel_bits = _panel_bits(queries, fixed, groups, locus) if panel_evidence else None
     ranked = rank_rows = None
     options = distance_options or {}
     # Fractional and weighted sums retain the original NumPy reduction order.
     native_scores = (weights is None and options.get("scoring_geometry", "native") == "native"
                      and options.get("cost_table_scale") is None)
-    if arm in ("inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper"):
+    if arm in ("inverse-rank", "inverse-rank-distinct", "inverse-rank-shell",
+               "inverse-rank-taper", "order-statistic"):
         ranked_type = getattr(gapblock, "RankedNeighborhood", None)
         extended = hasattr(ranked_type, "control_bins")
         if extended or (ranked_type is not None and native_scores and source_masks is None):
@@ -630,8 +703,9 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                 for column, (members, control) in enumerate(zip(groups, controls, strict=True)):
                     ranks = aggregates[:, offsets[column]:offsets[column + 1]]
                     scores[part, column] = _ranked_neighborhood_score(
-                        ranks, len(members), len(control), arm)
-            yield rows, scores
+                        ranks, len(members), len(control), arm,
+                        centre=None if shift is None else shift[column])
+            yield rows, _finish_scores(scores, panel_bits, rows, standardise, prior)
             continue
         aggregates = None
         if ranked is not None and (not rank_rows or len(rows) <= rank_rows):
@@ -656,6 +730,7 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                 if ranks is not None and weights is None and arm != "inverse-rank-taper":
                     scores[:, column] = _ranked_neighborhood_score(
                         ranks, len(members), len(control), arm, target=own,
+                        centre=None if shift is None else shift[column],
                     )
                     continue
                 use_bins = weighted_bins and len(rows) * len(control) <= result_budget
@@ -671,7 +746,7 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                 settings = {} if weights is None else weights[column]
                 scores[:, column] = _neighborhood_score(
                     own, other, arm=arm, ranked=ranks, control_bins=use_bins,
-                    **settings)
+                    centre=None if shift is None else shift[column], **settings)
 
         if workers > 1:
             # Native distances are already complete. Share the plane and write disjoint score columns.
@@ -682,7 +757,7 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
                 list(pool.map(score_targets, starts, stops))
         else:
             score_targets(0, len(groups))
-        yield rows, scores
+        yield rows, _finish_scores(scores, panel_bits, rows, standardise, prior)
 
 
 def _collect_neighborhood(queries, blocks, labels, null_source, *, maxima_only):
@@ -692,15 +767,23 @@ def _collect_neighborhood(queries, blocks, labels, null_source, *, maxima_only):
     maximum = np.full(queries.height, -np.inf)
     winners = np.zeros(queries.height, dtype=np.intp)
     tied = np.zeros(queries.height, dtype=bool)
+    equals = {}
     for rows, scores, *offset in blocks:
-        maximum[rows], winners[rows], tied[rows] = _winning_scores(scores)
+        # A lane with no declared target has no winner to record: every query is
+        # unsupported, and ``_winning_scores`` says so by returning no index at all.
+        maximum[rows], picked, tied[rows], block_equals = _winning_scores(scores)
+        if picked is not None:
+            winners[rows] = picked
+        for row, columns in block_equals.items():
+            equals[int(rows[row])] = columns
         if offset:
             # Only the historical reference-balanced arm has an offset. It
             # determines ties before shifting the selected maximum.
             maximum[rows] -= offset[0][:, 0]
         if base is not None:
             base[rows] = scores - offset[0] if offset else scores
-    return base, _call_table(queries["query_id"], maximum, winners, tied, labels, null_source)
+    return base, _call_table(queries["query_id"], maximum, winners, tied, equals, labels,
+                             null_source)
 
 
 def _paired_neighborhood_catalogues(raw, model, species):
@@ -724,7 +807,7 @@ def _paired_neighborhood_components(queries, catalogues, context, *, arm, thread
     columns = max(max(fixed.height, targets.height) for fixed, targets, *_ in catalogues.values())
 
     def lane_blocks(lane):
-        fixed, targets, groups, backgrounds, _, _ = catalogues[lane]
+        fixed, targets, groups, backgrounds, _ = catalogues[lane]
         return _neighborhood_blocks(
             eligible, fixed, targets, groups, backgrounds, context,
             arm=arm, threads=threads, exclude_exact=exclude_exact, locus=lane, columns=columns,
@@ -766,82 +849,35 @@ def _paired_neighborhood_blocks(queries, catalogues, context, *, arm, threads, e
             yield rows, combined, median_offset(combined, contribution)
         else:
             yield rows, combined
+def _parsed_target(label):
+    """The pMHC tuple a target label encodes, or the label itself when it is not one."""
+    import json
 
-
-def _competitive_scores(native, hits, members, starts, membership_groups, backgrounds, *,
-                        locus, source_adjustment, shortlist=None, ranks=1):
-    """Evaluate every target whose upper bound can still reach the requested rank."""
-    import numpy as np
-    from ..evalue.competitive import MAX_MIDPOINT_GAP_PER_CHAIN, reduced_hits
-
-    rule = RULES[locus]
-    chain_count = len(CHAINS[locus])
-    target_hits = hits[:, members]
-    if source_adjustment is not None:
-        target_hits -= source_adjustment
-    first = np.minimum.reduceat(target_hits, starts, axis=1)
-    columns = np.arange(len(members))
-    earliest = np.minimum.reduceat(np.where(target_hits == first[:, membership_groups], columns, len(columns)),
-                                   starts, axis=1)
-    target_hits[np.arange(len(hits))[:, None], earliest] = np.inf
-    second = np.minimum.reduceat(target_hits, starts, axis=1)
-    second = np.where(np.isfinite(second), second, first)
-
-    def score(rows, column):
-        background = backgrounds[column]
-        competitor = _shortlisted_competitor(native, rows, background, rule["background_rank"], shortlist)
-        return reduced_hits(first[rows, column], second[rows, column], competitor, rule, chain_count)
-
-    # Include the most the positive second-hit term can contribute.
-    # A target can still tie if its upper bound equals the incumbent.
-    upper = -first + max(rule["second_hit_gap_weight"], 0) * (MAX_MIDPOINT_GAP_PER_CHAIN * chain_count)
-    if ranks == 2 and upper.shape[1] >= 2:
-        seeds = np.argpartition(upper, -2, axis=1)[:, -2:]
-    else:
-        seeds = upper.argmax(axis=1)[:, None]
-    values = np.full(first.shape, -np.inf)
-    for column in np.unique(seeds):
-        rows = np.flatnonzero((seeds == column).any(axis=1) & np.isfinite(first[:, column]))
-        values[rows, column] = score(rows, column)
-    bound = np.take_along_axis(values, seeds, axis=1).min(axis=1)
-    possible = np.isfinite(first) & (upper >= bound[:, None])
-    possible[np.arange(len(hits))[:, None], seeds] = False
-    for column in np.flatnonzero(possible.any(axis=0)):
-        rows = np.flatnonzero(possible[:, column])
-        values[rows, column] = score(rows, column)
-    return values, upper, first
-
-
-def _competitive_winners(native, hits, members, starts, membership_groups, backgrounds, *,
-                         locus="paired", source_adjustment=None, literal_labels=None, literal_keys=None,
-                         shortlist=None, runner_up=None):
-    import numpy as np
-
-    values, upper, first = _competitive_scores(
-        native, hits, members, starts, membership_groups, backgrounds,
-        locus=locus, source_adjustment=source_adjustment, shortlist=shortlist,
-        ranks=2 if runner_up is not None else 1,
-    )
-    maximum, winners, tied = _winning_scores(values)
-    if runner_up is not None and values.shape[1] > 1:
-        runner_up[:] = np.partition(values, -2, axis=1)[:, -2]
-    literal = None
-    if literal_keys is not None:
-        literal = np.full(len(hits), -1, dtype=np.intp)
-        for row in np.flatnonzero(tied):
-            top = np.flatnonzero(values[row] == maximum[row])
-            order = top[np.argsort(-upper[row, top], kind="stable")]
-            resolved = _most_specific(order, literal_labels)
-            if resolved is not None and np.any(hits[row, literal_keys[resolved]] == first[row, resolved]):
-                literal[row] = resolved
-    return maximum, winners, tied, literal
+    try:
+        return json.loads(label)
+    except (TypeError, ValueError):
+        return label
 
 
 def _most_specific(order, labels):
-    """Choose the unique normalized pMHC that refines every tied label."""
+    """Choose the unique normalized pMHC that refines every tied label.
+
+    One peptide deposited under `HLA-B*07` and under `HLA-B*07:02` is one restriction
+    written at two field resolutions, not two candidate answers, and a score that is a
+    function of the reference pool is bound to return the same number for both. Resolving
+    it here is what keeps a tie meaning "two different pMHCs", which is the only kind of
+    tie a reader should ever see.
+    """
     candidates = {}
     for index in order:
-        candidates.setdefault(labels[index], index)
+        parsed = _parsed_target(labels[index])
+        if not (isinstance(parsed, list) and len(parsed) == 4
+                and all(isinstance(field, str) for field in parsed)):
+            # A label axis that is not a pMHC tuple -- a mini-database of plain peptide
+            # names, say -- carries no field resolution to refine, so there is nothing
+            # here to resolve and the tie stands.
+            return None
+        candidates.setdefault(tuple(parsed), index)
     qualified = [index for (peptide, a, b, cls), index in candidates.items() if all(
         peptide == other_peptide and cls == other_class
         and (a == other_a or a.startswith(other_a + ":"))
@@ -849,98 +885,64 @@ def _most_specific(order, labels):
         for other_peptide, other_a, other_b, other_class in candidates
     )]
     return qualified[0] if len(qualified) == 1 else None
+def _winning_scores(base):
+    """The maximum, the index that holds it, whether more than one does, and which.
 
-
-def _winner_maxima(queries, fixed, groups, backgrounds, context, labels, null_source, *, threads, exclude_exact,
-               locus="paired", sources=None, literal_keys=None, with_runner_up=False,
-               distance_options=None):
-    """Retain complete-query maxima without keeping a query-by-target table.
-
-    ``distance_options`` is the run's declared scoring rule and must reach the distance
-    the same way it reaches the neighbourhood path. Dropping it here silently scored every
-    ``--maxima-only`` run with the built-in clipped geometry whatever rule the caller
-    named; it only became visible once 1.5.0 made the default rule a different table from
-    the one the precomputed V loops are built against.
+    The last return value is the whole point of a tie: an end user asked a database what
+    this receptor sees, and "several of these" is an answer, while silence is not. It is
+    built only for the rows that actually tie, so it costs nothing on the ordinary ones.
     """
     import numpy as np
 
-    from json import loads
-
-    maximum = np.full(queries.height, -np.inf)
-    winners = np.zeros(queries.height, dtype=np.intp)
-    tied = np.zeros(queries.height, dtype=bool)
-    runner_up = np.full(queries.height, -np.inf) if with_runner_up else None
-    literal = None
-    literal_labels = None
-    if literal_keys is not None:
-        literal = np.full(queries.height, -1, dtype=np.intp)
-        literal_labels = [(p, a.strip().upper().removeprefix("HLA-"), b.strip().upper().removeprefix("HLA-"), c)
-                          for p, a, b, c in map(loads, labels)]
-    if groups:
-        sizes = np.fromiter(map(len, groups), dtype=np.intp)
-        members = np.concatenate(groups)
-        starts = np.r_[0, sizes.cumsum()[:-1]]
-        membership_groups = np.repeat(np.arange(len(groups)), sizes)
-        adjustment = None if sources is None else RULES[locus]["source_bonus"] * np.concatenate(sources)
-        for rows, native, hits in _distance_blocks(queries, fixed, context, threads=threads,
-                                                   exclude_exact=exclude_exact,
-                                                   columns=max(fixed.height, len(members)), locus=locus,
-                                                   **(distance_options or {})):
-            second = np.full(len(rows), -np.inf) if with_runner_up else None
-            maximum[rows], winners[rows], tied[rows], resolved = _competitive_winners(
-                native, hits, members, starts, membership_groups, backgrounds,
-                locus=locus, source_adjustment=adjustment, literal_labels=literal_labels,
-                literal_keys=literal_keys, shortlist=_native_shortlist(native), runner_up=second)
-            if runner_up is not None:
-                runner_up[rows] = second
-            if literal is not None:
-                literal[rows] = resolved
-    table = _call_table(queries["query_id"], maximum, winners, tied, labels, null_source, literal)
-    if runner_up is not None:
-        import polars as pl
-
-        table = table.with_columns(pl.Series("runner_up", np.where(np.isfinite(runner_up), runner_up, np.nan))
-                                   .fill_nan(None))
-    return table
-
-
-def _winning_scores(base):
-    import numpy as np
-
     maximum = base.max(axis=1, initial=-np.inf)
-    tied = np.isfinite(maximum) & (np.count_nonzero(base == maximum[:, None], axis=1) > 1)
+    at_maximum = np.isfinite(maximum[:, None]) & (base == maximum[:, None])
+    tied = np.isfinite(maximum) & (at_maximum.sum(axis=1) > 1)
     winners = base.argmax(axis=1) if base.shape[1] else None
-    return maximum, winners, tied
+    equals = {int(row): np.flatnonzero(at_maximum[row]).tolist()
+              for row in np.flatnonzero(tied)}
+    return maximum, winners, tied, equals
 
 
 def _maxima_table(query_ids, base, labels, null_source):
     return _call_table(query_ids, *_winning_scores(base), labels, null_source)
 
 
-def _call_table(query_ids, maximum, winners, tied, labels, null_source, literal=None):
+def _call_table(query_ids, maximum, winners, tied, equals, labels, null_source):
     import numpy as np
     import polars as pl
 
-    finite = np.isfinite(maximum)
     labels = np.asarray(labels, dtype=object)
+    # A pMHC written at two field resolutions is one answer. Resolve those before anything
+    # reads `tied`, so the flag means two genuinely different peptide-MHC hypotheses.
+    for row, columns in list(equals.items()):
+        refined = _most_specific(columns, labels)
+        if refined is not None:
+            winners[row] = refined
+            tied[row] = False
+            equals.pop(row)
+    finite = np.isfinite(maximum)
     supported = finite & ~tied
-    if literal is not None:
-        rescued = (literal >= 0) & (maximum >= LITERAL_MIN_SCORE)
-        supported |= rescued
-        winners = np.where(rescued, literal, winners)
     target = labels[winners] if len(labels) else None
+    # Every target holding the maximum, not just the one `argmax` happened to reach. A
+    # reader filtering by peptide, by HLA or by reference depth needs all of them; which
+    # one they want is not ours to decide. Semicolon-separated because each element is
+    # exactly a `target` value, so the column splits and joins without being re-parsed,
+    # and no pMHC field can contain a semicolon.
+    matches = [None] * len(query_ids)
+    if len(labels):
+        for row in range(len(query_ids)):
+            if not finite[row]:
+                continue
+            columns = equals.get(row, [int(winners[row])])
+            matches[row] = ";".join(str(labels[column]) for column in columns)
     table = pl.DataFrame({
         "query_id": query_ids,
         "target": pl.Series(np.where(supported, target, None).tolist(), dtype=pl.String),
+        "targets": pl.Series(matches, dtype=pl.String),
         "maximum": pl.Series(np.where(finite, maximum, np.nan)).fill_nan(None),
         "score": pl.Series(np.where(supported, maximum, np.nan)).fill_nan(None),
         "tied": tied,
     })
-    if literal is not None:
-        candidates = labels[literal] if len(labels) else None
-        table = table.with_columns(
-            pl.Series("literal_target", np.where(literal >= 0, candidates, None).tolist(), dtype=pl.String),
-            pl.Series("tie_resolved", rescued))
     if null_source is not None:
         table = table.with_columns(pl.lit("null").alias("outcome"),
                                    pl.lit(null_source).alias("null_source"))
@@ -955,9 +957,18 @@ def _target_axis(targets):
     return pl.DataFrame({"target": pl.Series(labels, dtype=pl.String), "mhc_class": targets["mhc_class"]})
 
 
+def _score_sources():
+    """The modules whose code decides a score, digested into every manifest."""
+    from seqtree import _core
+    from ..evalue import neighborhood as reducer
+    from ..match import geometry
+
+    return (reducer, geometry, _core)
+
+
 def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", locus="paired",
                    reference_population="curated-benchmark", tie_policy="abstain",
-                   distance_options=None):
+                   distance_options=None, neighborhood=DEFAULT_NEIGHBORHOOD):
     from hashlib import sha256 as digest
     from importlib.metadata import version
     from importlib.resources import files
@@ -991,20 +1002,24 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
             "empirical_costs_sha256": digest(context["loop_costs"].astype("<f8", copy=False).tobytes()).hexdigest(),
             "derivation_sha256": sha256(Path(junction_prior.__file__)),
             "evidence": "junction length, position and preceding amino acid",
-            "projection": next(iter(context["junction_priors"].values())).projection,
+            "projection": junction_prior.PROJECTION,
             "scale": {lane: prior.scale for lane, prior in context["junction_priors"].items()},
         }
 
     return {
         "species": species, "locus": locus, "reference_population": reference_population,
         "tie_policy": tie_policy,
-        "literal_tie_min_score": LITERAL_MIN_SCORE if tie_policy == "literal" else None,
         "exact_hits_excluded": exclude_exact, "reference_keys": reference_keys,
         "score_geometry": geometry,
         "software": {package: version(package) for package in ("vdjmatch", "seqtree", "vdjtools")},
         "v_loop_model_sha256": sha256(Path(str(files("vdjmatch.resources") / "vloops" / f"{species}_v_loops.tsv"))),
         "source_sha256": sha256(Path(__file__)),
-        "region_weights": REGION_WEIGHTS, "competitive_rule": dict(RULES[locus]),
+        "region_weights": {"cdr1": 1, "cdr2": 1, "cdr25": 0, "cdr3": 3},
+        # Historical key name, kept because recorded receipts assert on it.
+        "competitive_rule": {"neighborhood": neighborhood, "distance_unit": 1,
+                             "junction_trim": [3, 2]},
+        "score_sources_sha256": {module.__name__: sha256(Path(module.__file__))
+                                 for module in _score_sources()},
     }
 
 
@@ -1030,9 +1045,10 @@ def main(args):
     chains = CHAINS[locus]
     reference_population = getattr(args, "reference_population", "curated-benchmark")
     maxima_only = getattr(args, "maxima_only", False)
-    with_runner_up = getattr(args, "with_runner_up", False)
     tie_policy = getattr(args, "tie_policy", "abstain")
-    neighborhood = getattr(args, "neighborhood", None)
+    # One scoring route. ``--neighborhood`` selects which arm of it runs, never whether
+    # a search is scored at all.
+    neighborhood = getattr(args, "neighborhood", None) or DEFAULT_NEIGHBORHOOD
     distance_rule = getattr(args, "neighborhood_distance", None)
     cost_table = getattr(args, "neighborhood_cost_table", None)
     search_targets = getattr(args, "search_targets", None)
@@ -1040,8 +1056,6 @@ def main(args):
         raise ValueError("--neighborhood-distance requires a neighborhood replay")
     if cost_table is not None and (not neighborhood or distance_rule not in (None, "native")):
         raise ValueError("--neighborhood-cost-table requires native neighborhood geometry")
-    if search_targets is not None and (args.withhold_peptides is not None or tie_policy == "literal"):
-        raise ValueError("--search-targets requires abstaining selection without peptide withholding")
     reference_balanced = getattr(args, "reference_balanced", False)
     if reference_balanced and (species != "human" or neighborhood != "inverse-rank" or
                                distance_rule not in (None, "native") or cost_table is None):
@@ -1053,14 +1067,8 @@ def main(args):
     if source_exact is not None and (not neighborhood or locus == "paired" or args.exclude_exact
                                      or not source_exact.strip()):
         raise ValueError("--exclude-source-exact requires a single-chain neighborhood replay and one reference ID")
-    if neighborhood and (with_runner_up or tie_policy != "abstain" or args.withhold_peptides is not None):
+    if tie_policy != "abstain":
         raise ValueError("--neighborhood requires ordinary abstaining winner selection without runner-up export")
-    if with_runner_up and not maxima_only:
-        raise ValueError("--with-runner-up requires --maxima-only")
-    if tie_policy == "literal" and (locus != "paired" or not maxima_only):
-        raise ValueError("literal tie resolution requires paired --maxima-only scoring")
-    if args.withhold_peptides is not None and (maxima_only or locus != "paired"):
-        raise ValueError("peptide withholding requires the full paired target matrix")
     null_source = args.null_source.strip() if args.null_source is not None else None
     if null_source == "":
         raise ValueError("--null-source must name a nonempty null population")
@@ -1073,12 +1081,10 @@ def main(args):
         if not cost_table.is_file():
             raise ValueError("--neighborhood-cost-table requires a local TSV file")
         inputs["neighborhood_cost_table"] = cost_table
-    if args.withhold_peptides is not None:
-        inputs["withhold_peptides"] = args.withhold_peptides
         if null_source is None:
             null_source = "withheld"
     digests = {name: sha256(path) for name, path in inputs.items()}
-    regions = getattr(args, "score_regions", None) or ("cdr12" if neighborhood else "cdr12plus")
+    regions = getattr(args, "score_regions", None) or DEFAULT_V_REGIONS
     score_matrix = getattr(args, "score_matrix", None)
     if cost_table is not None and score_matrix is not None:
         raise ValueError("--neighborhood-cost-table and --score-matrix both set the table")
@@ -1102,20 +1108,21 @@ def main(args):
                                           mhc_class=getattr(args, "score_mhc_class", None),
                                           **({"continuous_vdjam": True} if continuous_vdjam else {}),
                                           **({"matrix": table} if table is not None else {}))
-    projection = getattr(args, "junction_projection", None)
-    if projection and prior_dir is None:
-        raise ValueError("--junction-projection requires --junction-prior")
     if prior_dir is not None:
         from ..match.junction_prior import JunctionPrior
         from ..match.score_rule import loci_for
         from seqtree import gapblock
-        if not neighborhood or (distance_rule or "native") != "native" or table != "vdjam":
-            raise ValueError("--junction-prior requires a native vdjam neighborhood search")
+        if not neighborhood or (distance_rule or "native") != "native":
+            raise ValueError("--junction-prior requires a native neighborhood search")
         if not hasattr(gapblock, "endpoint_score_matrix"):
             raise RuntimeError("--junction-prior requires seqtree with float64 endpoint-penalty support")
+        # The context model scales whichever base table the run scores with: the empirical
+        # VDJAM table, or the codon-derived VDJAMr table for this species and locus. One
+        # context model, either base; the manifest records which.
         context["junction_priors"] = {
             lane: JunctionPrior.from_counts(prior_dir, species=species, locus=lane,
-                                            projection=projection or "pair-relative-loss") for lane in loci_for(chains)
+                                            penalties=_prior_penalties(table, species, lane))
+            for lane in loci_for(chains)
         }
         context["junction_prior_sha256"] = {
             filename: sha256(prior_dir / filename)
@@ -1167,15 +1174,15 @@ def main(args):
         raw = _all_valid(raw)
     if paired_marginals:
         catalogues = _paired_neighborhood_catalogues(raw, context["model"], species)
-        fixed, targets, groups, backgrounds, sources, literal_keys = catalogues["paired"]
+        fixed, targets, groups, backgrounds, sources = catalogues["paired"]
     elif reference_balanced:
         reference_rows, reference_keys = _reference_keys(raw, context["model"], locus)
-        fixed, targets, groups, backgrounds, sources, literal_keys = _catalogue(
+        fixed, targets, groups, backgrounds, sources = _catalogue(
             reference_rows, reference_keys, species=species, locus=locus)
     else:
-        fixed, targets, groups, backgrounds, sources, literal_keys = _reference_catalogue(
+        fixed, targets, groups, backgrounds, sources = _reference_catalogue(
             raw, context["model"], species=species, locus=locus,
-            background_memberships=args.withhold_peptides is not None, literal_ties=tie_policy == "literal")
+            background_memberships=False)
     queries, ingestion = _queries(args.queries, locus, species, declared=False)
     if queries.is_empty() or queries.height * len(chains) != ingestion["output_rows"] or not queries.select(pl.all_horizontal(
         pl.col("cdr3" + chain).str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$").fill_null(False) for chain in chains
@@ -1205,7 +1212,7 @@ def main(args):
                                              distance_options=distance_options, target_indices=target_indices,
                                              reference_balanced=reference_balanced)
         base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
-    elif neighborhood:
+    else:
         source_masks = None if source_exact is None else _source_exact_masks(
             raw, context["model"], fixed, targets, groups, backgrounds, species=species, locus=locus,
             source=source_exact,
@@ -1224,27 +1231,13 @@ def main(args):
             columns=max(fixed.height, len(groups)), source_masks=source_masks,
             distance_options=distance_options, target_indices=target_indices, pool_weights=pool_weights,
             parallel_reduction=reference_balanced,
+            centring=getattr(args, "neighborhood_centring", "none"),
+            panel_evidence=getattr(args, "panel_evidence", False),
+            target_prior=getattr(args, "target_prior", "none"),
         )
         if reference_balanced:
             blocks = ((rows, scores, median_offset(scores)) for rows, scores in blocks)
         base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
-    elif maxima_only:
-        maxima = _winner_maxima(queries, fixed, groups, backgrounds, context, labels, null_source,
-                            threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, sources=sources,
-                            literal_keys=literal_keys, with_runner_up=with_runner_up,
-                            distance_options=distance_options)
-    elif args.withhold_peptides is None:
-        base = _base_scores(queries, fixed, groups, backgrounds, context,
-                            threads=args.threads, exclude_exact=args.exclude_exact, locus=locus, sources=sources,
-                            distance_options=distance_options)
-    else:
-        folds = _withholding_folds(args.withhold_peptides, queries["query_id"],
-                                   set(raw["epitope"].drop_nulls()) - {""})
-        base = _withheld_scores(queries, fixed, targets, groups, backgrounds, context,
-                                folds=folds, threads=args.threads, exclude_exact=args.exclude_exact,
-                                distance_options=distance_options)
-    if base is not None and not neighborhood:
-        maxima = _maxima_table(queries["query_id"], base, labels, null_source)
     if digests != {name: sha256(path) for name, path in inputs.items()}:
         raise ValueError("score inputs changed during replay")
     out.mkdir(parents=True, exist_ok=False)
@@ -1257,6 +1250,7 @@ def main(args):
     queries.select("query_id", *junctions, *query_genes).write_csv(
         out / "queries.tsv", separator="\t")
     target_axis.write_csv(out / "targets.tsv", separator="\t")
+    fold_status = {}
     if folds is None:
         exported_groups = groups if target_indices is None else [groups[i] for i in target_indices]
         # The resolved V alleles travel with the junctions. A matched rival comparison needs
@@ -1274,8 +1268,6 @@ def main(args):
             member_rows = member_rows.with_columns(pl.Series("source_exact_maskable", maskable))
         member_rows.write_csv(out / "memberships.tsv", separator="\t")
         fold_status = {"motif_reference_keys": member_rows["reference_key"].n_unique()}
-    else:
-        fold_status = {"withholding_folds": len(folds)}
     if neighborhood == "inverse-rank" and not reference_balanced and not paired_marginals:
         from ..evalue import relative_support
         maxima = maxima.with_columns(
@@ -1283,51 +1275,66 @@ def main(args):
     maxima.write_csv(out / "maxima.tsv", separator="\t")
     binding = _score_binding(fixed.height, args.exclude_exact, context=context, species=species, locus=locus,
                              distance_options=distance_options,
-                             reference_population=reference_population, tie_policy=tie_policy)
-    if neighborhood:
-        from seqtree import _core
-        from ..evalue import neighborhood as reducer
-        from ..match import geometry
+                             reference_population=reference_population, tie_policy=tie_policy,
+                             neighborhood=neighborhood)
+    if source_exact is not None:
+        binding["competitive_rule"]["exact_only_source"] = source_exact
+    if cost_table is not None:
+        from ..match import scoring
 
-        binding.update(
-            region_weights={"cdr1": 1, "cdr2": 1, "cdr25": 0, "cdr3": 3},
-            competitive_rule={"neighborhood": neighborhood, "distance_unit": 1, "junction_trim": [3, 2]},
-            score_sources_sha256={module.__name__: sha256(Path(module.__file__))
-                                  for module in (reducer, geometry, _core)},
-        )
-        if source_exact is not None:
-            binding["competitive_rule"]["exact_only_source"] = source_exact
-        if cost_table is not None:
-            from ..match import scoring
+        binding["competitive_rule"]["cost_table"] = {
+            "sha256": digests["neighborhood_cost_table"],
+            "native_maximum": context["distance_units"][0],
+            "normalized_maximum": 4,
+        }
+        binding["score_sources_sha256"][scoring.__name__] = sha256(Path(scoring.__file__))
+    if distance_rule and distance_rule != "native":
+        from ..match import alignment
 
-            binding["competitive_rule"]["cost_table"] = {
-                "sha256": digests["neighborhood_cost_table"],
-                "native_maximum": context["distance_units"][0],
-                "normalized_maximum": 4,
-            }
-            binding["score_sources_sha256"][scoring.__name__] = sha256(Path(scoring.__file__))
-        if distance_rule and distance_rule != "native":
-            from ..match import alignment
+        binding["score_sources_sha256"][alignment.__name__] = sha256(Path(alignment.__file__))
+        binding["competitive_rule"]["distance"] = distance_options
+        if distance_rule in ("hamming", "levenshtein"):
+            binding["region_weights"] = {}
+            binding["competitive_rule"].pop("junction_trim")
+    if reference_balanced:
+        from ..evalue import reference_balance
 
-            binding["score_sources_sha256"][alignment.__name__] = sha256(Path(alignment.__file__))
-            binding["competitive_rule"]["distance"] = distance_options
-            if distance_rule in ("hamming", "levenshtein"):
-                binding["region_weights"] = {}
-                binding["competitive_rule"].pop("junction_trim")
-        if reference_balanced:
-            from ..evalue import reference_balance
+        binding["competitive_rule"]["reference_balanced"] = {
+            "key_weights": "unit" if locus == "paired" else "equal-source-mass-within-pool",
+            "quarter_median_component": "weaker-marginal" if locus == "paired" else "combined",
+        }
+        binding["score_sources_sha256"][reference_balance.__name__] = sha256(Path(reference_balance.__file__))
+    if paired_marginals:
+        binding["competitive_rule"]["same_target_marginals"] = {
+            "weight": 1 / 3,
+            "fallback": "linked or both marginal lanes on the same pMHC",
+            "reference_keys": {lane: catalogues[lane][0].height for lane in ("TRA", "TRB")},
+        }
+    if getattr(args, "neighborhood_centring", "none") != "none":
+        # The similarity term's pool-size treatment changes the comparison between
+        # targets, so it belongs in the rule a replay is bound to.
+        binding["competitive_rule"]["neighborhood_centring"] = args.neighborhood_centring
+        binding["competitive_rule"]["background_sample"] = {
+            "unit": "reference receptor", "seed": BACKGROUND_SEED,
+            "rule": "enough pairs that the smallest order-statistic quantile the rank "
+                    f"budget reads rests on {MIN_TAIL_SAMPLES} observations",
+            "bounds": [MIN_BACKGROUND_PROBES, MAX_BACKGROUND_PROBES],
+        }
+    if getattr(args, "target_prior", "none") != "none":
+        binding["competitive_rule"]["target_prior"] = {
+            "rule": args.target_prior, "unit": "bits",
+            "definition": "log2(target reference records / all declared reference records)",
+        }
+    if getattr(args, "panel_evidence", False):
+        from ..evalue.panel_evidence import ALPHA, SPAN, TRIM
 
-            binding["competitive_rule"]["reference_balanced"] = {
-                "key_weights": "unit" if locus == "paired" else "equal-source-mass-within-pool",
-                "quarter_median_component": "weaker-marginal" if locus == "paired" else "combined",
-            }
-            binding["score_sources_sha256"][reference_balance.__name__] = sha256(Path(reference_balance.__file__))
-        if paired_marginals:
-            binding["competitive_rule"]["same_target_marginals"] = {
-                "weight": 1 / 3,
-                "fallback": "linked or both marginal lanes on the same pMHC",
-                "reference_keys": {lane: catalogues[lane][0].height for lane in ("TRA", "TRB")},
-            }
+        binding["competitive_rule"]["panel_evidence"] = {
+            "channels": ["cdr3-position-residue", "v-identity"],
+            "statistic": "one-versus-many log-odds against the rest of the declared panel",
+            "unit": "bits", "prior": f"Dirichlet({ALPHA}) per category",
+            "span": SPAN, "junction_trim": list(TRIM),
+            "withdrawal": "every reference carrying the query's own junction, per target",
+        }
     if search_targets is not None:
         binding["competitive_rule"]["target_scope"] = "explicit-pmhc"
     (out / "manifest.json").write_text(json.dumps({

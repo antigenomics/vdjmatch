@@ -37,6 +37,12 @@ def register(subparsers):
                              "metric. This is not an annotation-time filter -- capping a "
                              "reference discards evidence a query would otherwise match")
     parser.add_argument("--mhc-class", choices=("MHCI", "MHCII"), default=None)
+    parser.add_argument("--layout", choices=("flat", "airr"), default="flat",
+                        help="'flat' is one row per receptor with chain-suffixed columns, "
+                             "which joins against a clustering label table. 'airr' is the "
+                             "long form the comparing verbs read: one row per chain, keyed "
+                             "by pair_id, so the same file is both the query table and, "
+                             "under --reference-format labels, the reference")
     parser.add_argument("--output", type=Path, required=True)
     parser.set_defaults(func=run)
     return parser
@@ -88,10 +94,34 @@ def run(args):
         *[pl.col("native" + c).alias(V_CALL[c]) for c in chains],
     ).with_row_index("receptor_id")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    flat.write_csv(args.output, separator="\t")
+    (flat if args.layout == "flat" else _airr(flat, chains)).write_csv(
+        args.output, separator="\t")
 
     kept = records.join(eligible.select("epitope"), on="epitope", how="semi")
     print(f"{flat.height:,} receptors over {flat['epitope'].n_unique():,} peptides "
           f"({args.species} {args.locus}); {records.height - kept.height:,} peptides below "
           f"{args.min_records} source records dropped -> {args.output}")
     return 0
+
+
+def _airr(flat, chains):
+    """The long one-row-per-chain form ``score``, ``match`` and ``annotate`` read.
+
+    The receptor id becomes ``pair_id``, so the two chains of a paired receptor stay
+    linked, and ``epitope`` carries the label. Writing the query table and the labeled
+    reference in one spelling is what lets a cohort be searched against itself.
+    """
+    import polars as pl
+
+    locus = {"a": "TRA", "b": "TRB"}
+    lanes = [
+        flat.select(
+            pl.col("receptor_id").cast(pl.String).alias("pair_id"),
+            (pl.col("receptor_id").cast(pl.String) + "_" + locus[c]).alias("query_id"),
+            pl.lit(locus[c]).alias("locus"), "species",
+            pl.col(JUNCTION[c]).alias("junction_aa"), pl.col(V_CALL[c]).alias("v_call"),
+            "epitope", "mhc_a", "mhc_b", "mhc_class",
+        )
+        for c in chains
+    ]
+    return pl.concat(lanes, how="vertical").sort("pair_id", "locus")

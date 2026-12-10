@@ -160,7 +160,7 @@ def _apply_rule_motif(out, q, axes, mode, counts):
 
 
 def reference_epitope_rules(queries, reference, background, *, paired=False,
-                            exclude_exact=False, species='human', threads=1, radius=90, v_loop_distances=None,
+                            exclude_exact=False, species='human', threads=1, radius=None, v_loop_distances=None,
                             _rank_mass=None, _motif_modes=MOTIFS):
     """Frames: query_id, seq0/v0 [seq1/v1], with resolved V alleles.
 
@@ -177,13 +177,18 @@ def reference_epitope_rules(queries, reference, background, *, paired=False,
     bounded correlated sequence bonus, never a calibrated independent likelihood.
     """
     from ..match.geometry import distance_cutoff,precompute_v_loop_distances
+    # 22.5 residue ceilings of the deployed table, the radius-factor default, rather than
+    # a constant fixed to a retired substitution scale.
+    if radius is None:
+        from ..match.geometry import distance_units
+        radius=22.5*distance_units()[0]
     if not 0<radius<2**28/200:raise ValueError('positive radius below native V barrier required')
     native_radius=distance_cutoff(radius)
     if native_radius==0:raise ValueError('positive radius in native units required')
     if v_loop_distances is None:v_loop_distances=precompute_v_loop_distances(species=species)
     if any(v_loop_distances.get(k)!=value for k,value in
-           [('species',species),('matrix','clipped'),('alphabet','full')]):
-        raise ValueError('epitope rules require matching species, clipped matrix and full alphabet')
+           [('species',species),('matrix','vdjam'),('alphabet','full')]):
+        raise ValueError('epitope rules require matching species, the VDJAM matrix and full alphabet')
     if queries['query_id'].null_count() or queries['query_id'].n_unique()!=queries.height:
         raise ValueError('unique non-null query IDs required')
     axes=range(2 if paired else 1);seq=[f'seq{i}' for i in axes];v=[f'v{i}' for i in axes]
@@ -235,7 +240,7 @@ def reference_epitope_rules(queries, reference, background, *, paired=False,
 
 
 def grouped_reference_epitope_rules(reference, groups, *, paired=False, exclude_exact=False,
-                                    species='human', threads=1, radius=90, v_loop_distances=None):
+                                    species='human', threads=1, radius=None, v_loop_distances=None):
     """Share one conditional geometry traversal across declared task models.
 
     Reference uses seq0/v0 [seq1/v1] and epitope; groups contain task, queries,
@@ -252,6 +257,9 @@ def grouped_reference_epitope_rules(reference, groups, *, paired=False, exclude_
     seq=[f'seq{i}' for i in axes];genes=[f'v{i}' for i in axes];keys=[*seq,*genes]
     if any(frame[c].null_count() for frame in [reference,*[q for _,q,_ in groups]] for c in keys):
         raise ValueError('complete junctions/resolved V alleles required')
+    if radius is None:
+        from ..match.geometry import distance_units
+        radius=22.5*distance_units()[0]
     options=dict(paired=paired,exclude_exact=exclude_exact,species=species,threads=threads,
         radius=radius,v_loop_distances=v_loop_distances)
     if not any(q.height for _,q,_ in groups):
@@ -260,8 +268,8 @@ def grouped_reference_epitope_rules(reference, groups, *, paired=False, exclude_
     if not 0<radius<2**28/200 or not distance_cutoff(radius):
         raise ValueError('positive radius below native V barrier required')
     context=v_loop_distances if v_loop_distances is not None else precompute_v_loop_distances(species=species)
-    if any(context.get(k)!=value for k,value in [('species',species),('matrix','clipped'),('alphabet','full')]):
-        raise ValueError('epitope rules require matching species, clipped matrix and full alphabet')
+    if any(context.get(k)!=value for k,value in [('species',species),('matrix','vdjam'),('alphabet','full')]):
+        raise ValueError('epitope rules require matching species, the VDJAM matrix and full alphabet')
     options['v_loop_distances']=context
     for _,q,_ in groups:
         if q['query_id'].null_count() or q['query_id'].n_unique()!=q.height:
@@ -307,7 +315,7 @@ def grouped_reference_epitope_rules(reference, groups, *, paired=False, exclude_
         if not part.height or not requests.height:return
         iterator=grouped_total_distance_count_batch(part.select(keys),whole.select(keys),cuts,
             paired=paired,species=species,threads=threads,ctrim=3,v_loop_weight=0,
-            matrix='clipped',same_v_gene=conditional,exclude_exact=exclude_exact,v_loop_distances=context,
+            matrix='vdjam',same_v_gene=conditional,exclude_exact=exclude_exact,v_loop_distances=context,
             chunk_size=chunk_size,reference_target_offsets=offsets,
             reference_target_ids=members['_target'].to_numpy(),target_peptide_ids=[0]*models,
             reference_exclusive_peptide_ids=[-1]*whole.height)

@@ -20,7 +20,7 @@ def register(subparsers):
     parser.add_argument('--control', help='matching raw density control; default is bundled human TRB')
     parser.add_argument('--germline-background', help='explicit raw germline prior background; required with --components')
     parser.add_argument('--matrix', default='blosum62',
-                        help='kernel substitution matrix: a built-in name (blosum62, clipped, '
+                        help='kernel substitution matrix: a built-in name (vdjam, '
                              'pam250, mj, vdjam) or a path to an explicit integer cost table')
     parser.add_argument('--position-profile',
                         help='kernel-only: TSV of per-position substitution-cost multipliers '
@@ -58,8 +58,9 @@ def main(a):
     if a.matrix != 'blosum62' and not a.kernel_only:
         raise ValueError('--matrix requires --kernel-only')
     matrix_path = Path(a.matrix).expanduser()
-    matrix_path = (matrix_path.resolve() if a.matrix not in
-        ('blosum62', 'clipped', 'pam250', 'mj', 'vdjam') and matrix_path.is_file() else None)
+    from ..match.geometry import NAMED_MATRICES, REARRANGEMENT_PREFIX
+    builtin = a.matrix in NAMED_MATRICES or a.matrix.startswith(REARRANGEMENT_PREFIX)
+    matrix_path = (matrix_path.resolve() if not builtin and matrix_path.is_file() else None)
     if matrix_path is not None:
         a.matrix = str(matrix_path)
     position_profile_path = getattr(a, 'position_profile', None)

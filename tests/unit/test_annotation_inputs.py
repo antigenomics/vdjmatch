@@ -1,6 +1,7 @@
 """Synthetic cohort collection and identity restoration; no scientific computation."""
 import json
 import os
+import types
 from pathlib import Path
 import subprocess
 import sys
@@ -44,6 +45,11 @@ def test_named_score_geometry_uses_vdjmatch(tmp_path):
     assert out["selection"]["selected_epitope"].to_list() == ["DEMO_A", "DEMO_A"]
 
 
+#: annotate validates the reference before it reaches the scorer, which the intercepted
+#: core never reads; any loadable release stands in for it.
+REFERENCE = Path(__file__).resolve().parents[2] / "examples" / "inputs" / "reference.tsv"
+
+
 def table(path, *, locus="TRB", paired=False):
     frame = (pl.DataFrame({"clone_id": ["007", "007"], "clonotype_id": ["type-a", "type-b"],
         "query_id": ["001", "002"], "sequence_id": ["seq-a", "seq-b"], "locus": ["TRA", "TRB"],
@@ -56,35 +62,48 @@ def table(path, *, locus="TRB", paired=False):
 
 @pytest.fixture
 def core(monkeypatch):
-    from vdjmatch.cli import neighbours as geometry
+    """Intercept the VDJmatch score at the one place annotate calls it per population.
+
+    This replaced an interception of the neighbour CLI, which was the kernel annotation
+    route's core; annotate now has a single core and these tests check the input
+    plumbing around it, not the scoring.
+    """
+    from vdjmatch.runner import annotation
     calls = []
-    def run(a, *, v_loop_distances, marginal_tables=None, reference_loader=None):
-        assert v_loop_distances['species']=='human'
-        raw = pl.read_csv(a.sample, separator="\t", infer_schema_length=0)
-        calls.append((a, raw))
-        if a.locus == "paired":
-            q = raw.select("clone_id").unique(maintain_order=True).with_row_index("query_id")
+    def run(sample, part, reference, context, threads, reference_population, exclude_exact, locus, tie_policy):
+        assert context['species'] in ('human', 'mouse')
+        # Only the paired population is written to disk; the core is handed the frame.
+        raw = part
+        calls.append((types.SimpleNamespace(sample=str(sample), locus=locus, threads=threads,
+            reference_population=reference_population, exclude_exact=exclude_exact,
+            tie_policy=tie_policy, species=context['species']), raw))
+        if locus == "paired":
+            ids = raw.select("clone_id").unique(maintain_order=True).with_row_index("query_id")["query_id"]
         else:
-            q = raw.select("query_id", "sequence_id")
-        q.with_columns(pl.lit("matched").alias("status")).write_csv(a.output_prefix + ".queries.tsv", separator="\t")
-        q.with_columns(pl.lit("supported").alias("selection_status")).write_csv(a.output_prefix + ".selection.tsv", separator="\t")
-        Path(a.output_prefix + ".manifest.json").write_text(json.dumps({"locus": a.locus, "ingestion": {"input_rows": raw.height}}))
-        return 0
-    monkeypatch.setattr(geometry, "main", run)
+            ids = raw["query_id"]
+        query = pl.DataFrame({"query_id": ids, "status": ["matched"] * len(ids)})
+        disposition = pl.DataFrame({"query_id": ids, "selection_status": ["ranked_evidence"] * len(ids),
+            "score_model": ["vdjmatch"] * len(ids)})
+        axis = pl.DataFrame({"target": pl.Series([], dtype=pl.String)})
+        from vdjmatch.cli.score import _score_binding
+        binding = _score_binding(0, exclude_exact, context=context, species=context['species'],
+            locus=locus, reference_population=reference_population, tie_policy=tie_policy)
+        return query, disposition, binding, axis
+    monkeypatch.setattr(annotation, "_score_population", run)
     return calls
 
 
 def test_directory_batches_once_per_population_and_restores_ids(tmp_path, core):
     inputs = tmp_path / "inputs"; inputs.mkdir()
     table(inputs / "b.tsv"); table(inputs / "a.tsv", locus="TRA")
-    out = annotate_repertoires(inputs, reference="unused", score_model="kernel", output_prefix=tmp_path / "out", threads=2)
+    out = annotate_repertoires(inputs, reference=REFERENCE, output_prefix=tmp_path / "out", threads=2)
     assert [a.locus for a, _ in core] == ["TRA", "TRB"]
     assert len({i for _, raw in core for i in raw["query_id"]}) == 2
     assert out["queries"]["sample_id"].to_list() == ["a", "b"]
     assert out["queries"]["source_query_id"].to_list() == ["001", "001"]
     assert out["queries"]["source_sequence_id"].to_list() == ["seq-a", "seq-a"]
     assert out["queries"]["clonotype_id"].to_list() == ["type-a", "type-a"]
-    assert all(a.selection_only and a.stem_depth == 4 and a.threads == 2 for a, _ in core)
+    assert all(a.threads == 2 for a, _ in core)
     assert all(a.reference_population == 'curated-benchmark' for a, _ in core)
     assert Path(str(tmp_path / "out") + ".queries.tsv").exists()
     assert Path(str(tmp_path / "out") + ".selection.tsv").exists()
@@ -94,18 +113,20 @@ def test_directory_batches_once_per_population_and_restores_ids(tmp_path, core):
 
 def test_all_valid_baseline_remains_explicit(tmp_path, core):
     source = table(tmp_path / 'input.tsv')
-    annotate_repertoires(source, reference='unused', score_model="kernel", output_prefix=tmp_path / 'baseline',
+    annotate_repertoires(source, reference=REFERENCE, output_prefix=tmp_path / 'baseline',
                          reference_population='all-valid')
     assert core[0][0].reference_population == 'all-valid'
-    assert core[0][0].kernel_scorer == 'v-bounded'
     assert not core[0][0].exclude_exact
 
 
 def test_pairs_are_scoped_to_samples_and_keep_both_ids(tmp_path, core):
     a = table(tmp_path / "one.tsv", paired=True); b = table(tmp_path / "two.tsv", paired=True)
-    out = annotate_repertoires([a, b], reference="unused", score_model="kernel", output_prefix=tmp_path / "out")
-    assert len(core) == 1 and core[0][0].locus == "paired"
-    assert core[0][1]["clone_id"].n_unique() == 2
+    out = annotate_repertoires([a, b], reference=REFERENCE, output_prefix=tmp_path / "out")
+    # The VDJmatch score scores each chain's marginal beside the paired population, so a
+    # genuinely paired cohort reaches the core three times, not once.
+    assert [a.locus for a, _ in core] == ["TRA", "TRB", "paired"]
+    paired_call = next(raw for a, raw in core if a.locus == "paired")
+    assert paired_call["clone_id"].n_unique() == 2
     q = out["queries"]
     assert q["clone_id"].to_list() == ["007", "007"]
     assert q["source_query_ida"].to_list() == ["001", "001"]
@@ -240,7 +261,7 @@ def test_ordinary_paired_mouse_annotation_defaults_to_the_vdjmatch_score(tmp_pat
     assert ranked["selection"]["query_id"].n_unique() == ranked["selection"].height == 5
     assert "call_status" not in ranked["selection"].columns
     with pytest.raises(ValueError, match="null locus"):
-        annotate_repertoires(single, reference=release, species="mouse", score_model="vdjmatch", score_null_dir=null_dir,
+        annotate_repertoires(single, reference=release, species="mouse", score_null_dir=null_dir,
                              output_prefix=tmp_path / "wrong-locus")
     single_null = tmp_path / "single-null.tsv"
     first = pl.read_csv(single, separator="\t", schema_overrides={"query_id": pl.String}).head(1)
@@ -250,7 +271,7 @@ def test_ordinary_paired_mouse_annotation_defaults_to_the_vdjmatch_score(tmp_pat
                                         output_dir=single_null_dir, exclude_exact=False, withhold_peptides=None,
                                         locus="TRA", threads=1)) == 0
     with pytest.raises(ValueError, match="one matching null directory"):
-        annotate_repertoires([pairs, single], reference=release, species="mouse", score_model="vdjmatch",
+        annotate_repertoires([pairs, single], reference=release, species="mouse",
                              score_null_dir=null_dir, output_prefix=tmp_path / "missing-bank")
     mixed = annotate_repertoires([pairs, single], reference=release, species="mouse",
                                  score_null_dir=[single_null_dir, null_dir],
@@ -263,13 +284,10 @@ def test_ordinary_paired_mouse_annotation_defaults_to_the_vdjmatch_score(tmp_pat
     assert mixed["manifest"]["population_service_calls"] == 3
     assert mixed["TRA.selection"]["source_pair_id"].to_list() == ["007", "008"]
     assert "call_status" not in mixed["TRA.selection"].columns
-    explicit = annotate_repertoires([pairs, single], reference=release, species="mouse", score_model="vdjmatch",
+    explicit = annotate_repertoires([pairs, single], reference=release, species="mouse",
                                     score_tie_policy="abstain", score_null_dir=[null_dir, single_null_dir],
                                     output_prefix=tmp_path / "mixed-explicit")
     assert mixed["selection"].equals(explicit["selection"])
-    with pytest.raises(ValueError, match="null calibration requires the VDJmatch annotation score"):
-        annotate_repertoires(single, reference=release, species="mouse", score_model="kernel",
-                             score_null_dir=single_null_dir, output_prefix=tmp_path / "kernel-with-bank")
     with pytest.raises(ValueError, match="one matching null directory"):
         annotate_repertoires(single, reference=release, species="mouse", score_null_dir=[],
                              output_prefix=tmp_path / "empty-bank")
@@ -277,32 +295,9 @@ def test_ordinary_paired_mouse_annotation_defaults_to_the_vdjmatch_score(tmp_pat
         annotate_repertoires(single, reference=release, species="mouse", score_null_dir=single_null_dir,
                              output_prefix=tmp_path / "advanced-with-bank", selection_only=False)
 
-    broad = pl.read_csv(reference, separator="\t")
-    narrow = broad.with_columns(pl.lit(2).alias("complex_id"), pl.lit("H2-Kb:01").alias("mhc_a"))
-    literal_reference = tmp_path / "restriction-hierarchy.zip"
-    with ZipFile(literal_reference, "w") as archive:
-        archive.writestr("vdjdb.txt", pl.concat([broad, narrow], how="vertical_relaxed").write_csv(separator="\t"))
-    literal_null = tmp_path / "literal-null"
-    assert replay_paired(SimpleNamespace(queries=null_query, vdjdb=literal_reference, null_source="generated",
-                                        output_dir=literal_null, exclude_exact=False, withhold_peptides=None,
-                                        maxima_only=True, tie_policy="literal", threads=1)) == 0
-    out = annotate_repertoires(pairs, reference=literal_reference, species="mouse",
-                               score_null_dir=literal_null,
-                               output_prefix=tmp_path / "literal")
-    assert out["selection"].select("tied", "tie_resolved", "selected_mhc_a", "E_null").rows() == [
-        (True, True, "H2-Kb:01", 1.), (False, False, None, 0.)]
-    explicit_literal = annotate_repertoires(pairs, reference=literal_reference, species="mouse",
-                                            score_model="vdjmatch", score_null_dir=literal_null, score_tie_policy="literal",
-                                            output_prefix=tmp_path / "literal-explicit")
-    assert out["selection"].equals(explicit_literal["selection"])
-    with pytest.raises(ValueError, match="null tie policy"):
-        annotate_repertoires(pairs, reference=literal_reference, species="mouse",
-                             score_null_dir=literal_null, score_tie_policy="abstain",
-                             output_prefix=tmp_path / "literal-with-abstention")
-
     with pytest.raises(ValueError, match="ordinary annotation options"):
         annotate_repertoires(pairs, reference=reference, species="MusMusculus",
-                             output_prefix=tmp_path / "modified", score_model="vdjmatch", distance_matrix="clipped")
+                             output_prefix=tmp_path / "modified", distance_matrix="vdjam")
 
 
 def test_score_cli_custom_reference_preserves_exact_hit_policy(tmp_path):
@@ -321,25 +316,28 @@ def test_score_cli_custom_reference_preserves_exact_hit_policy(tmp_path):
     new = pl.read_csv(excluded.with_suffix(".selection.tsv"), separator="\t")
     assert old["score_model"].to_list() == new["score_model"].to_list() == ["vdjmatch", "vdjmatch"]
     assert old["selected_epitope"].to_list() == new["selected_epitope"].to_list() == ["DEMO_A", "DEMO_A"]
-    assert old["score"].to_list() == pytest.approx([0.01875, 0.01875])
-    assert new["score"].to_list() == [-6.0, -6.0]
+    # Ordinary annotation scores through the neighbourhood rule, so the number is the
+    # evidence in bits, not a negated distance in substitution-cost units.
+    assert old["score"].to_list() == pytest.approx([1.584962500721156] * 2)
+    # Neighbourhood bits, not a negated distance: one reference, no competitor, so the
+    # enrichment term carries the whole score.
+    assert new["score"].to_list() == pytest.approx([-976.4150374992788] * 2)
 
 
 def test_metadata_paths_relative_to_metadata_and_options(tmp_path, core):
     table(tmp_path / "input.tsv")
     pl.DataFrame({"path": ["input.tsv"], "sample_id": ["007"], "condition": ["x"]}).write_csv(tmp_path / "metadata.tsv", separator="\t")
-    out = annotate_repertoires(metadata=tmp_path / "metadata.tsv", reference="unused",
-                              output_prefix=tmp_path / "out", stem_weight=.5, selection_only=False)
+    out = annotate_repertoires(metadata=tmp_path / "metadata.tsv", reference=REFERENCE,
+                              output_prefix=tmp_path / "out")
     assert out["queries"]["sample_id"].to_list() == ["007"]
     assert out["queries"]["condition"].to_list() == ["x"]
-    assert core[0][0].stem_weight == .5 and not core[0][0].selection_only
 
 
 def test_single_clone_ids_do_not_invent_pairing(tmp_path, core):
     path = table(tmp_path / "single.tsv")
     pl.read_csv(path, separator="\t", infer_schema_length=0).with_columns(
         pl.lit("007").alias("clone_id")).write_csv(path, separator="\t")
-    out = annotate_repertoires(path, reference="unused", score_model="kernel", output_prefix=tmp_path / "out")
+    out = annotate_repertoires(path, reference=REFERENCE, output_prefix=tmp_path / "out")
     assert len(core) == 1 and core[0][0].locus == "TRB"
     assert out["queries"]["clone_id"].to_list() == ["007"]
 
@@ -347,7 +345,7 @@ def test_single_clone_ids_do_not_invent_pairing(tmp_path, core):
 @pytest.mark.parametrize("threads", [True, -1, 1.5])
 def test_invalid_budget_precedes_scoring(tmp_path, core, threads):
     with pytest.raises(ValueError, match="threads"):
-        annotate_repertoires(table(tmp_path / "one.tsv"), reference="unused", threads=threads)
+        annotate_repertoires(table(tmp_path / "one.tsv"), reference=REFERENCE, threads=threads)
     assert not core
 
 
@@ -356,16 +354,16 @@ def test_duplicate_names_paths_missing_files_and_unknown_options_fail_first(tmp_
     other = tmp_path / "other"; other.mkdir(); b = table(other / "one.tsv")
     for inputs in [[a, a], [a, b], [a, tmp_path / "missing.tsv"]]:
         with pytest.raises((ValueError, FileNotFoundError)):
-            annotate_repertoires(inputs, reference="unused", output_prefix=tmp_path / "out")
+            annotate_repertoires(inputs, reference=REFERENCE, output_prefix=tmp_path / "out")
     with pytest.raises(ValueError, match="unknown"):
-        annotate_repertoires(a, reference="unused", undefined_option=True)
+        annotate_repertoires(a, reference=REFERENCE, undefined_option=True)
     assert not core
 
 
 def test_empty_input_has_typed_standard_outputs(tmp_path, core):
     path = table(tmp_path / "empty.tsv")
     pl.read_csv(path, separator="\t", infer_schema_length=0).head(0).write_csv(path, separator="\t")
-    out = annotate_repertoires(path, reference="unused", output_prefix=tmp_path / "out")
+    out = annotate_repertoires(path, reference=REFERENCE, output_prefix=tmp_path / "out")
     assert not core
     assert out["queries"].height == out["selection"].height == 0
     assert set(out["output_paths"]) == {"queries", "selection"}
@@ -382,7 +380,7 @@ def test_actual_wide_core_preserves_pairs_and_marginal_identities(tmp_path):
         "query_id": ["q007", "q008"], "junction_aa_alpha": ["CAVRDSNYQLIW", None],
         "junction_aa_beta": ["CASSLGQAYEQYF"] * 2, "v_alpha": ["TRAV12-1", None],
         "v_beta": ["TRBV19"] * 2}).write_csv(path, separator="\t")
-    out = annotate_repertoires(path, reference=ref, score_model="kernel", output_prefix=tmp_path / "out")
+    out = annotate_repertoires(path, reference=ref, output_prefix=tmp_path / "out")
     assert out["queries"].height == out["selection"].height == 2
     assert out["queries"]["clone_id"].to_list() == ["007", "008"]
     assert out["queries"]["source_query_ida"].to_list() == ["q007", "q008"]
@@ -405,20 +403,20 @@ def test_cell_linkage_precedes_shared_clone_identity(tmp_path, core, complete):
     pl.DataFrame({"cell_id": cells, "clone_id": ["clone-x"] * len(loci),
         "clonotype_id": ["type-y"] * len(loci), "sequence_id": [str(i) for i in range(len(loci))],
         "locus": loci, "junction_aa": ["CAVF" if x == "TRA" else "CASSF" for x in loci]}).write_csv(path, separator="\t")
-    out = annotate_repertoires(path, reference="unused", score_model="kernel", output_prefix=tmp_path / "out")
-    assert [a.locus for a, _ in core] == (["paired"] if complete else ["TRA", "TRB"])
+    out = annotate_repertoires(path, reference=REFERENCE, output_prefix=tmp_path / "out")
+    assert [a.locus for a, _ in core] == ["TRA", "TRB", "paired"] if complete else ["TRA", "TRB"]
     assert out["queries"].height == 2
     assert out["queries"]["clone_id"].to_list() == ["clone-x"] * 2
     assert out["queries"]["pair_id"].to_list() == ["cell-a", "cell-b"]
     if complete:
-        assert core[0][1]["clone_id"].n_unique() == 2
+        assert next(raw for a, raw in core if a.locus == "paired")["clone_id"].n_unique() == 2
 
 
 def test_output_paths_cannot_overwrite_inputs(tmp_path, core):
     path = table(tmp_path / 'out.queries.tsv')
     before = path.read_bytes()
     with pytest.raises(ValueError, match='output.*input'):
-        annotate_repertoires(path, reference='unused', output_prefix=tmp_path / 'out')
+        annotate_repertoires(path, reference=REFERENCE, output_prefix=tmp_path / 'out')
     assert path.read_bytes() == before and not core
 
 
@@ -428,7 +426,7 @@ def test_reserved_source_identity_is_rejected_before_service(tmp_path, core, col
     pl.read_csv(path, separator='\t', infer_schema_length=0).with_columns(
         pl.lit('pretend-source').alias(column)).write_csv(path, separator='\t')
     with pytest.raises(ValueError, match='reserved'):
-        annotate_repertoires(path, reference='unused', output_prefix=tmp_path / 'out')
+        annotate_repertoires(path, reference=REFERENCE, output_prefix=tmp_path / 'out')
     assert not core
 
 
@@ -436,7 +434,7 @@ def test_source_generated_metadata_columns_are_preserved(tmp_path, core):
     path = table(tmp_path / 'one.tsv')
     pl.read_csv(path, separator='\t', infer_schema_length=0).with_columns(
         pl.lit('raw-status').alias('status')).write_csv(path, separator='\t')
-    result = annotate_repertoires(path, reference='unused', score_model="kernel", output_prefix=tmp_path / 'out')
+    result = annotate_repertoires(path, reference=REFERENCE, output_prefix=tmp_path / 'out')
     assert result['queries']['status'].to_list() == ['matched']
     assert result['queries']['input_status'].to_list() == ['raw-status']
 
@@ -485,7 +483,7 @@ else:
 def test_all_protected_paths_precede_service(tmp_path, core, role):
     path = table(tmp_path / 'raw.tsv')
     collision = tmp_path / 'out.selection.tsv'
-    kwargs = dict(reference='unused')
+    kwargs = dict(reference=REFERENCE)
     if role == 'reference':
         table(collision)
         kwargs['reference'] = collision
@@ -504,7 +502,7 @@ def test_metadata_reserved_identity_rejected(tmp_path, core):
     path = table(tmp_path / 'one.tsv')
     metadata = pl.DataFrame({'path': [str(path)], 'source_pair_id': ['pretend']})
     with pytest.raises(ValueError, match='reserved identity'):
-        annotate_repertoires(metadata=metadata, reference='unused', output_prefix=tmp_path / 'out')
+        annotate_repertoires(metadata=metadata, reference=REFERENCE, output_prefix=tmp_path / 'out')
     assert not core
 
 
@@ -512,5 +510,5 @@ def test_metadata_reserved_identity_rejected(tmp_path, core):
 def test_invalid_explicit_table_budget_rejected(tmp_path, core, monkeypatch, value):
     monkeypatch.setenv('POLARS_MAX_THREADS', value)
     with pytest.raises(ValueError, match='POLARS_MAX_THREADS'):
-        annotate_repertoires('missing.tsv', reference='unused', output_prefix=tmp_path / 'out')
+        annotate_repertoires('missing.tsv', reference=REFERENCE, output_prefix=tmp_path / 'out')
     assert not core

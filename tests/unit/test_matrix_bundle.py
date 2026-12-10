@@ -22,7 +22,10 @@ def bundle(path, multiplier=1.):
 def test_neutral_bundle_is_exact_for_single_and_paired_native_counts(tmp_path,paired):
     model=bundle(tmp_path/'model')
     q,r=frames(paired)
-    cuts=list(range(0,12001,37))
+    # Ladder in residue ceilings, so it spans the same range on the deployed table.
+    from vdjmatch.match.geometry import distance_units
+    unit=distance_units()[0]
+    cuts=list(range(0,3000*unit+1,max(1,(37*unit)//4)))
     baseline=counts(q,r,cuts,paired,threads=2)
     result=counts(q,r,cuts,paired,threads=2,matrix_bundle=model)
     np.testing.assert_array_equal(result,baseline)
@@ -55,7 +58,7 @@ def test_bundle_rejects_negative_or_unverified_assets(tmp_path):
 def test_cli_explicit_core_preserves_evidence(tmp_path,paired):
     import polars as pl
     from polars.testing import assert_frame_equal
-    from test_kernel_evidence_only import fixture
+    from annotation_inputs_fixture import evidence_inputs as fixture
     from vdjmatch.cli.__main__ import main
     from vdjmatch.match.geometry import _substitution_costs,amino_acids
     sample,reference=fixture(tmp_path,paired)

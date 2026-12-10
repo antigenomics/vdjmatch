@@ -134,7 +134,7 @@ Retained stem4 kernel evidence
      select -> pair -> output;
    }
 
-Use ``annotate --score-model kernel`` for this workflow. Larger
+Use ``vdjmatch evidence`` for this workflow. Larger
 ``kernel_score`` means stronger evidence. A paired score compares both
 chains against the same linked reference receptor. Separate alpha and beta
 scores also use unlinked reference observations. The score is not itself a
@@ -156,12 +156,17 @@ Conditional-rank evidence
      query -> ranks -> censor -> nearest -> result;
    }
 
-This retained alternative measures distance ranks relative to the declared
+This diagnostic measures distance ranks relative to the declared
 background. Component probability bounds belong to their original statistics;
 they do not calibrate the conditional refinement or a selected antigen label.
 
-Legacy scoring routes
----------------------
+Superseded scoring routes
+-------------------------
+
+**These routes are superseded by the VDJmatch score and are not options to choose
+between.** They are drawn here so a measurement that isolates one component can say
+exactly what it ran. Ordinary annotation uses the VDJmatch score; see
+:doc:`score-formalism`.
 
 .. graphviz::
 

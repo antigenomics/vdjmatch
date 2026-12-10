@@ -4,21 +4,21 @@ import pytest
 
 from vdjmatch.match.geometry import precompute_v_loop_distances
 
-DEPLOYED = dict(alphabet="full", matrix="clipped", v_regions="cdr12plus")
+DEPLOYED = dict(alphabet="full", matrix="vdjam", v_regions="cdr12plus")
 
 
 def test_the_score_defaults_are_the_deployed_geometry():
     """If this drifts, every lane constant below silently means something else."""
     deployed = precompute_v_loop_distances(species="human", **DEPLOYED)
-    assert deployed["distance_units"] == (4, 1)
+    assert deployed["distance_units"] == (1453, 1)
 
 
-def test_the_de_novo_table_changes_the_unit_so_the_option_cannot_be_a_silent_default():
-    # vdjam is a graded log-odds table, so one maximal substitution is 1885 native units
-    # rather than 4. Promoting it to a default without rescaling the distance-unit
-    # constants would leave every margin and cap meaning something else.
-    denovo = precompute_v_loop_distances(species="human", matrix="vdjam", v_regions="cdr12-fmu")
-    assert denovo["distance_units"][0] != 4
+def test_a_comparator_table_changes_the_unit_so_it_cannot_be_a_silent_default():
+    # The deployed VDJAM log-odds put one maximal substitution at 1885 native units. A
+    # comparator table has its own scale, so selecting one without rescaling the
+    # distance-unit constants would leave every margin and cap meaning something else.
+    comparator = precompute_v_loop_distances(species="human", matrix="blosum62", v_regions="cdr12-fmu")
+    assert comparator["distance_units"][0] != 1885
 
 
 @pytest.mark.parametrize("option, argument, value", [
@@ -92,15 +92,15 @@ def test_labeled_reference_is_searched_like_the_release_catalogue(tmp_path):
 
 
 # 2026-12-04  The rule must reach EVERY scoring path, not only the neighbourhood one.
-# `_winner_maxima`, `_base_scores` and `_withheld_scores` each built their distance blocks
-# without `distance_options`, so a `--maxima-only` or plain competitive run silently used
-# the built-in clipped geometry whatever `--score-matrix` / `--score-regions` /
-# `--score-position-weighting` named. It stayed invisible while the default was clipped on
-# both sides; 1.5.0 made the default a different table from the one the precomputed V loops
-# carry, and the paired path started raising "precomputed V loops require matching
-# substitution costs". The signature is the contract: every path that opens distance blocks
-# takes the run's rule.
-@pytest.mark.parametrize("function", ["_winner_maxima", "_base_scores", "_withheld_scores"])
+# The competitive route's three entry points each built their distance blocks without
+# `distance_options`, so a run silently used the built-in geometry whatever
+# `--score-matrix` / `--score-regions` / `--score-position-weighting` named. That route is
+# gone, but the contract it broke is the reason this test exists: the signature is the
+# contract, and every path that opens distance blocks takes the run's rule.
+# `_distance_blocks` is the primitive the rule is expanded into, so it takes the options
+# as its own keywords rather than as one mapping; everything above it carries the mapping.
+@pytest.mark.parametrize("function", ["_neighborhood_blocks", "_paired_neighborhood_blocks",
+                                      "_background_distances"])
 def test_every_scoring_path_takes_the_runs_declared_rule(function):
     from inspect import signature
 

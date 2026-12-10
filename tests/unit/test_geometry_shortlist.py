@@ -12,7 +12,8 @@ def test_default_shortlist_radius_uses_selected_matrix(monkeypatch):
         return [],[],[]
     monkeypatch.setattr(geometry.gapblock,'group_audit_batch',capture)
     monkeypatch.setattr(geometry,'_total_distance_options',lambda *a,**k: (['synthetic'],[],{}))
-    for matrix,scale in [('clipped',4),('blosum62',26)]:
+    for matrix in ('vdjam','blosum62'):
+        scale=geometry.distance_units(geometry._substitution_costs('full',matrix))[0]
         shortlist_audit_batch([],[],[],[],matrix=matrix)
         assert captured[-1]==[int(22.5*scale*200)]
 

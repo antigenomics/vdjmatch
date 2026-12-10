@@ -4,13 +4,38 @@ import pytest
 from vdjmatch.match.geometry import distance_matrix, load_v_loops, paired_distance_matrix
 
 
+@pytest.fixture(scope="module")
+def comparator_table(tmp_path_factory):
+    """The external comparator's substitution costs, as an explicit cost table.
+
+    The landmarks below are that implementation's published distances, so reproducing them
+    needs its table: ``min(4, [4 - B62]+)``. The construction belongs to the comparator,
+    not to VDJmatch, so it is written here rather than carried as a selectable option in
+    the package. What these tests check is our IMGT templates, gap handling and rectangular
+    gather against an independent implementation -- not our deployed score, which uses the
+    VDJAM log-odds and is pinned separately.
+    """
+    from seqtree import SubstitutionMatrix
+    from vdjmatch.match.geometry import amino_acids
+
+    b62 = SubstitutionMatrix.blosum62()
+    symbols = [a for a in amino_acids() if a in "ACDEFGHIKLMNPQRSTVWY"]
+    path = tmp_path_factory.mktemp("comparator") / "costs.tsv"
+    with open(path, "w") as fh:
+        fh.write("aa.1\taa.2\tcost\n")
+        for i, a in enumerate(symbols):
+            for c in symbols[i:]:
+                fh.write(f"{a}\t{c}\t{0 if a == c else min(4, max(0, 4 - b62.similarity(a, c)))}\n")
+    return str(path)
+
+
 def test_matrix_rescaling_includes_gaps_and_v_loops(monkeypatch):
     from vdjmatch.match import geometry
     q=['CASSLGQAYEQYF','CASSLGQAWAYEQYF']
     v=['TRBV19*01','TRBV7-9*01']
     baseline=geometry.distance_matrix(q,q,v,v,ctrim=3)
     matrix=geometry._substitution_costs()
-    monkeypatch.setattr(geometry,'_substitution_costs',lambda alphabet='full',matrix_name='clipped':2*matrix)
+    monkeypatch.setattr(geometry,'_substitution_costs',lambda alphabet='full',matrix_name='vdjam':2*matrix)
     np.testing.assert_array_equal(geometry.distance_matrix(q,q,v,v,ctrim=3),2*baseline)
 
 
@@ -19,22 +44,24 @@ def test_short_junction_gap_survives_overlapping_terminal_trims():
     genes = ['TRBV19*01'] * len(seqs)
     total, cdr3 = distance_matrix(seqs, seqs, genes, genes, ctrim=3,
                                   allow_short=True, return_cdr3=True)
-    expected = [[0, 12, 24], [12, 0, 12], [24, 12, 0]]
+    from vdjmatch.match import geometry
+    gap = 3 * geometry.distance_units()[0]
+    expected = [[0, gap, 2 * gap], [gap, 0, gap], [2 * gap, gap, 0]]
     np.testing.assert_array_equal(cdr3, expected)
     np.testing.assert_array_equal(total, expected)
 
 
 
 
-def test_native_matches_geometry3_germline_and_cdr3_oracle():
+def test_native_matches_geometry3_germline_and_cdr3_oracle(comparator_table):
     junctions=['CTSKGMKF','CPNKNINGEEPQLCF','CGNKELKNMHITGNARHAGFF','CSTNRTCCVAFAATHEDQYMWMNQTSYRWF']
     genes=['TRBV19*01','TRBV7-9*01','TRBV5-1*01','TRBV20-1*01']
     expected=[[0,153,239,360],[153,0,214,357],[239,214,0,331],[360,357,331,0]]
-    a=distance_matrix(junctions,junctions,genes,genes,threads=1)
-    b=distance_matrix(junctions,junctions,genes,genes,threads=2)
+    a=distance_matrix(junctions,junctions,genes,genes,threads=1,matrix=comparator_table)
+    b=distance_matrix(junctions,junctions,genes,genes,threads=2,matrix=comparator_table)
     assert np.array_equal(a,expected) and np.array_equal(a,b)
     with pytest.raises(ValueError,match='unknown human V'):
-        distance_matrix(junctions[:1],junctions[:1],['unknown'],genes[:1])
+        distance_matrix(junctions[:1],junctions[:1],['unknown'],genes[:1],matrix=comparator_table)
 
 
 @pytest.mark.parametrize('species,genes,expected',[
@@ -45,23 +72,25 @@ def test_native_matches_geometry3_germline_and_cdr3_oracle():
     ('human',['TRAV1-1*01','TRAV1-2*01','TRAV12-1*01','TRAV14/DV4*01'],
      [[0,118,234,353],[118,0,228,349],[234,228,0,322],[353,349,322,0]]),
 ])
-def test_species_templates_match_installed_oracle(species,genes,expected):
-    # TCRrep 0.3, combo_xcr_2024-03-05.tsv, cpus=1, deduplicate=False.
+def test_species_templates_match_installed_oracle(species,genes,expected,comparator_table):
+    # TCRrep 0.3, combo_xcr_2024-03-05.tsv, cpus=1, deduplicate=False. These are the
+    # comparator's own numbers, so the comparison uses the comparator's table: it checks
+    # that our alignment machinery reproduces it, not that our deployed score equals it.
     # Mouse alpha includes dot/star templates and its29-position alignment.
     seq=['CTSKGMKF','CPNKNINGEEPQLCF','CGNKELKNMHITGNARHAGFF','CSTNRTCCVAFAATHEDQYMWMNQTSYRWF']
-    assert np.array_equal(distance_matrix(seq,seq,genes,genes,species=species),expected)
+    assert np.array_equal(distance_matrix(seq,seq,genes,genes,species=species,matrix=comparator_table),expected)
     # Repeated/out-of-order alleles exercise the small lookup's rectangular gather.
     qi=[3,0,3];ri=[2,0]
     assert np.array_equal(distance_matrix([seq[i] for i in qi],[seq[i] for i in ri],
-        [genes[i].split('*')[0] for i in qi],[genes[i] for i in ri],species=species,threads=2),
+        [genes[i].split('*')[0] for i in qi],[genes[i] for i in ri],species=species,threads=2,matrix=comparator_table),
         np.asarray(expected)[np.ix_(qi,ri)])
 
 
-def test_paired_distance_uses_linked_reference_pairs():
+def test_paired_distance_uses_linked_reference_pairs(comparator_table):
     a='CASSLGQAYEQYF';b='CASSLGRAYEQYF'
     # Each marginal chain has an exact reference; neither linked pair is exact.
     result=paired_distance_matrix([a],[a],[a,b],[b,a],['TRAV1*01'],['TRBV1*01'],
-                                  ['TRAV1*01']*2,['TRBV1*01']*2,species='mouse')
+                                  ['TRAV1*01']*2,['TRBV1*01']*2,species='mouse',matrix=comparator_table)
     assert result.tolist()==[[9,9]]
     with pytest.raises(ValueError,match='linked pair'):
         paired_distance_matrix([a],[],[a],[a],['TRAV1*01'],[],['TRAV1*01'],['TRBV1*01'],species='mouse')
@@ -159,9 +188,9 @@ def test_reference_loop_imputation_retains_known_templates_and_flags_missing():
     assert impute_reference_v_alleles([None], model, locus='TRB')[0].null_count() == 0
 
 
-def test_rhesus_beta_distance_matches_external_landmark():
+def test_rhesus_beta_distance_matches_external_landmark(comparator_table):
     result = distance_matrix(
         ['CAARITGEKLFF'], ['CASSLSRQSNRPQYF'],
-        ['TRBV6-1*01'], ['TRBV14*01'], species='rhesus',
+        ['TRBV6-1*01'], ['TRBV14*01'], species='rhesus', matrix=comparator_table,
     )
     assert result.tolist() == [[166]]

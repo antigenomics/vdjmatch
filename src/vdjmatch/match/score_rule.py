@@ -12,8 +12,8 @@ chains carry a shaped junction term, what the profiles are, and whether the pair
 interface term applies.
 """
 
-#: One maximal substitution in the deployed clipped table. A graded table such as
-#: ``vdjam`` puts the same substitution at 1885, so a distance is only comparable with a
+#: One maximal substitution in the deployed VDJAM table. A graded table such as
+#: ``vdjam`` puts the same substitution at 1,453, so a distance is only comparable with a
 #: published cutoff once it is expressed in this unit.
 DEPLOYED_UNIT = 4
 

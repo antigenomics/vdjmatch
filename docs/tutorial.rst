@@ -115,8 +115,6 @@ Parameters that change the question
      - Restrict to compatible HLA-A*02 annotations at the supplied resolution.
    * - ``--exclude-exact``
      - Remove exact query evidence for a benchmark. Ordinary annotation keeps it.
-   * - ``--details``
-     - Use the kernel workflow to export all candidate evidence as well as the selected label.
    * - ``--threads 4``
      - Use a budget of four CPU workers for the same score calculation.
 

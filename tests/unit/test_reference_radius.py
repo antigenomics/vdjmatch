@@ -19,7 +19,10 @@ def test_kneedle_scale_ties_and_no_knee():
 
 
 def test_reference_structure_uses_matrix_units_and_all_keys():
-    distances=np.array([0.,2.,4.,20.,100.,np.nan])
+    # The radius is radius_factor times the deployed residue ceiling, so the distances are
+    # expressed in ceilings rather than raw units and the coverage is scale-independent.
+    unit=geometry.distance_units()[0]
+    distances=np.array([0.,.5,1.,5.,25.,np.nan])*unit
     coverage,shape=geometry.reference_structure(distances,radius_factor=5)
     assert coverage==4/6 and 0<=shape<=1
     costs=geometry._substitution_costs()
@@ -68,7 +71,7 @@ def test_reference_nearest_matches_exhaustive_full_identity_oracle(paired):
     assert np.isnan(geometry.reference_nearest_distances(lone, paired=paired)).all()
 
 
-@pytest.mark.parametrize('matrix', ['clipped', 'blosum62'])
+@pytest.mark.parametrize('matrix', ['vdjam'])
 def test_reference_radius_cli_keeps_unresolved_and_no_knee_dispositions(tmp_path, matrix):
     from vdjmatch.cli.__main__ import main
     source = tmp_path/'reference.tsv'
@@ -121,26 +124,26 @@ def test_reference_structure_cli_profiles_compatible_union(tmp_path):
     assert rows['reference_coverage'].to_list()==[0.,1.]
 
 
-def test_reference_radius_cli_uses_selected_matrix_units(tmp_path, monkeypatch):
+def test_reference_radius_cli_uses_the_deployed_matrix_units(tmp_path, monkeypatch):
     import json
     from vdjmatch.cli.__main__ import main
     source, prefix = tmp_path/'reference.tsv', tmp_path/'radius'
     pl.DataFrame({'cdr3': ['CASSLGQAYEQYF', 'CASSLGRAYEQYF', 'CASSIGQAYEQYF'],
         'v': ['TRBV19']*3, 'gene': ['TRB']*3, 'epitope': ['PEPTIDE']*3,
         'species': ['HomoSapiens']*3}).write_csv(source, separator='\t')
-    scale = geometry.distance_units(geometry._substitution_costs(matrix='blosum62'))[0]
+    scale = geometry.distance_units()[0]
     def nearest(frame, **options):
-        assert options['matrix'] == 'blosum62'
+        assert options['matrix'] == 'vdjam'
         assert frame.height == 3
         return np.array([10., 20., 30.])*scale
     monkeypatch.setattr(geometry, 'reference_nearest_distances', nearest)
     monkeypatch.setattr(geometry, 'kneedle_radius', lambda _: 10.*scale)
     assert main(['reference-radius', '--vdjdb', str(source), '--locus', 'TRB',
-        '--matrix', 'blosum62', '--output-prefix', str(prefix)]) == 0
+        '--matrix', 'vdjam', '--output-prefix', str(prefix)]) == 0
     row = pl.read_csv(str(prefix)+'.radii.tsv', separator='\t').row(0, named=True)
     assert row['reference_coverage'] == pytest.approx(2/3)
     assert row['knee_radius_ratio'] == pytest.approx(10/32.5)
     manifest = json.loads(prefix.with_suffix('.manifest.json').read_text())
     assert manifest['structure_features']['matrix_scale'] == scale
-    assert manifest['options']['matrix'] == 'blosum62'
-    assert 'blosum62' in manifest['geometry']
+    assert manifest['options']['matrix'] == 'vdjam'
+    assert 'vdjam' in manifest['geometry']

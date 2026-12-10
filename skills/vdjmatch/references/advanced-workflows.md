@@ -181,7 +181,7 @@ assay labels or epitope lookup. Missing components contribute zero without weigh
 redistribution. `combined_score` retains continuous ranking evidence;
 `combined_call_score` and `combined_status` separately describe weighted hit
 support. Finite prior evidence does not by itself authorize a call. The
-low-level command consumes explicit weights; `annotate --control` derives them
+low-level command consumes explicit weights; `database-evidence --control` derives them
 from the reference and recomputes them for mock references. Input
 scorer/reference/exclusion/null identities must match. Component tails are not
 the final fused P-value.
@@ -573,3 +573,43 @@ TSV. Use each table with the manifest emitted in the same run. Regenerate older
 outputs with the original inputs and options before reducing them with paired-
 score. Equal-tail any-call recipes now pin the VDJdb loader. Refit older recipes
 using the original reference, null inputs and options before applying them.
+
+## Clustering geometry
+
+`vdjmatch cluster --geometry` chooses what the DBSCAN radius is measured in. All three
+read the same `vdjmatch dist` edge table and none adds a parameter.
+
+```bash
+vdjmatch dist cohort.tsv --reference cohort.tsv --species human --locus TRB \
+    --radius 40 --id-col receptor_id --reference-id-col receptor_id --output edges.tsv
+vdjmatch cluster --edges edges.tsv --population cohort.tsv --min-points 4 \
+    --search-radius 40 --output clusters.tsv
+```
+
+- `mutual-reachability` **(default)** raises each pair to the larger of the two points'
+  core distances, HDBSCAN's transform, so one radius acts as a locally adaptive one. That
+  is a receptor catalogue's actual failure mode: median 4-distance spans 3.56× across the
+  29 human TRB MHC II epitopes with at least 30 receptors and only 1.09× across the
+  panel's three labels. `k` is `minPts − 1`, the count that already decides which points
+  are core, so nothing is introduced. Measured at matched retention over 65 (cohort,
+  retention) cells across 13 cohorts it gains 0.0443 adjusted Rand on `raw`, winning 48
+  of 65 cells and 9 of 13 cohorts, for 0.0266 purity.
+- `raw` is the rule's own distance and the preserved baseline: every clustering recorded
+  before 10 December 2026 was read at this geometry.
+- `length-normalised` divides each pair by the mean compared junction length, so the
+  radius is a cost per residue. A point's k-distance rises steeply with junction length
+  (Pearson *r* +0.4398 on the co-staining panel, +0.3047 on VDJdb human TRB MHC II) while
+  the pair distance inside the search radius does not (+0.0903, +0.0363): long junctions
+  are sparser, not scored larger, so one global radius is a harder criterion for them.
+  Normalising drops that correlation to −0.1478 and −0.0281. Name both junction columns
+  for a paired population — both chains are scored, so both count.
+
+Composing the two was measured and **not kept**: it adds 0.0013 adjusted Rand over mutual
+reachability alone and wins fewer than half the cells, which does not earn a second
+transform.
+
+Mutual reachability only ever raises a distance, so it censors the k-distance curve sooner
+than `raw` at the same search radius — 76.3 % of the co-staining panel at radius 24. Build
+the edges wider than a `raw` run would need, and when comparing geometries read them all
+off one edge set or the comparison is not matched. `--search-radius` is converted into the
+chosen geometry's units before it is enforced.

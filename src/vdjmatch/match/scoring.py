@@ -49,8 +49,39 @@ def load_vdjam_penalties() -> np.ndarray:
     matrix = np.array([[sim[a, b] for b in STANDARD_RESIDUES] for a in STANDARD_RESIDUES])
     diagonal = matrix.diagonal()
     costs = (diagonal[:, None] + diagonal[None, :] - 2 * matrix) * DEFAULT_SCALE
+    costs = cysteine_ceiling(costs)
     if not np.isfinite(costs).all() or not np.array_equal(costs, costs.T) or np.any(costs < 0):
         raise ValueError("the empirical VDJAM table must give finite symmetric nonnegative penalties")
+    return costs
+
+
+def ceiling(costs) -> float:
+    """The table's maximum substitution cost: the distance unit the whole geometry uses."""
+    import numpy as np
+
+    off = ~np.eye(len(costs), dtype=bool)
+    return float(costs[off].max())
+
+
+def cysteine_ceiling(costs):
+    """Charge every cysteine substitution the table's ceiling.
+
+    Cysteine is not a CDR3 residue. The loop carries the conserved Cys104 anchor and
+    essentially nothing else, so an internal cysteine is undefined rather than rare, and a
+    free thiol inside the loop breaks it. Exchanging one for any residue -- or any residue
+    for one -- is therefore never conservative, whatever the codon table says about the
+    pair. The ceiling is the largest substitution between two residues that do occur, so
+    this adds no new constant and leaves the unit a measured quantity.
+    """
+    import numpy as np
+
+    c = STANDARD_RESIDUES.index("C")
+    others = [i for i in range(len(STANDARD_RESIDUES)) if i != c]
+    block = costs[np.ix_(others, others)]
+    top = block[~np.eye(len(others), dtype=bool)].max()
+    costs[c, :] = top
+    costs[:, c] = top
+    costs[c, c] = 0.0
     return costs
 
 

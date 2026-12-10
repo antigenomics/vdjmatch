@@ -17,12 +17,46 @@ GRADED_FAMILIES = ('unit', 'v-unit', 'weighted', 'v-weighted')
 #: ``knn-density`` fixes the neighbourhood size and lets the radius move, so two targets
 #: of very different reference counts are asked the same question; every other arm fixes
 #: a hit-defined ball instead. See :mod:`vdjmatch.evalue.knn_density`.
-NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper", "knn-density")
+#: The one scoring route. Ordinary annotation and every benchmark replay score through
+#: this rule; there is no second route to fall back to.
+DEFAULT_NEIGHBORHOOD = "inverse-rank"
+
+#: The V regions the one route scores. This used to be chosen by which route a run took --
+#: ``cdr12`` for the neighbourhood score, ``cdr12plus`` for the competitive one -- so
+#: ordinary annotation and every benchmark were reading different parts of the receptor.
+#: The benchmark replays name their region set explicitly (``cdr12-fmu``); this is what a
+#: run gets when it names none.
+DEFAULT_V_REGIONS = "cdr12"
+
+NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper", "knn-density", "order-statistic")
 
 #: Default neighbourhood size for ``knn-density``: DBSCAN's minPts less the point itself,
 #: the same k the clustering verb selects a radius for, and the smallest k at which a
 #: neighbourhood is more than the single nearest hit.
 KNN_K = 2
+
+#: How the inverse-rank similarity term is placed on a common scale across targets of
+#: unequal reference count. ``none`` leaves the frozen scorer untouched. ``order-statistic``
+#: subtracts the proximity a target of that size yields under the lane's own background
+#: distance distribution, which is what :func:`vdjmatch.evalue.neighborhood.order_statistic_proximity`
+#: returns; the correction is a per-target constant, so ranking *within* one target --
+#: which is what the TCRvdb and measured-NLV curves read -- is unchanged wherever the
+#: whole rank budget is reached.
+NEIGHBORHOOD_CENTRING = ("none", "order-statistic", "standardised", "tail-probability")
+
+#: Observations the smallest order-statistic quantile the rank budget asks for must rest
+#: on. The smallest quantile is ``1 / (N + 1)`` for the largest target, so the number of
+#: background receptors to probe follows from it and the reference size rather than being
+#: chosen: ``probes = MIN_TAIL_SAMPLES * (N + 1) / reference``, within the bounds below.
+MIN_TAIL_SAMPLES = 1000
+MIN_BACKGROUND_PROBES = 64
+MAX_BACKGROUND_PROBES = 2048
+BACKGROUND_SEED = 20261209
+
+#: Prior on which declared target a supported query belongs to. ``catalogue-share`` is
+#: the target's share of the declared reference records, in bits, which is the ordinary
+#: Bayes prior and carries a slope of one bit per doubling of the pool.
+TARGET_PRIORS = ("none", "catalogue-share")
 
 
 @dataclasses.dataclass

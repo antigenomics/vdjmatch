@@ -182,7 +182,7 @@ def test_a_malformed_weight_vector_is_refused():
     from vdjmatch.match.geometry import _substitution_costs, _v_loop_groups, load_v_loops
 
     model = load_v_loops("human")
-    costs = _substitution_costs("full", "clipped")
+    costs = _substitution_costs("full", "vdjam")
     for bad in ([1.0] * 27, [1.0] * 29, [-1.0] + [1.0] * 27, [float("nan")] + [1.0] * 27):
         with pytest.raises(ValueError, match="per aligned V-loop column"):
             _v_loop_groups(GENES, model, costs, column_weights=bad)

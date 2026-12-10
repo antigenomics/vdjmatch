@@ -49,6 +49,15 @@ STANDARD = "ACDEFGHIKLMNPQRSTVWY"
 NEIGHBOURS_PER_CODON = 3 * 3
 #: BLOSUM62 is published in half-bits; keeping the same unit makes the two tables comparable.
 HALF_BITS = 2
+#: Units per bit for the deployed codon table. Half-bits is the BLOSUM convention and is the
+#: right unit for *printing* a comparison with BLOSUM62, but it is far too coarse to score
+#: with: the log-odds span about seven bits, so a half-bit grid admits only fourteen distinct
+#: costs and ties 21% of residue pairs into one group. Those ties enter at the bottom of the
+#: score and propagate into distances, ranks and the final call. The criterion is therefore
+#: the empirical table's own resolution -- the smallest power of ten whose largest tied group
+#: falls below VDJAM's 1.8% -- which is 1,000 units per bit, giving 168 distinct costs and a
+#: largest tied group of 1.2%. Nothing about a benchmark enters this choice.
+RESOLVED_SCALE = 1000
 
 
 def _segments(model):
@@ -239,14 +248,21 @@ def cost_table(model, *, scale=HALF_BITS, mutations=1.0):
 
     The cost of exchanging two distinct residues is how far below the most interchangeable
     distinct pair the log-odds places them, in units of ``1/scale`` bits. No cost is
-    clipped, so no pair sits at a ceiling.
+    uncapped, so no pair sits at a ceiling.
     """
+    from .scoring import cysteine_ceiling
+
     scores, _, _ = log_odds(model, mutations=mutations)
     off = ~np.eye(len(STANDARD), dtype=bool)
     if not np.isfinite(scores[off]).all():
         raise ValueError("a residue pair is unreachable in one substitution; costs are unbounded")
-    costs = np.rint(scale * (scores[off].max() - scores)).astype(int)
-    costs[~off] = 0
+    costs = scale * (scores[off].max() - scores)
+    costs[~off] = 0.0
+    # The same cysteine rule the empirical table carries: the codon model says how often a
+    # cysteine codon turns into another, which is a statement about the nucleotides, not
+    # about whether the loop survives. CDR3 has no internal cysteine to speak of, so the
+    # exchange is charged the ceiling here too and the two tables stay comparable.
+    costs = np.rint(cysteine_ceiling(costs)).astype(int)
     if costs.min() < 0:
         raise ValueError("substitution costs must be nonnegative")
     return costs

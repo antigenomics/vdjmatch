@@ -38,7 +38,7 @@ def test_apex_native_symmetry_cdf_and_original_equal_length():
 
 
 def test_exact_and_original_edge_exclusion_retained():
-    from vdjmatch.match.unified import historical_pssm_extension
+    from vdjmatch.match.pssm import historical_pssm_extension
     q='CASSLGQAYEQYF';old=q[:-2]+'AF'
     queries=pl.DataFrame({'query_id':['q','dup'],'cdr3':[q,q],'v':['TRBV19']*2})
     refs=pl.DataFrame({'cdr3':[q,q,old],'v':['TRBV19']*3})

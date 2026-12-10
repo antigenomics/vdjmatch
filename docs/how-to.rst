@@ -6,8 +6,7 @@ Current annotation CLI
 
 ``vdjmatch annotate`` is the current cohort entry point. Its default
 VDJmatch scorer uses the curated reference population and retains exact evidence.
-Choose ``--reference-population all-valid`` for the uncurated reference,
-and select ``--score-model kernel`` to replay a previous kernel result.
+Choose ``--reference-population all-valid`` for the uncurated reference.
 See :doc:`tutorial` and :doc:`examples` for reproducible offline commands.
 
 Use ``--vdjdb reference.tsv`` to score a VDJdb-format custom table with

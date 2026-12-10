@@ -1,6 +1,10 @@
 """Recorded restricted significance profile and CDR3 flooring, synthetic only."""
 import numpy as np
 import polars as pl
+from vdjmatch.match.geometry import distance_units
+
+#: Cutoffs and radii below are expressed in deployed residue ceilings, not raw units.
+_u = distance_units()[0]
 import pytest
 from seqtree import SubstitutionMatrix, gapblock
 from vdjmatch.match import geometry as td
@@ -34,7 +38,7 @@ def frames(paired):
     return q,r
 
 
-@pytest.mark.parametrize('matrix',['clipped','blosum62'])
+@pytest.mark.parametrize('matrix',['vdjam','blosum62'])
 @pytest.mark.parametrize('paired',[False,True])
 def test_trimmed_profile_exact_native_boundaries_context_and_threads(matrix,paired):
     q,r=frames(paired);context=td.precompute_v_loop_distances(matrix=matrix,v_regions='cdr12')
@@ -69,7 +73,7 @@ def test_rounding_before_v_and_stem_offsets_on_a_genuine_residual():
         if (2*int(costs[symbols.index('A'),symbols.index(a)])*w)%200)
     q='CAA'+'A'*7+'AAF';r=q[:site+3]+aa+q[site+4:]
     context=td.precompute_v_loop_distances()
-    oracle=recorded_distance([q],[r],['TRBV19'],['TRBV7-9'],'clipped',context)[0,0]
+    oracle=recorded_distance([q],[r],['TRBV19'],['TRBV7-9'],'vdjam',context)[0,0]
     assert raw%200 and 3*(raw//200)<3*raw/200
     cuts=[int(200*oracle)-1,int(200*oracle)]
     iterator=td.grouped_total_distance_count_batch(pl.DataFrame({'seq0':[q],'v0':['TRBV19']}),
@@ -111,8 +115,9 @@ def test_kernel_selection_forwards_profile_into_actual_native_batch(monkeypatch)
     monkeypatch.setattr(td,'grouped_total_distance_count_batch',capture)
     groups=[({'epitope':epitope},q,r.filter(pl.col('epitope')==epitope)) for epitope in ('A','B')]
     state,hit_ids=grouped_kernel_selection(q,r,groups,query_keys=['cdr3','_allele'],
-        search_keys=['cdr3','_allele'],paired=False,cutoffs=[0,10,30,100,300],
-        radius=100,kernel_scale=90,scorer='v-bounded',ctrim=3,stem_depth=4,
+        search_keys=['cdr3','_allele'],paired=False,
+        cutoffs=[c*_u for c in (0,10,30,100,300)],
+        radius=22.5*_u,kernel_scale=22.5*_u,scorer='v-bounded',ctrim=3,stem_depth=4,
         position_weighting='significance-trimmed')
     assert calls==['significance-trimmed']
     assert sorted(state['query_id'].to_list())==[0,1]

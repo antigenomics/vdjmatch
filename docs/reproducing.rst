@@ -59,7 +59,7 @@ The map
      - One batched search per population, at the radius the row names.
    * - Figure 7
      - none
-     - Retrieval under an alternative substitution matrix is an analysis script,
+     - Retrieval under an ablation substitution matrix is an analysis script,
        ``matrix_retrieval.py``, against the installed package; ``score`` has no option
        that selects the matrix. The structural contact counts are a separate tabulation.
    * - Supplementary Table S1 (eligibility)

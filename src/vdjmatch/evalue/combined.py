@@ -150,7 +150,7 @@ def calibrate_combined(queries, reference, raw_control, *, species, locus, repli
     model_context['_prior_counts'] = _prepare_prior_background(model_context['prior_background'])
     if 'v_loop_distances' not in model_context:
         model_context['v_loop_distances'] = {matrix: precompute_v_loop_distances(species=species,
-            alphabet='full', matrix=matrix, v_regions='cdr12plus') for matrix in ('clipped', 'blosum62')}
+            alphabet='full', matrix=matrix, v_regions='cdr12plus') for matrix in ('vdjam',)}
     def components(q, model):
         return score_components(q, model, model_context, species=species, locus=locus,
             threads=threads, exclude_exact=exclude_exact,_bank=True)

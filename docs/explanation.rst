@@ -15,6 +15,22 @@ MHC restriction, ``score``, ``tied``, and ``selection_status``. A finite
 ``ranked_evidence`` marks a resolved ranking. Calibrated decisions appear
 separately in ``call_status``.
 
+A tied query is reported **once per matched target**, not withheld. Which of
+several equally supported peptide-MHC targets matters is the reader's question --
+they may be filtering by peptide, by HLA restriction, or by how deep the reference
+behind each target is -- and an annotation that answers "ambiguous" while naming
+nothing cannot be filtered at all. ``selection_status`` still reads ``ambiguous``
+on those rows, so a caller that wants exactly one row per query can drop them.
+``maxima.tsv`` carries the same information in one row: ``target`` names a winner
+only when it is unique, while ``targets`` lists every target holding the maximum,
+separated by semicolons.
+
+One peptide-MHC written at two field resolutions is **not** a tie. A target
+deposited under ``HLA-B*07`` and under ``HLA-B*07:02`` is one restriction at two
+levels of detail, and since the score is a function of the reference pool the two
+spellings are bound to agree; the refined spelling is reported and ``tied`` stays
+false. A tie therefore always means two genuinely different peptide-MHC targets.
+
 .. list-table:: Previous kernel annotation output
    :header-rows: 1
 
@@ -215,7 +231,8 @@ Retained methods
 ``match`` exposes an earlier scoring model. Its reference-count, density and
 probability fields have their own definitions.
 Their field definitions are in ``vdjmatch COMMAND --help``; :doc:`scoring` covers
-the current kernel and the retained alternative formulas.
+the current kernel and the diagnostic formulas, which are not options to
+weigh against it.
 
 Benchmark interpretation
 ------------------------

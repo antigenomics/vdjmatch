@@ -5,6 +5,7 @@ are exercised together: a distance plane whose radius is known, then DBSCAN over
 every selection rule and every refusal the knee can raise. 2026-12-04.
 """
 import re
+from types import SimpleNamespace
 
 import polars as pl
 import pytest
@@ -32,9 +33,18 @@ def test_static_source_precision_reaches_dist_score_and_exact_radius(tmp_path, c
     options = ["--locus", "TRB", "--species", "human", "--threads", "1",
                "--score-position-weighting", "uniform"]
     # A/D has a negative source similarity and a fractional, positive Gram penalty.
+    #
+    # The oracle takes the unit from the *continuous* context, which is the one the
+    # deployed float64 path scores with and which keeps the exact ceiling. The integer
+    # table's unit is that value rounded onto the int32 grid the counting kernel needs;
+    # asserting against it would pin the float path to the other path's rounding.
+    from vdjmatch.match.geometry import precompute_v_loop_distances
+
+    unit = precompute_v_loop_distances(species="human", matrix="vdjam",
+                                       continuous_vdjam=True)["distance_units"][0]
     native = 3 * load_vdjam_penalties()[STANDARD_RESIDUES.index("A"), STANDARD_RESIDUES.index("D")]
     assert native != 3 * load_vdjam().penalty("A", "D")
-    deployed = native / (1885 / 4)
+    deployed = native / (unit / 4)
     for radius, count in [(deployed, 1), (np.nextafter(deployed, 0), 0)]:
         path = tmp_path / f"distance-{count}.tsv"
         assert main(["dist", str(query), "--reference", str(reference), "--radius", repr(float(radius)),
@@ -43,19 +53,29 @@ def test_static_source_precision_reaches_dist_score_and_exact_radius(tmp_path, c
         assert distances.height == count
         if count:
             assert distances["distance"].item() == deployed
-    released_native = 3 * load_vdjam().penalty("A", "D")
-    for arm, expected in [(["--neighborhood", "inverse-rank"], -deployed), ([], -released_native)]:
-        out = tmp_path / ("neighborhood" if arm else "competitive")
+    # The integer arm reads the one canonical table, which rounds the exact Gram value
+    # once; `load_vdjam().penalty` rounds each similarity first and can land a unit away.
+    from vdjmatch.match.geometry import _substitution_costs
+    from seqtree import amino_acids as _symbols
+
+    table = _substitution_costs()
+    released_native = 3 * int(table[_symbols().index("A"), _symbols().index("D")])
+    # One scoring route: naming the arm explicitly and leaving it to the default are the
+    # same run. The integer table is still reachable as a table -- `released_native` below
+    # is read from it -- but no longer as a second scorer.
+    for arm in (["--neighborhood", "inverse-rank"], []):
+        out = tmp_path / ("named" if arm else "default")
         assert main(["score", str(query), "--vdjdb", str(vdjdb), "--output-dir", str(out), *options, *arm]) == 0
-        assert np.load(out / "base.npz")["base"].item() == expected
-        assert pl.read_csv(out / "maxima.tsv", separator="\t")["score"].item() == expected
+        assert np.load(out / "base.npz")["base"].item() == -deployed
+        assert pl.read_csv(out / "maxima.tsv", separator="\t")["score"].item() == -deployed
         geometry = json.loads((out / "manifest.json").read_text())["score_geometry"]
-        if arm:
-            assert geometry["arithmetic"] == "static source-precision VDJAM, float64"
-            assert geometry["fixed_gap_and_v_loop_scale"] == 1885
-        else:
-            assert geometry["maximum_substitution_cost"] == 1885
-            assert "arithmetic" not in geometry
+        assert geometry["arithmetic"] == "static source-precision VDJAM, float64"
+        assert geometry["fixed_gap_and_v_loop_scale"] == unit
+        # The integer grid rounds that exact ceiling onto itself: one table, two
+        # representations, and only the float one scores.
+        from vdjmatch.match.geometry import distance_units
+
+        assert distance_units()[0] == round(unit)
 
 
 #: Three families of near-identical beta junctions and two singletons far from everything.
@@ -89,7 +109,7 @@ def _edges(tmp_path, population, radius, name="edges.tsv"):
                  "--species", "human", "--locus", "TRB", "--radius", str(radius),
                  "--junction-col", "junction_aa", "--v-col", "v_call",
                  "--id-col", "id", "--reference-id-col", "id",
-                 "--score-matrix", "clipped", "--score-regions", "cdr12",
+                 "--score-matrix", "vdjam", "--score-regions", "cdr12",
                  "--score-position-weighting", "uniform",
                  "--output", str(out)]) == 0
     return out
@@ -181,7 +201,18 @@ def test_a_censored_curve_refuses_a_knee_rather_than_reading_the_cut(tmp_path, c
 
 
 def test_the_knee_names_which_degeneracy_refused_it(tmp_path, capsys):
-    population = _population(tmp_path)
+    """A degenerate k-distance curve must be named, not silently given an eps.
+
+    The planted families no longer produce one: the deployed table resolves 193 distinct
+    substitution costs, so their k-distance curve has a clean knee at every radius. The
+    retired capped table pinned 89.5 % of residue pairs to one cost, which is what used to
+    manufacture the ties this refusal path exists for. A population of identical junctions
+    makes the curve exactly zero regardless of the table.
+    """
+    rows = [{"id": f"D{i}", "junction_aa": "CASSLGQAYEQYF", "v_call": "TRBV7-9*01"}
+            for i in range(8)]
+    population = tmp_path / "degenerate.tsv"
+    pl.DataFrame(rows).write_csv(population, separator="\t")
     edges = _edges(tmp_path, population, 40)
     _refused(capsys, "no knee|exact zeros|straight line",
              lambda: _cluster(tmp_path, population, edges, "--min-points", "2"))
@@ -275,16 +306,16 @@ def test_the_scoring_matrix_reaches_the_native_engine(tmp_path):
     """`--score-matrix` has to be handed to the engine as well as to the prepared
     context, or the two disagree about the table and the engine refuses the mismatch."""
     population = _population(tmp_path)
-    out = tmp_path / "mj.tsv"
+    out = tmp_path / "rearrangement.tsv"
     assert main(["dist", str(population), "--reference", str(population), "--species", "human",
                  "--locus", "TRB", "--junction-col", "junction_aa", "--v-col", "v_call",
-                 "--id-col", "id", "--reference-id-col", "id", "--score-matrix", "mj",
+                 "--id-col", "id", "--reference-id-col", "id", "--score-matrix", "rearrangement",
                  "--output", str(out)]) == 0
-    mj = pl.read_csv(out, separator="\t")
+    arm = pl.read_csv(out, separator="\t")
     deployed = pl.read_csv(_edges(tmp_path, population, 10_000, "deployed.tsv"), separator="\t")
-    assert (mj.filter(pl.col("query") == pl.col("reference"))["distance"] == 0).all()
+    assert (arm.filter(pl.col("query") == pl.col("reference"))["distance"] == 0).all()
     # A different substitution table is a different geometry, not a rescaling of one.
-    assert mj["distance"].to_list() != deployed["distance"].to_list()
+    assert arm["distance"].to_list() != deployed["distance"].to_list()
 
 
 def test_an_explicit_eps_is_still_held_to_the_search_radius(tmp_path, capsys):
@@ -298,3 +329,169 @@ def test_an_explicit_eps_is_still_held_to_the_search_radius(tmp_path, capsys):
     _refused(capsys, "exceeds the search radius",
              lambda: _cluster(tmp_path, population, edges, "--eps", "41",
                               "--search-radius", "40", name="over.tsv"))
+
+
+def test_length_normalisation_makes_one_radius_mean_a_cost_per_residue():
+    import numpy as np
+
+    from vdjmatch.match.cluster import length_normalised
+
+    # Two pairs at the same raw cost, one between short junctions and one between long.
+    # Raw, they are the same neighbour; per residue, the long pair is much the closer.
+    distances = [np.array([12., 12.]), np.array([12.]), np.array([12.])]
+    neighbours = [np.array([1, 2]), np.array([0]), np.array([0])]
+    lengths = np.array([10., 10., 30.])
+    scaled, ids = length_normalised(distances, neighbours, lengths)
+    # Point 0 sees 2 (mean length 20, so 0.6) before 1 (mean length 10, so 1.2), and the
+    # neighbour ids are re-sorted with the values rather than left in the old order.
+    np.testing.assert_allclose(scaled[0], [0.6, 1.2])
+    np.testing.assert_array_equal(ids[0], [2, 1])
+    np.testing.assert_allclose(scaled[2], [0.6])
+
+
+def test_mutual_reachability_only_raises_and_isolates_a_point_of_unmeasurable_density():
+    import numpy as np
+
+    from vdjmatch.match.cluster import mutual_reachability
+
+    # 0 and 1 sit in a dense pocket; 2 reaches 0 at the same raw distance but has no
+    # second neighbour of its own, so its core distance is infinite.
+    distances = [np.array([1., 5.]), np.array([1., 6.]), np.array([5.])]
+    neighbours = [np.array([1, 2]), np.array([0, 2]), np.array([0])]
+    raised, ids = mutual_reachability(distances, neighbours, 2)
+    # core: point 0 -> 5, point 1 -> 6, point 2 -> inf.
+    np.testing.assert_allclose(raised[0], [6., np.inf])
+    np.testing.assert_array_equal(ids[0], [1, 2])
+    assert np.isinf(raised[2]).all()
+    # The transform never lowers a distance, which is why an eps inside the raw search
+    # radius still reads a complete neighbourhood.
+    for before, after in zip(distances, raised):
+        assert (np.sort(after) >= np.sort(before)).all()
+
+
+def test_the_cluster_verb_reports_which_geometry_resolved_the_radius(tmp_path, capsys):
+    import numpy as np
+    import polars as pl
+
+    from vdjmatch.cli.cluster import main
+
+    # Two tight triples far apart, the second written with junctions three times longer.
+    points = [("a", "CASSLF"), ("b", "CASSLY"), ("c", "CASSLW"),
+              ("d", "CASSLFCASSLFCASSLF"), ("e", "CASSLYCASSLFCASSLF"),
+              ("f", "CASSLWCASSLFCASSLF")]
+    population = tmp_path / "pop.tsv"
+    pl.DataFrame({"receptor_id": [p for p, _ in points],
+                  "junction_aa": [j for _, j in points]}).write_csv(population, separator="\t")
+    rows = []
+    for group in (("a", "b", "c"), ("d", "e", "f")):
+        for one in group:
+            for other in group:
+                if one != other:
+                    rows.append((one, other, 3.))
+    for one in ("a", "b", "c"):
+        for other in ("d", "e", "f"):
+            rows += [(one, other, 20.), (other, one, 20.)]
+    edges = tmp_path / "edges.tsv"
+    pl.DataFrame(rows, schema=["query", "reference", "distance"],
+                 orient="row").write_csv(edges, separator="\t")
+
+    # The radius is given rather than read off a knee: this fixture's k-distance curve is
+    # flat by construction, and what is under test is the geometry and its units. Within
+    # a triple the raw distance is 3 and the compared lengths are 6 and 18, so the same
+    # separation sits at 5 raw units and at 0.6 units per residue.
+    labels = {}
+    for geometry, eps in (("raw", 5.), ("length-normalised", .6),
+                          ("mutual-reachability", 5.)):
+        out = tmp_path / f"{geometry}.tsv"
+        main(SimpleNamespace(edges=edges, population=population, id_col="receptor_id",
+                             geometry=geometry, junction_col="junction_aa",
+                             alpha_junction_col=None, min_points=3, max_censored=0.5,
+                             eps_factor=None, eps=eps, search_radius=24., output=out))
+        assert f"dbscan[{geometry}]" in capsys.readouterr().out
+        table = pl.read_csv(out, separator="\t")
+        labels[geometry] = {r["receptor_id"]: r["cluster"] for r in table.iter_rows(named=True)}
+    # Every geometry keeps the two triples apart; what differs is the unit the radius is
+    # quoted in, so the grouping is the invariant worth pinning. Under the raw distance
+    # the per-residue radius 0.6 would have merged everything, which is the point.
+    for geometry, found in labels.items():
+        assert len(found) == 6, geometry
+        assert found["a"] == found["b"] == found["c"], geometry
+        assert found["d"] == found["e"] == found["f"], geometry
+        assert found["a"] != found["d"], geometry
+
+
+def test_a_normalised_radius_is_held_to_the_search_radius_in_its_own_units(tmp_path):
+    import polars as pl
+
+    from vdjmatch.cli.cluster import main
+
+    population = tmp_path / "pop.tsv"
+    pl.DataFrame({"receptor_id": ["a", "b"],
+                  "junction_aa": ["CASSLF", "CASSLFCASSLFCASSLF"]}).write_csv(
+        population, separator="\t")
+    edges = tmp_path / "edges.tsv"
+    pl.DataFrame([("a", "b", 3.), ("b", "a", 3.)],
+                 schema=["query", "reference", "distance"],
+                 orient="row").write_csv(edges, separator="\t")
+    # A raw radius of 24 over a longest compared length of 18 admits at most 1.333 units
+    # per residue before a pair the search never returned could fall inside eps.
+    call = dict(edges=edges, population=population, id_col="receptor_id",
+                geometry="length-normalised", junction_col="junction_aa",
+                alpha_junction_col=None, min_points=2, max_censored=0.5,
+                eps_factor=None, search_radius=24., output=tmp_path / "out.tsv")
+    with pytest.raises(ValueError, match=r"length-normalised units, from a raw radius"):
+        main(SimpleNamespace(**call, eps=1.5))
+    main(SimpleNamespace(**call, eps=1.))
+
+
+def test_the_vectorised_dbscan_reproduces_the_reference_scan_label_for_label():
+    import numpy as np
+
+    from vdjmatch.match.cluster import NOISE, dbscan
+
+    def reference(neighbours, indices, eps, k):
+        """The seed-order scan the vectorised form replaces, kept as the oracle."""
+        count = len(neighbours)
+        within = [ids[dist <= eps] for dist, ids in zip(neighbours, indices)]
+        core = np.array([ids.size >= k - 1 for ids in within])
+        labels = np.full(count, NOISE, dtype=np.int64)
+        cluster = 0
+        for seed in range(count):
+            if not core[seed] or labels[seed] != NOISE:
+                continue
+            labels[seed] = cluster
+            frontier = [seed]
+            while frontier:
+                point = frontier.pop()
+                for other in within[point]:
+                    if labels[other] == NOISE:
+                        labels[other] = cluster
+                        if core[other]:
+                            frontier.append(other)
+            cluster += 1
+        return labels
+
+    rng = np.random.default_rng(20261210)
+    for count in (40, 120):
+        # A random symmetric distance with a few tight pockets, so the radius sweep
+        # below walks the whole range from all-noise to one component.
+        raw = rng.random((count, count)) * 10
+        raw = np.minimum(raw, raw.T)
+        centres = rng.choice(count, size=4, replace=False)
+        for centre in centres:
+            members = rng.choice(count, size=8, replace=False)
+            for one in members:
+                for other in members:
+                    raw[one, other] = raw[other, one] = rng.random()
+        np.fill_diagonal(raw, 0.)
+        neighbours, indices = [], []
+        for point in range(count):
+            keep = np.flatnonzero(np.arange(count) != point)
+            order = np.argsort(raw[point, keep], kind="stable")
+            neighbours.append(raw[point, keep][order])
+            indices.append(keep[order])
+        for k in (2, 3, 5):
+            for eps in np.linspace(0.05, 9.5, 25):
+                mine = dbscan(neighbours, indices, float(eps), k)
+                theirs = reference(neighbours, indices, float(eps), k)
+                np.testing.assert_array_equal(mine, theirs, err_msg=f"{count=} {k=} {eps=}")

@@ -64,7 +64,10 @@ def test_grouped_same_v_counts_match_existing_conditional_counts(paired):
     if paired:
         q=q.rename({'seq0':'seq1','v0':'v1'}).with_columns(pl.lit('CAVRDSNYQLIW').alias('seq0'),pl.lit('TRAV12-2*01').alias('v0'))
         r=r.rename({'seq0':'seq1','v0':'v1'}).with_columns(pl.lit('CAVRDSNYQLIW').alias('seq0'),pl.lit('TRAV12-2*02').alias('v0'))
-    cuts=[0,600,6000,48000]
+    # Cuts in residue ceilings: 0, then roughly a third, three and twenty-four ceilings of
+    # weighted CDR3 distance, so the ladder spans the same range on any deployed table.
+    unit=geometry.distance_units()[0]
+    cuts=[0,150*unit,1500*unit,12000*unit]
     for exclude in (False,True):
         options=dict(paired=paired,ctrim=3,v_loop_weight=0,same_v_gene=True,exclude_exact=exclude,
             reference_target_offsets=[0,1,2,3],reference_target_ids=[0,0,0],

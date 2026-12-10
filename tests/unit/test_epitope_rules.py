@@ -1,5 +1,11 @@
 """Independent small dense/serial oracle for joint V-conditioned kernel evidence."""
 import polars as pl
+
+
+def _unit():
+    """The deployed residue ceiling; radii here are expressed in these."""
+    from vdjmatch.match.geometry import distance_units
+    return distance_units()[0]
 import pytest
 from vdjmatch.evalue.epitope_rules import reference_epitope_rules,MOTIFS,IMGT_CLASSES
 
@@ -32,7 +38,7 @@ def test_rules_dense_oracle_with_fixed_models_and_hit_exclusion(paired):
         if paired:
             d=paired_distance_matrix(q['seq0'],q['seq1'],[row['seq0'] for row in same],[row['seq1'] for row in same],q['v0'],q['v1'],[row['v0'] for row in same],[row['v1'] for row in same],ctrim=3,v_loop_weight=0)[0]
         else:d=distance_matrix(q['seq0'],[row['seq0'] for row in same],q['v0'],[row['v0'] for row in same],ctrim=3,v_loop_weight=0)[0]
-        mass=sum(max(0,1-x/90) for x in d)
+        mass=sum(max(0,1-x/(22.5*_unit())) for x in d)
         assert out['rule_'+side+'_spatial_mass'][0]==pytest.approx(mass)
         oracle[side]={'spatial':mass,'distances':d,'same':same,'model_same':model_same,
                       'excluded_v':len(model_same)-len(same)}
@@ -148,13 +154,13 @@ def test_rules_reuse_grouped_curves_and_preserve_chunk_identity(monkeypatch,pair
         r=r.rename({'seq0':'seq1','v0':'v1'}).with_columns(pl.lit('CAVRDSNYQLIW').alias('seq0'),pl.lit('TRAV12-2*01').alias('v0'))
         b=r.head(2)
     q=r.with_row_index('query_id')
-    expected=reference_epitope_rules(q,r,b,paired=paired,exclude_exact=True,radius=89.7)
+    expected=reference_epitope_rules(q,r,b,paired=paired,exclude_exact=True,radius=22.4*_unit())
     calls=[];native=geometry.grouped_total_distance_count_batch
     def one_row(*args,**kwargs):
         calls.append((args,kwargs))
         return native(*args,**(kwargs|{'chunk_size':1}))
     monkeypatch.setattr(geometry,'grouped_total_distance_count_batch',one_row)
-    actual=reference_epitope_rules(q,r,b,paired=paired,exclude_exact=True,radius=89.7)
+    actual=reference_epitope_rules(q,r,b,paired=paired,exclude_exact=True,radius=22.4*_unit())
     assert actual.equals(expected)
     # Conditional curves supply mass and rank; only the unsupported gene needs
     # an unconditional fallback. Shared reference/control keys remain shared.

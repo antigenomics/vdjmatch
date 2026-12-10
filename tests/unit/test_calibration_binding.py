@@ -130,21 +130,18 @@ def test_actual_cli_producers_have_matching_excluded_and_retained_bindings(tmp_p
         MKL_NUM_THREADS='1',OMP_NUM_THREADS='1',OMP_THREAD_LIMIT='1')
     bindings={}
     for exact in ('exclude','retain'):
-        produced=[]
-        for route in ('reference-calls','annotate'):
-            prefix=tmp_path/(route+'-'+exact)
-            args=[sys.executable,'-m','vdjmatch.cli',route,'--vdjdb',str(reference),
-                '--locus','TRB','--threads','1','--reference-population','all-valid',
-                '--output-prefix',str(prefix)]
-            if route=='reference-calls':
-                args+=['--scorer','stem4','--min-target-records','1','--exact-policy',exact]
-            else:
-                args+=[str(query),'--all-targets']
-                if exact=='exclude':args+=['--exclude-exact']
-            result=subprocess.run(args,capture_output=True,text=True,env=environment,timeout=30)
-            assert result.returncode==0,result.stderr
-            manifest=json.loads(Path(str(prefix)+'.manifest.json').read_text())
-            produced.append(calibration.pipeline_binding(manifest))
+        # `annotate` is the VDJmatch score and no longer emits a neighbour manifest, so
+        # reference-calls is the producer this CLI check can run. The neighbour manifest
+        # shape itself is still bound, from `evidence` and `neighbours`.
+        prefix=tmp_path/('reference-calls-'+exact)
+        args=[sys.executable,'-m','vdjmatch.cli','reference-calls','--vdjdb',str(reference),
+            '--locus','TRB','--threads','1','--reference-population','all-valid',
+            '--output-prefix',str(prefix),
+            '--scorer','stem4','--min-target-records','1','--exact-policy',exact]
+        result=subprocess.run(args,capture_output=True,text=True,env=environment,timeout=30)
+        assert result.returncode==0,result.stderr
+        manifest=json.loads(Path(str(prefix)+'.manifest.json').read_text())
+        produced=[calibration.pipeline_binding(manifest)]
         cases=tmp_path/('calibration-'+exact+'.tsv')
         pl.DataFrame(dict(query_id=['positive','null','nohit'],score=[2.,.5,None],
             outcome=['correct','null','null'],null_source=[None,'synthetic','synthetic'])).write_csv(cases,separator='\t')
@@ -160,11 +157,10 @@ def test_actual_cli_producers_have_matching_excluded_and_retained_bindings(tmp_p
         applied=tmp_path/('applied-'+exact+'.tsv')
         result=subprocess.run([sys.executable,'-m','vdjmatch.cli','apply-call-calibration',str(cases),
             '--calibration',str(frozen)+'.calibration.json',
-            '--input-manifest',str(tmp_path/('annotate-'+exact+'.manifest.json')),'--output',str(applied)],
+            '--input-manifest',str(producer),'--output',str(applied)],
             capture_output=True,text=True,env=environment,timeout=30)
         assert result.returncode==0,result.stderr
         assert pl.read_csv(applied,separator='\t')['call_status'].to_list()==['accepted','no_supported_match','no_supported_match']
-        assert produced[0]==produced[1]
         bindings[exact]=produced[0]
     assert bindings['exclude']!=bindings['retain']
     assert bindings['exclude']['geometry']['exclude_exact'] is True

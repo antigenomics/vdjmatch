@@ -57,7 +57,7 @@ def score_directory(directory, scores, *, null_source=None, excluded=False):
     manifest = dict(
         inputs_sha256=dict(reference="reference", queries=directory.name),
         outputs_sha256={name: sha256(directory / name) for name in ("maxima.tsv", "targets.tsv")},
-        score_geometry={"matrix": "clipped"}, species="mouse", exact_hits_excluded=excluded, reference_keys=1,
+        score_geometry={"matrix": "vdjam"}, species="mouse", exact_hits_excluded=excluded, reference_keys=1,
         v_loop_model_sha256="model", source_sha256="scorer", region_weights={"cdr1": 1},
         competitive_rule={"margin": 6}, software={"vdjmatch": "test"}, queries=len(scores),
         null_source=null_source,
@@ -105,33 +105,6 @@ def test_bound_evalue_rejects_tampered_export_and_fold_input(tmp_path):
     manifest.write_text(json.dumps(json.loads(manifest.read_text()) | {"withholding_folds": 1}))
     with pytest.raises(ValueError, match="ordinary score"):
         _source(source)
-
-
-def test_literal_tie_calibration_binds_the_complete_call_policy(tmp_path):
-    from vdjmatch.cli.blast import _calibrate
-
-    null = tmp_path / "null"
-    strict = tmp_path / "strict"
-    score_directory(null, [-24, None, -21], null_source="generated")
-    score_directory(strict, [-24, None, -21], null_source="generated")
-    path = null / "maxima.tsv"
-    table = pl.read_csv(path, separator="\t").with_columns(
-        maximum=pl.Series([-24., -25., -21.]),
-        tied=pl.Series([True, True, False]),
-        tie_resolved=pl.Series([True, False, False]),
-        literal_target=pl.Series(["pMHC", "pMHC", None]),
-    )
-    table.write_csv(path, separator="\t")
-    manifest_path = null / "manifest.json"
-    manifest = json.loads(manifest_path.read_text())
-    manifest.update(tie_policy="literal", literal_tie_min_score=-24)
-    manifest["outputs_sha256"][path.name] = sha256(path)
-    manifest_path.write_text(json.dumps(manifest))
-    frame, binding, source, *_ = _source(null)
-    assert frame["score"].to_list() == [-24, None, -21] and binding["tie_policy"] == "literal"
-    _, strict_binding, *_ = _source(strict)
-    with pytest.raises(ValueError, match="tie and exact-hit policy"):
-        _calibrate(frame, binding, frame, strict_binding, source, .01, .95)
 
 
 def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path, capsys):
@@ -191,7 +164,7 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
     # scale is the default table's, which a named table always sets.
     assert hamming_binding["competitive_rule"]["distance"] == {
         "scoring_geometry": "hamming", "position_weighting": "uniform", "interface_weight": 0.0,
-        "cost_table_scale": pytest.approx(471.25)}
+        "cost_table_scale": pytest.approx(363.25)}
     assert "vdjmatch.match.alignment" in hamming_binding["score_sources_sha256"]
     with pytest.raises(SystemExit) as error:
         cli([*calibrated, str(hamming)])
@@ -317,9 +290,9 @@ def test_neighborhood_cost_table_changes_scores_and_binds_calibration(tmp_path, 
             v_call=pl.col("v"), j_call=pl.col("j"),
         ).write_csv(query, separator="\t")
     # What is under test is that the cost-table path is scale-invariant, not which table
-    # the package ships. The scaled file below is 84 times the `clipped` costs, so the run
-    # it must reproduce names `clipped`; the cost-table runs name no matrix, because a file
-    # and a matrix may not both set the table. 1.5.0 moved the default to `vdjam`.
+    # the package ships. The scaled file below is 84 times the deployed costs, so the run
+    # it must reproduce names the deployed table; the cost-table runs name no matrix,
+    # because a file and a matrix may not both set the table.
     #
     # The weighting is pinned to `uniform` rather than taken from the 1.5.0 default,
     # because the two paths do NOT agree under `ndn`: the per-position weights and the
@@ -332,16 +305,26 @@ def test_neighborhood_cost_table_changes_scores_and_binds_calibration(tmp_path, 
     if locus == "paired":
         command.append("--paired-marginals")
     pairs = list(combinations("ACDEFGHIKLMNPQRSTVWY", 2))
-    blosum = SubstitutionMatrix.blosum62()
+    from vdjmatch.match.geometry import _substitution_costs, amino_acids
+    symbols = amino_acids()
+    deployed = _substitution_costs()
     scaled = tmp_path / "scaled.tsv"
     uniform = tmp_path / "uniform.tsv"
     header = "aa.1\taa.2\tcost\n"
+    unscaled = tmp_path / "unscaled.tsv"
+    unscaled.write_text(header + "".join(
+        f"{a}\t{b}\t{int(deployed[symbols.index(a), symbols.index(b)])}\n" for a, b in pairs
+    ))
     scaled.write_text(header + "".join(
-        f"{a}\t{b}\t{84 * min(4, 4 - blosum.similarity(a, b))}\n" for a, b in pairs
+        f"{a}\t{b}\t{84 * int(deployed[symbols.index(a), symbols.index(b)])}\n" for a, b in pairs
     ))
     uniform.write_text(header + "".join(f"{a}\t{b}\t336\n" for a, b in pairs))
     native, matrix, null = (tmp_path / name for name in ("native", "matrix", "null"))
-    assert cli([*command, "--score-matrix", "clipped", "--output-dir", str(native)]) == 0
+    # Scale invariance is compared between two cost-table runs rather than against a named
+    # table: a cost file carries only the twenty real residues, and the loader rebuilds the
+    # B/Z/X/* rows that the V-loop templates use, so a file cannot reproduce a named table
+    # whose own padding differs. Both runs here take the same rebuilt padding.
+    assert cli([*command, "--neighborhood-cost-table", str(unscaled), "--output-dir", str(native)]) == 0
     assert cli([*command, "--neighborhood-cost-table", str(scaled), "--output-dir", str(matrix)]) == 0
     assert cli([*command, "--neighborhood-cost-table", str(uniform), "--output-dir", str(null),
                 "--maxima-only", "--null-source", "synthetic"]) == 0
@@ -431,8 +414,7 @@ def test_scoped_score_keeps_unsearched_same_peptide_memberships(tmp_path, locus,
     _, scoped_binding, *_ = _source(scoped)
     _, full_binding, *_ = _source(full)
     assert scoped_binding["target_axis_sha256"] != full_binding["target_axis_sha256"]
-    from vdjmatch.cli.score import RULES
-    assert "target_scope" not in RULES[locus]
+    assert "target_scope" not in full_binding["competitive_rule"]
 
 
     pl.concat([selected, selected]).write_csv(p, separator="\t")
@@ -477,20 +459,23 @@ def test_public_blast_requires_the_same_native_scoring_geometry(tmp_path, capsys
              "--reference-format", "labels", "--species", "human", "--locus", "TRB", "--threads", "1",
              "--neighborhood", "inverse-rank", "--maxima-only", "--null-source", "synthetic",
              "--score-position-weighting", "uniform"]
-    for matrix in ("vdjam", "clipped"):
-        assert cli([*score, "--score-matrix", matrix, "--output-dir", str(tmp_path / matrix)]) == 0
-    blast = ["blast", str(tmp_path / "vdjam"), "--target-fpr", ".5", "--confidence", ".9",
+    # There is one substitution table, so the two rules differ in their region set instead:
+    # the contract is that a query and a null scored by different rules cannot calibrate,
+    # whichever rule component differs.
+    for regions in ("cdr12plus", "cdr12-fmu"):
+        assert cli([*score, "--score-regions", regions, "--output-dir", str(tmp_path / regions)]) == 0
+    blast = ["blast", str(tmp_path / "cdr12plus"), "--target-fpr", ".5", "--confidence", ".9",
              "--output-prefix", str(tmp_path / "calls"), "--null-dir"]
     with pytest.raises(SystemExit):
-        cli([*blast, str(tmp_path / "clipped")])
+        cli([*blast, str(tmp_path / "cdr12-fmu")])
     assert "must match in locus, reference, model, scorer" in capsys.readouterr().err
-    assert cli([*blast, str(tmp_path / "vdjam")]) == 0
+    assert cli([*blast, str(tmp_path / "cdr12plus")]) == 0
     calls = pl.read_csv(tmp_path / "calls.calls.tsv", separator="\t")
     assert calls["null_tail_count"].to_list() == [1, 2, 3]
 
     # Two legacy exports can both omit the identity. Equality of missing fields
     # cannot establish that the same geometry produced their scores.
-    path = tmp_path / "vdjam" / "manifest.json"
+    path = tmp_path / "cdr12plus" / "manifest.json"
     manifest = json.loads(path.read_text())
     del manifest["score_geometry"]
     path.write_text(json.dumps(manifest))

@@ -11,7 +11,11 @@ def matrix_source(name):
         SubstitutionMatrix.structural() if name=='mj' else SubstitutionMatrix.pam250())
 
 
-@pytest.mark.parametrize('name,maximum,ac,wd',[('pam250',45,18,35),('mj',20,8,14),('vdjam',1885,655,624)])
+# The deployed vdjam table is no longer the bare Gram transform of its similarities: it
+# carries the cysteine rule and is padded at the ceiling. `test_paper_equations` states
+# that rule in full and `test_substitution_matrices` pins its unit, so the comparators are
+# what is left to check here against the plain unclipped transform.
+@pytest.mark.parametrize('name,maximum,ac,wd',[('pam250',45,18,35),('mj',20,8,14)])
 def test_recorded_unclipped_gram_penalties(name,maximum,ac,wd):
     matrix=matrix_source(name);symbols=amino_acids()
     expected=np.asarray([[max(0,matrix.similarity(a,a)+matrix.similarity(b,b)-2*matrix.similarity(a,b))
@@ -24,8 +28,10 @@ def test_recorded_unclipped_gram_penalties(name,maximum,ac,wd):
     np.testing.assert_array_equal(got,got.T)
     assert not np.diag(got).any()
     assert geometry.distance_units(got)[0]==maximum
-    with pytest.raises(ValueError,match='full alphabet'):
-        geometry._substitution_costs('imgt',name)
+    # The IMGT collapse takes the minimum cost per class block, which is defined for any
+    # cost table, so it is available on every matrix rather than only a capped one.
+    collapsed=geometry._substitution_costs('imgt',name)
+    assert collapsed.shape==got.shape and collapsed.max()<=got.max()
 
 
 @pytest.mark.parametrize('name',['pam250','mj','vdjam'])
@@ -69,11 +75,16 @@ def test_dense_and_native_counts_preserve_high_costs_and_exact_exclusion(name):
         assert counts==expected
 
 
-def test_original_and_selected_matrices_remain_exact():
+def test_the_deployed_and_comparator_matrices_remain_exact():
+    from vdjmatch.match.scoring import STANDARD_RESIDUES, ceiling, load_vdjam_penalties
+
     symbols=amino_acids();blosum=SubstitutionMatrix.blosum62()
-    original=np.asarray([[0 if a==b else max(0,min(4,4-blosum.similarity(a,b)))
-        for b in symbols] for a in symbols],dtype=np.int32)
-    selected=np.asarray([[blosum.penalty(a,b) for b in symbols] for a in symbols],dtype=np.int32)
-    np.testing.assert_array_equal(geometry._substitution_costs(),original)
-    np.testing.assert_array_equal(geometry._substitution_costs('full','blosum62'),selected)
-    assert geometry._substitution_costs('imgt').max()==4
+    comparator=np.asarray([[blosum.penalty(a,b) for b in symbols] for a in symbols],dtype=np.int32)
+    # The deployed table is the canonical penalties over the twenty residues, in place.
+    deployed=geometry._substitution_costs()
+    real=load_vdjam_penalties()
+    index=[symbols.index(a) for a in STANDARD_RESIDUES]
+    np.testing.assert_array_equal(deployed[np.ix_(index,index)],np.rint(real).astype(np.int32))
+    assert deployed.max()==int(round(ceiling(real)))
+    np.testing.assert_array_equal(geometry._substitution_costs('full','blosum62'),comparator)
+    assert geometry._substitution_costs('imgt').max()<=geometry._substitution_costs().max()

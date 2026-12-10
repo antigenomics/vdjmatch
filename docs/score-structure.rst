@@ -578,7 +578,7 @@ is undefined if there is no resolved support anywhere in the profile.
 Use valleys between stable peaks to locate contiguous windows. Retain
 all observed positive scoring sites in their windows.
 
-For the positive sites :math:`j\in R` in one window and clipped substitution
+For the positive sites :math:`j\in R` in one window and VDJAM substitution
 costs :math:`\delta_j`, define
 
 .. math::
@@ -606,18 +606,19 @@ For TRA site :math:`i` and TRB site :math:`j`, estimate :math:`p_{ij}`
 from structures that resolve both positions. Use one interchain
 contact observation per structure and apply the same grouping weights
 used for the receptor contact profiles. If :math:`\delta_{\alpha i}`
-and :math:`\delta_{\beta j}` are clipped mismatch costs between the query
+and :math:`\delta_{\beta j}` are VDJAM mismatch costs between the query
 and one paired-chain reference, the coupled contact cost is
 
 .. math::
 
    C_{\alpha\beta}=
        \frac{\sum_{i,j}p_{ij}\delta_{\alpha i}\delta_{\beta j}}
-            {4\sum_{i,j}p_{ij}}.
+            {c_{\max}\sum_{i,j}p_{ij}}.
 
 The product is zero when either endpoint is unchanged. The divisor
-four is the maximum clipped single-site cost, so
-:math:`0\le C_{\alpha\beta}\le 4` for positive total contact weight.
+:math:`c_{\max}` is the table's maximum single-site cost, reported by
+``distance_units``, so :math:`0\le C_{\alpha\beta}\le c_{\max}` for positive
+total contact weight.
 The coupled term has the same units and range as one site. It supplements the two chain
 distances before the shared paired-chain hit list is ordered. This research
 term uses only verified canonical V-domain sites. Give missing

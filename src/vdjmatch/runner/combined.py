@@ -144,11 +144,11 @@ def _kernel(queries, reference, cases, *, species, threads, paired, exclude_exac
     from ..match.geometry import (resolve_v_alleles, distance_units, _substitution_costs)
     if _impute_v and paired:raise ValueError('production V imputation here requires single-chain axes')
 
-    definitions = [('gapblock','clipped',0),('stem4','blosum62',4)]
+    definitions = [('gapblock','vdjam',0),('stem4','vdjam',4)]
     if not kernels or not set(kernels)<= {'gapblock','stem4'}:
         raise ValueError('unknown kernel selection')
     definitions = [item for item in definitions if item[0] in kernels]
-    model = contexts['clipped' if 'clipped' in contexts else 'blosum62']['model']
+    model = contexts['vdjam']['model']
     if paired:
         q = queries
         r = reference
@@ -252,7 +252,7 @@ def score_components(queries, reference, control, *, species, locus, threads=1,
     declared V/J prior population. The caller supplies either pinned historical
     assets or its one-control context and records that choice; this function
     does not infer a background. Optional ``v_loop_distances`` contains existing
-    clipped/blosum62 model contexts for run-local parameter reuse.
+    VDJAM model contexts for run-local parameter reuse.
 
     ``target_masks`` can restrict requested query/full-pMHC cases while retaining
     the whole reference complement. Pair output keeps linked kernels, both full
@@ -293,7 +293,7 @@ def score_components(queries, reference, control, *, species, locus, threads=1,
     contexts = control.get('v_loop_distances')
     if contexts is None:
         contexts = {matrix: precompute_v_loop_distances(species=organism, alphabet='full', matrix=matrix,
-            v_regions='cdr12plus') for matrix in ('clipped', 'blosum62')}
+            v_regions='cdr12plus') for matrix in ('vdjam',)}
     def metadata(result):
         return result.join(queries.select('query_id', 'pgen_bin'), on='query_id', how='left', validate='m:1',
             maintain_order='left') if 'pgen_bin' in queries.columns else result

@@ -51,16 +51,11 @@ def _amino_acid_joint(pi, bases, translations):
     return (joint + joint.T) / 2
 
 
-def _gram(joint):
-    """Residue Gram costs in bits. Marginal terms in the log odds cancel."""
-    if np.any(joint <= 0) or not np.isfinite(joint).all():
-        raise ValueError("the sense-codon coupling must give positive joint mass to every residue pair")
-    log_joint = np.log2(joint)
-    diagonal = np.diag(log_joint)
-    result = diagonal[:, None] + diagonal[None, :] - 2 * log_joint
-    if result.min() < -1e-8:
-        raise ValueError("the reversible coupling produced a negative residue Gram cost")
-    return np.maximum(result, 0)
+#: The projection of the fitted junction prior. One rule, applied unconditionally:
+#: the endpoint cost is the conditional expected VDJAM loss relative to the pooled loss,
+#: which preserves each empirical substitution cost at the mean context. Named here so the
+#: score manifest and the rule cannot drift apart.
+PROJECTION = "pair-relative-loss"
 
 
 def _empirical_loss(joint, penalties):
@@ -113,7 +108,7 @@ class JunctionPrior:
     """One species and locus, fitted from the original annotated junction count tables."""
 
     @classmethod
-    def from_counts(cls, directory, *, species, locus, projection="pair-relative-loss"):
+    def from_counts(cls, directory, *, species, locus, penalties=None):
         """Read the three sufficient-statistic tables from one junction fitting run."""
         codons, bases, translations = _genetic_code()
         codon_index = {c: i for i, c in enumerate(codons)}
@@ -169,9 +164,9 @@ class JunctionPrior:
                 support[key][context] += count
         if not support:
             raise ValueError(f"no positional counts for {species} {locus}")
-        return cls(joints, context_ids, support, projection=projection)
+        return cls(joints, context_ids, support, penalties=penalties)
 
-    def __init__(self, joints, context_ids, support, *, projection="pair-relative-loss"):
+    def __init__(self, joints, context_ids, support, *, penalties=None):
         from .scoring import load_vdjam_penalties
 
         self.contexts = tuple(context_ids)
@@ -181,29 +176,21 @@ class JunctionPrior:
             key: (np.array(list(counts), dtype=int), np.array(list(counts.values()), dtype=float))
             for key, counts in support.items()
         }
-        if projection not in {"gram", "empirical-loss", "pair-relative-loss"}:
-            raise ValueError("projection must be gram, empirical-loss or pair-relative-loss")
-        self.projection = projection
-        self._penalties = load_vdjam_penalties()
-        mismatches = ~np.eye(len(STANDARD), dtype=bool)
-        pooled = self.amino_acid_joint()
-        if projection == "pair-relative-loss":
-            self._pooled_loss = _empirical_loss(pooled, self._penalties)
-            self.scale = 1.0
-        else:
-            pooled_mean = self.project_cost(pooled)[mismatches].mean()
-            if pooled_mean <= 0:
-                raise ValueError("the pooled residue projection has no positive mismatch loss for scale calibration")
-            self.scale = float(self._penalties[mismatches].mean() / pooled_mean)
+        # The context model and the base table are separate choices. The projection is a
+        # pair-relative *ratio*, so it rescales whichever substitution table the run scores
+        # with; binding it to VDJAM would have made the empirical table the only one the
+        # deployed path could use, and no comparison with the codon table possible.
+        self._penalties = load_vdjam_penalties() if penalties is None else np.asarray(penalties, float)
+        self._pooled_loss = _empirical_loss(self.amino_acid_joint(), self._penalties)
+        self.scale = 1.0
         self._costs = {}
 
     def project_cost(self, joint):
-        """Return the unscaled residue loss matrix for a context-marginalized joint."""
-        if self.projection == "gram":
-            return _gram(joint)
+        """Return the unscaled residue loss matrix for a context-marginalized joint.
+
+        The pair-relative loss is the projection; there is no projection to choose.
+        """
         loss = _empirical_loss(joint, self._penalties)
-        if self.projection == "empirical-loss":
-            return loss
         # A zero pooled loss gives no scale for the conditional contrast. Retain
         # that pair's empirical penalty, including the zero diagonal.
         ratio = np.divide(loss, self._pooled_loss, out=np.ones_like(loss), where=self._pooled_loss > 0)

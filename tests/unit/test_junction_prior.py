@@ -38,7 +38,7 @@ def prior(tmp_path):
     for name, rows in (("codon-origin-counts", codon_rows), ("transitions", transitions),
                        ("position-origin-context", positions)):
         pl.DataFrame(rows).write_csv(tmp_path / f"{name}.tsv", separator="\t")
-    return jp.JunctionPrior.from_counts(tmp_path, species="human", locus="TRB", projection="gram")
+    return jp.JunctionPrior.from_counts(tmp_path, species="human", locus="TRB")
 
 
 def test_coupling_preserves_fitted_amino_acid_marginal():
@@ -49,10 +49,6 @@ def test_coupling_preserves_fitted_amino_acid_marginal():
     np.testing.assert_allclose(joint.T, joint)
     np.testing.assert_allclose(joint.sum(axis=1), pi @ aa)
     assert np.linalg.eigvalsh(joint).min() > 0
-    gram = jp._gram(joint)
-    assert np.all(gram >= 0)
-    np.testing.assert_array_equal(np.diag(gram), 0)
-    assert gram[jp.STANDARD.index("A"), jp.STANDARD.index("W")] > 0
 
 
 def test_time_is_one_expected_actual_change():
@@ -74,8 +70,9 @@ def test_context_mixes_joints_before_scoring(prior):
     expected = np.average(prior.joints[ids], axis=0, weights=counts)
     np.testing.assert_allclose(prior.amino_acid_joint(**base), expected)
     np.testing.assert_allclose(prior.amino_acid_joint(**{**base, "origin_triplet": ("CORE",) * 3}), expected)
-    assert not np.allclose(jp._gram(expected), np.average([jp._gram(prior.joints[i]) for i in ids],
-                                                            axis=0, weights=counts))
+    assert not np.allclose(prior.project_cost(expected),
+                           np.average([prior.project_cost(prior.joints[i]) for i in ids],
+                                      axis=0, weights=counts))
 
 
 def test_endpoint_batch_and_known_nucleotide(prior):
@@ -87,7 +84,7 @@ def test_endpoint_batch_and_known_nucleotide(prior):
     assert not np.allclose(separate[0][1], separate[1][1])  # preceding C or W
     base = dict(length=3, pos=1, previous_aa="C", previous_nt="T", origin_triplet=("N1", "D", "D"))
     nt_rows = prior.endpoint_rows("CLA", junction_nt="TGTCTGGCT", origin_triplets=[None, base["origin_triplet"], None])
-    expected = prior.scale * jp._gram(prior.amino_acid_joint(**base))
+    expected = prior.scale * prior.project_cost(prior.amino_acid_joint(**base))
     np.testing.assert_allclose(nt_rows[1], expected[jp.STANDARD.index("L")])
     ambiguous = prior.endpoint_rows("CLA", junction_nt="TGNCTGGCT")
     np.testing.assert_allclose(ambiguous[1], separate[0][1])
@@ -100,8 +97,10 @@ def test_endpoint_batch_and_known_nucleotide(prior):
 
 
 def test_native_unit_uses_canonical_pooled_costs(prior):
-    pooled_cost = prior.scale * jp._gram(prior.amino_acid_joint())
-    assert pooled_cost[~np.eye(20, dtype=bool)].mean() == pytest.approx(599.8714718249439)
+    # Under the one projection the pooled joint returns the VDJAM penalties themselves.
+    pooled_cost = prior.scale * prior.project_cost(prior.amino_acid_joint())
+    np.testing.assert_array_equal(pooled_cost, prior._penalties)
+    assert pooled_cost[~np.eye(20, dtype=bool)].mean() == pytest.approx(652.4029167931409)
 
 
 def test_contextual_anchor_uses_source_precision_and_preserves_static_scorer(prior):
@@ -110,15 +109,24 @@ def test_contextual_anchor_uses_source_precision_and_preserves_static_scorer(pri
     old = load_vdjam()
     penalties = load_vdjam_penalties()
     assert penalties.dtype == np.float64
+    cysteine = jp.STANDARD.index("C")
     for i, a in enumerate(jp.STANDARD):
         for j, b in enumerate(jp.STANDARD):
             aa, bb, ab = scores[a, a], scores[b, b], scores[a, b]
             assert scores[b, a] == ab
-            assert penalties[i, j] == (aa + bb - 2 * ab) * 100
+            # The Gram transform of the source similarities, except where the cysteine rule
+            # charges the ceiling instead; `old` is the untransformed seqtree matrix and so
+            # still shows the raw value for every pair.
+            if cysteine not in (i, j) or i == j:
+                assert penalties[i, j] == (aa + bb - 2 * ab) * 100
+            else:
+                assert penalties[i, j] == penalties.max()
             assert old.penalty(a, b) == round(aa * 100) + round(bb * 100) - 2 * round(ab * 100)
     np.testing.assert_array_equal(prior._penalties, penalties)
     np.testing.assert_array_equal(penalties.diagonal(), np.zeros(20))
-    assert penalties[jp.STANDARD.index("A"), jp.STANDARD.index("C")] == pytest.approx(655.4106250526274)
+    # A/C is a cysteine exchange, so the rule puts it at the ceiling rather than at its own
+    # Gram value of 655.4106250526274.
+    assert penalties[jp.STANDARD.index("A"), jp.STANDARD.index("C")] == pytest.approx(1453.2629253072748)
     assert old.penalty("A", "C") == 655
 
 
@@ -149,22 +157,33 @@ def test_empirical_loss_point_masses_recover_source_precision_penalties():
     np.testing.assert_array_equal(jp._empirical_loss(joint, penalties), penalties)
 
 
-def test_projection_selects_empirical_loss_after_context_marginalization(prior, tmp_path):
-    coupled = jp.JunctionPrior.from_counts(tmp_path, species="human", locus="TRB", projection="empirical-loss")
-    assert prior.projection == "gram"
-    np.testing.assert_array_equal(coupled.joints, prior.joints)
-    joint = prior.amino_acid_joint(length=3, pos=1, previous_aa="C")
-    np.testing.assert_array_equal(prior.project_cost(joint), jp._gram(joint))
-    expected = coupled.scale * jp._empirical_loss(joint, coupled._penalties)
-    np.testing.assert_allclose(coupled.endpoint_rows("CLA")[1], expected[jp.STANDARD.index("L")])
-    pooled = coupled.scale * coupled.project_cost(coupled.amino_acid_joint())
-    mask = ~np.eye(len(jp.STANDARD), dtype=bool)
-    assert pooled[mask].mean() == pytest.approx(coupled._penalties[mask].mean())
+def test_the_pair_relative_loss_is_the_only_projection(prior, tmp_path):
+    """One projection, applied unconditionally: there is nothing to select."""
+    import inspect
+    assert "projection" not in inspect.signature(jp.JunctionPrior.from_counts).parameters
+    assert "projection" not in inspect.signature(jp.JunctionPrior.__init__).parameters
+    assert not hasattr(jp, "_gram")
+    assert prior.scale == 1
+    # No instance carries a projection to report; the manifest reads the module constant,
+    # so the recorded name and the applied rule cannot drift apart.
+    assert not hasattr(prior, "projection")
+    assert jp.PROJECTION == "pair-relative-loss"
+
+
+def test_the_score_manifest_reports_the_projection_constant():
+    """Regression: the manifest read a per-instance attribute that no longer exists,
+    and no test exercised the --junction-prior CLI path, so it failed only at runtime."""
+    import inspect
+
+    from vdjmatch.cli import score
+
+    source = inspect.getsource(score)
+    assert '"projection": junction_prior.PROJECTION,' in source
+    assert ".projection," not in source
 
 
 def test_pair_relative_loss_recovers_each_pooled_penalty(prior, tmp_path):
     coupled = jp.JunctionPrior.from_counts(tmp_path, species="human", locus="TRB")
-    assert coupled.projection == "pair-relative-loss"
     pooled = coupled.amino_acid_joint()
     np.testing.assert_array_equal(coupled.project_cost(pooled), coupled._penalties)
     assert coupled.scale == 1
@@ -178,6 +197,5 @@ def test_pair_relative_loss_recovers_each_pooled_penalty(prior, tmp_path):
 
 def test_zero_pooled_pair_loss_keeps_original_penalty():
     joint = np.ones((len(jp.STANDARD), len(jp.STANDARD)))
-    fit = jp.JunctionPrior([joint], {("F", "A"): 0}, {(None, None, None): {0: 1}},
-                           projection="pair-relative-loss")
+    fit = jp.JunctionPrior([joint], {("F", "A"): 0}, {(None, None, None): {0: 1}})
     np.testing.assert_array_equal(fit.project_cost(np.eye(len(jp.STANDARD))), fit._penalties)

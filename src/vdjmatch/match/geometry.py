@@ -1,6 +1,6 @@
 """Human, mouse and rhesus alpha/beta junction and V-loop distances using native gap-block scoring.
 
-Reproduces 3*CDR3 + aligned CDR1/CDR2/CDR2.5, using clipped
+Reproduces 3*CDR3 + aligned CDR1/CDR2/CDR2.5, using the VDJAM
 BLOSUM matrix and restricted gap positions. This distance is not calibrated evidence.
 """
 from __future__ import annotations
@@ -10,6 +10,9 @@ from importlib import resources
 
 import numpy as np
 from seqtree import SubstitutionMatrix, amino_acids, gapblock
+
+#: The residues a junction can actually contain; the distance scale is one of these.
+STANDARD_RESIDUES = "ACDEFGHIKLMNPQRSTVWY"
 
 
 def _kneedle_difference(distances):
@@ -130,7 +133,7 @@ def reference_structure(distances, *, radius_factor=22.5, costs=None):
     return coverage, shape
 
 
-def reference_nearest_distances(frame, *, paired=False, species='human', threads=1, ctrim=3, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='clipped',v_loop_distances=None, v_regions=None):
+def reference_nearest_distances(frame, *, paired=False, species='human', threads=1, ctrim=3, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='vdjam',v_loop_distances=None, v_regions=None):
     """Nonexact same-population nearest distances from one native batch.
 
     Input columns are seq0/v0, plus seq1/v1 for linked TRA/TRB. Full junctions
@@ -338,6 +341,11 @@ def _is_cost_table(matrix):
 #: recombination model of that locus. The table is derived from an immutable bundled model
 #: on every call rather than shipped, so there is nothing on disk to go stale.
 REARRANGEMENT_PREFIX = 'rearrangement-'
+#: Every built-in table name. ``vdjam`` is the deployed one; the rest are ablation
+#: comparators and the discrete endpoint of the graded axis. A caller resolving a
+#: ``--matrix`` argument must test against this before treating the string as a file
+#: path, or a file of the same name in the working directory silently wins.
+NAMED_MATRICES = ('vdjam', 'blosum62', 'pam250', 'mj', 'unit')
 #: Each entry is the ``(locus, organism)`` pair :func:`vdjtools.model.load_bundled` takes.
 #: Not the bundled directory name: ``mouse_TRA`` is vdjtools' internal key, and passing it
 #: as ``locus`` builds the key ``MOUSE_TRA``, which resolves only on a case-insensitive
@@ -357,23 +365,21 @@ def _rearrangement_costs(name):
                          + ', '.join(f'{REARRANGEMENT_PREFIX}{s}-{l}'
                                      for s, l in sorted(REARRANGEMENT_MODELS)))
     from vdjtools.model import load_bundled
-    from .rearrangement import STANDARD, cost_table
-    from .scoring import pad_cost_table
-    table = cost_table(load_bundled(bundled[0], organism=bundled[1]))
-    # The padding comes from BLOSUM62 at this table's scale, so every candidate matrix
-    # treats the V-loop template padding identically and a comparison between two of them
-    # isolates the twenty standard residues that are actually being varied.
-    costs = {(a, b): int(table[i, k])
-             for i, a in enumerate(STANDARD) for k, b in enumerate(STANDARD)}
-    return np.asarray(pad_cost_table(costs), dtype=np.int32)
+    from seqtree import amino_acids
+    from .rearrangement import RESOLVED_SCALE, STANDARD, cost_table
+    # Scored at the resolved scale, not the half-bit printing unit, so this table is not
+    # tying a fifth of its residue pairs; and padded with the ceiling, like the empirical
+    # table, so a symbol no junction contains can never set the geometry's distance unit.
+    table = cost_table(load_bundled(bundled[0], organism=bundled[1]), scale=RESOLVED_SCALE)
+    symbols = amino_acids()
+    costs = np.full((len(symbols), len(symbols)), int(table.max()), dtype=np.int32)
+    index = [symbols.index(a) for a in STANDARD]
+    costs[np.ix_(index, index)] = table.astype(np.int32)
+    np.fill_diagonal(costs, 0)
+    return costs
 
 
-def _residue_cost(shortfall, cap):
-    """A nonnegative substitution cost, capped when the table declares a ceiling."""
-    return max(0, shortfall if cap is None else min(cap, shortfall))
-
-
-def _substitution_costs(alphabet='full', matrix='clipped'):
+def _substitution_costs(alphabet='full', matrix='vdjam'):
     """Original costs or their ordered IMGT-class compatibility projection.
 
     Keep raw sequence encodings: zero class cost does not imply raw identity.
@@ -381,15 +387,12 @@ def _substitution_costs(alphabet='full', matrix='clipped'):
     """
     if alphabet not in ('full', 'imgt'):
         raise ValueError('alphabet must be full or imgt')
-    named = ('clipped', 'minmax', 'blosum62', 'pam250', 'mj', 'vdjam', 'unit')
+    named = NAMED_MATRICES
     derived = isinstance(matrix, str) and matrix.startswith(REARRANGEMENT_PREFIX)
     explicit = not derived and matrix not in named and _is_cost_table(matrix)
     if not explicit and not derived and matrix not in named:
-        raise ValueError('matrix must be geometry, minmax, blosum62, pam250, mj, vdjam, unit, '
+        raise ValueError('matrix must be vdjam, blosum62, pam250, mj, unit, '
                          f'{REARRANGEMENT_PREFIX}<species>-<locus> or a cost-table path')
-    blosum_like = matrix in ('clipped', 'minmax')
-    if not blosum_like and alphabet != 'full':
-        raise ValueError('unclipped matrix requires the full alphabet')
     symbols=amino_acids()
     if matrix == 'unit':
         # The discrete end of the family: every non-identity substitution costs the
@@ -406,22 +409,19 @@ def _substitution_costs(alphabet='full', matrix='clipped'):
         from .scoring import load_cost_table
         return np.asarray(load_cost_table(matrix), dtype=np.int32)
     if matrix == 'vdjam':
-        from .scoring import load_vdjam
-        b=load_vdjam()
+        # One derivation, from the one canonical table. seqtree's alphabet carries the
+        # IUPAC ambiguity codes and the stop so an alignment can read any sequence; no
+        # junction contains them, and they take the ceiling rather than a neutral fill,
+        # which previously let an invented (C,B) entry set the whole geometry's unit.
+        from .scoring import ceiling, load_vdjam_penalties, STANDARD_RESIDUES
+        real=load_vdjam_penalties()
+        costs=np.full((len(symbols),len(symbols)),int(round(ceiling(real))),dtype=np.int32)
+        index=[symbols.index(a) for a in STANDARD_RESIDUES]
+        costs[np.ix_(index,index)]=np.rint(real).astype(np.int32)
+        np.fill_diagonal(costs,0)
     else:
-        b=getattr(SubstitutionMatrix, {'clipped':'blosum62', 'minmax':'blosum62',
-                                       'mj':'structural'}.get(matrix,matrix))()
-    if not blosum_like:
-        return np.asarray([[b.penalty(a,c) for c in symbols] for a in symbols],dtype=np.int32)
-    # B* is the largest BLOSUM62 similarity between distinct residues, so the cost of a
-    # substitution is how far BLOSUM62 places that pair below its most interchangeable one,
-    # and the table is integral without rounding. 'clipped' additionally caps the cost at the
-    # offset, which pins every pair BLOSUM62 dislikes by B* or more to one value; 'minmax' is
-    # the same affine map with the cap removed, so nothing sits at the ceiling.
-    offset = max(b.similarity(a,c) for a in symbols for c in symbols if a != c)
-    cap = offset if matrix == 'clipped' else None
-    costs=np.asarray([[0 if a==c else _residue_cost(offset-b.similarity(a,c), cap)
-                       for c in symbols] for a in symbols],dtype=np.int32)
+        b=getattr(SubstitutionMatrix, {'mj':'structural'}.get(matrix,matrix))()
+        costs=np.asarray([[b.penalty(a,c) for c in symbols] for a in symbols],dtype=np.int32)
     if alphabet=='full':return costs
     from ..evalue.epitope_rules import IMGT_CLASSES
     groups={}
@@ -437,17 +437,20 @@ def _substitution_costs(alphabet='full', matrix='clipped'):
 def distance_units(costs=None):
     """Maximum cost and integer quantum of the shared CDR3/V-loop matrix.
 
-    Radius and bin factors use this common distance unit. The default clipped
-    BLOSUM62 unit is 4; the ordinary CDR3 gap cost is three such units.
+    Radius and bin factors use this common distance unit. It is the table's largest
+    substitution -- every cysteine exchange, which VDJAM puts at 1,453 -- and the
+    ordinary CDR3 gap cost is three such units.
     """
     costs=_substitution_costs() if costs is None else costs
+    if not np.isfinite(costs).all() or np.any(costs<0) or np.any(costs!=np.floor(costs)):
+        raise ValueError('substitution matrix requires a finite positive distance scale')
     scale=np.max(costs)
-    if not np.isfinite(costs).all() or np.any(costs<0) or np.any(costs!=np.floor(costs)) or scale<=0:
+    if scale<=0:
         raise ValueError('substitution matrix requires a finite positive distance scale')
     return int(scale),int(np.gcd.reduce(costs[costs>0].astype(np.int64)))
 
 
-def graded_costs(discreteness, alphabet='full', matrix='clipped'):
+def graded_costs(discreteness, alphabet='full', matrix='vdjam'):
     """One axis from the deployed substitution geometry to plain mismatch counting.
 
     ``discreteness`` is a fraction. At 0 the table is the deployed geometry. At 1
@@ -487,7 +490,7 @@ def distance_cutoff(radius):
 
 
 def _cdr3_options(threads=1, costs=None, ctrim=2, v_loop_distances=None):
-    """Native CDR3 geometry; native scores equal2/3 of weighted clipped BLOSUM62 geometry CDR3."""
+    """Native CDR3 geometry; native scores equal2/3 of the weighted VDJAM geometry CDR3."""
     costs=_substitution_costs() if costs is None else costs
     matrix=(v_loop_distances['cdr3_matrix'] if v_loop_distances is not None and costs is v_loop_distances['costs']
             else SubstitutionMatrix.from_similarity((-costs).tolist()))
@@ -499,7 +502,7 @@ def _cdr3_options(threads=1, costs=None, ctrim=2, v_loop_distances=None):
 def _distance_inputs(queries, references, query_v, reference_v, species, threads, ctrim, *, dense=False, v_loop_distances=None, allow_short=False):
     """Shared junction/gene availability contract for dense distances and counts."""
     if isinstance(ctrim,bool) or not isinstance(ctrim,int) or ctrim not in (2,3):
-        raise ValueError('ctrim must be 2 (clipped BLOSUM62 geometry) or 3 (symmetric trim)')
+        raise ValueError('ctrim must be 2 (VDJAM geometry) or 3 (symmetric trim)')
     if isinstance(threads,bool) or not isinstance(threads,int) or threads<1:
         raise ValueError('threads must be positive')
     queries, references, query_v, reference_v = map(list,(queries,references,query_v,reference_v))
@@ -522,7 +525,7 @@ def _distance_inputs(queries, references, query_v, reference_v, species, threads
     return queries, references, model, genes
 
 
-def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='clipped',
+def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='vdjam',
                                 v_regions='cdr12plus', contact_partner=None,
                                 contact_statistic='prevalence', mhc_class=None, continuous_vdjam=False):
     """Exact aligned V-loop costs for reuse within one annotation invocation.
@@ -558,7 +561,20 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='cli
         costs = np.zeros((len(symbols), len(symbols)), dtype=np.float64)
         costs[np.ix_(columns, columns)] = load_vdjam_penalties()
         # G fixes the gap and reporting units independently of the conditional table.
-        units = (1885, None)
+        # One derivation for both paths: the unit is the largest penalty between two real
+        # residues, which VDJAM puts on every cysteine exchange under the cysteine rule.
+        # An internal cysteine is effectively absent from CDR3 -- only the conserved Cys104
+        # anchor -- and a free one breaks the loop, so that substitution is correctly the
+        # ceiling.
+        #
+        # Kept in full float64 precision. This branch scores through
+        # ``gapblock.endpoint_score_matrix``, whose gap placement and returned matrix
+        # retain full precision, so there is nothing here that needs an integer: rounding
+        # the unit to 1453 only put a 0.018 % error into every gap charge and every
+        # reported scale. The integer grid belongs to the *other* branch, where seqtree's
+        # counting kernel takes an int32 matrix and int thresholds, and ``quantum`` is the
+        # step of that grid -- which is why it is ``None`` here.
+        units = (float(np.max(costs[np.ix_(columns, columns)])), None)
         native = {}
     else:
         costs = _substitution_costs(alphabet, matrix)
@@ -629,6 +645,21 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='cli
             'mhc_class':mhc_class,'contact_weights':contact_weights,
             'costs':costs,'loop_costs':loop_costs,'tables':tables,'resolved_calls':_v_allele_lookup(model),
             'distance_units':units, **native}
+
+
+def require_alignment_mode():
+    """Check Python and native support for local/global alignment before reading a cohort.
+
+    Replaces a preset-wide capability check: Smith-Waterman coverage is the one caller,
+    and the thirteen diagnostic geometry presets it also covered are gone.
+    """
+    import inspect
+    method=getattr(gapblock,'grouped_count_batch',None)
+    native=getattr(gapblock,'_GroupedGeometry',None)
+    if method is None or native is None:
+        raise RuntimeError('alignment geometry requires updated Python/native grouped support')
+    if 'alignment_mode' not in inspect.signature(method).parameters or not hasattr(native,'alignment_mode'):
+        raise RuntimeError('alignment geometry requires matching updated Python/native alignment_mode support')
 
 
 def _v_region_context(v_regions, context, species, alphabet, matrix):
@@ -846,7 +877,7 @@ def _trimmed_weight_rows(sequences, profiles, ctrim, *, continuous=False):
     return rows
 
 
-def distance_matrix(queries, references, query_v, reference_v, *, species='human', threads=1, return_cdr3=False, ctrim=2, v_loop_weight=1, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='clipped', v_loop_distances=None, v_regions=None, allow_short=False, query_profiles=None, reference_profiles=None, endpoint_costs=None):
+def distance_matrix(queries, references, query_v, reference_v, *, species='human', threads=1, return_cdr3=False, ctrim=2, v_loop_weight=1, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='vdjam', v_loop_distances=None, v_regions=None, allow_short=False, query_profiles=None, reference_profiles=None, endpoint_costs=None):
     """Junction and V-loop distances in a bounded native batch, maximum64MiB output.
 
     Exact alleles are used; a missing allele suffix explicitly means *01, as in the
@@ -940,22 +971,22 @@ def total_distance_count_batch(queries, references, query_v, reference_v, thresh
                                species='human', threads=1, ctrim=2,
                                position_weighting='uniform', exclude_exact=False, linear_mass=False,
                                query_boundaries=None, reference_boundaries=None, v_loop_weight=1,
-                               same_v_gene=False, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='clipped', shared_thresholds=False, v_loop_distances=None, v_regions=None):
+                               same_v_gene=False, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='vdjam', shared_thresholds=False, v_loop_distances=None, v_regions=None):
     """Count full-junction/V-loop balls without a dense query/reference matrix.
 
     ``thresholds`` contains one integer list per query, in native units200 times
-    the ordinary clipped BLOSUM62 geometry distance. Results preserve threshold order/duplicates.
+    the ordinary VDJAM geometry distance. Results preserve threshold order/duplicates.
     ``shared_thresholds=True`` accepts one flat cutoff list for the whole batch.
     ``uniform`` reproduces distance_matrix with three N-terminal and ctrim (2/3)
     C-terminal positions zero-weighted. ``significance`` instead uses the shipped
     full end-anchored profile, quantized max(1,round(100*w)), including flanks;
     it rejects ctrim3 rather than combining trimming and decay. Both retain the
-    full-coordinate clipped BLOSUM62 geometry moving gap window and linear gap cost12 per residue.
+    full-coordinate VDJAM geometry moving gap window and linear gap cost12 per residue.
 
-    The clipped substitution matrix contributes threefold CDR3 distance; aligned
+    The VDJAM substitution matrix contributes threefold CDR3 distance; aligned
     CDR1/CDR2/CDR2.5 contribute unweighted V-loop distance. Profile weights apply
     only to substitutions, in the symmetric longer-junction frame. Native units
-    stay common: 6*clipped_cost*position_weight, gap2400*length_difference,
+    stay common: 6*vdjam_cost*position_weight, gap2400*length_difference,
     V-offset200*loop_distance. Exact exclusion punctures identical full encoded
     junctions even for different V calls; duplicate references count separately.
     ``ndn`` uses explicit half-open boundaries: weight10 in V/J and100 in NDN;
@@ -993,7 +1024,7 @@ def total_distance_count_batch(queries, references, query_v, reference_v, thresh
 
 
 def shortlist_audit_batch(queries,references,query_v,reference_v,*,radius=None,species='human',
-                          threads=1,ctrim=2,exclude_exact=False,alphabet='full',stem_depth=0,stem_weight=1.0,matrix='clipped',v_loop_distances=None, v_regions=None):
+                          threads=1,ctrim=2,exclude_exact=False,alphabet='full',stem_depth=0,stem_weight=1.0,matrix='vdjam',v_loop_distances=None, v_regions=None):
     """Audit the actual CDR3 ball and unchanged V costs in one native reduction.
 
     The default radius is 22.5 times the selected matrix substitution scale.
@@ -1059,7 +1090,7 @@ def shortlist_audit_batch(queries,references,query_v,reference_v,*,radius=None,s
 
 
 def _total_distance_options(queries,references,query_v,reference_v,species,threads,ctrim,position_weighting,
-                            query_boundaries=None,reference_boundaries=None,v_loop_weight=1,same_v_gene=False,alphabet='full',stem_depth=0,stem_weight=1.0,matrix='clipped',v_loop_distances=None):
+                            query_boundaries=None,reference_boundaries=None,v_loop_weight=1,same_v_gene=False,alphabet='full',stem_depth=0,stem_weight=1.0,matrix='vdjam',v_loop_distances=None):
     """Shared full-coordinate geometry for marginal and linked-pair reductions.
 
     ``query_boundaries``/``reference_boundaries`` carry the per-sequence positional
@@ -1195,10 +1226,10 @@ def paired_total_distance_mass_batch(query_alpha,query_beta,reference_alpha,refe
         query_v_alpha,query_v_beta,reference_v_alpha,reference_v_beta,thresholds,*,
         species='human',threads=1,ctrim=2,exclude_exact=False,position_weighting='uniform',
         query_boundaries_alpha=None,query_boundaries_beta=None,
-        reference_boundaries_alpha=None,reference_boundaries_beta=None,v_loop_weight=1,same_v_gene=False,alphabet='full',stem_depth=0,stem_weight=1.0,matrix='clipped',shared_thresholds=False,v_loop_distances=None, v_regions=None):
+        reference_boundaries_alpha=None,reference_boundaries_beta=None,v_loop_weight=1,same_v_gene=False,alphabet='full',stem_depth=0,stem_weight=1.0,matrix='vdjam',shared_thresholds=False,v_loop_distances=None, v_regions=None):
     """Counts and triangular integer mass for linked alpha+beta total distances.
 
-    Thresholds and masses use native units200 times ordinary clipped BLOSUM62 geometry distance.
+    Thresholds and masses use native units200 times ordinary VDJAM geometry distance.
     Exact exclusion requires both full junctions equal, irrespective of V calls.
     Uniform full-coordinate trim weights reproduce paired_distance_matrix; no
     dense matrix, independent marginal matching or paired control model is added.
@@ -1227,89 +1258,12 @@ def paired_total_distance_mass_batch(query_alpha,query_beta,reference_alpha,refe
         **({'shared_thresholds':True} if shared_thresholds else {}))
 
 
-GEOMETRY_PRESETS=('flank','framev','framemid','framej','freegap','jw','stem4j','jlen','vjlen','norm','jnorm','sw','nw')
-J_GEOMETRY_PRESETS=('jw','stem4j','jlen','vjlen','jnorm')
-
-
-def require_geometry_capabilities(preset, *, paired=False):
-    """Check both wrapper and native fields before reading the requested cohort."""
-    import inspect
-    if preset is None:
-        return
-    if preset not in GEOMETRY_PRESETS:
-        raise ValueError('unknown geometry preset')
-    method=getattr(gapblock,'grouped_paired_sum_count_batch' if paired else 'grouped_count_batch',None)
-    native=getattr(gapblock,'_GroupedGeometry',None)
-    if method is None or native is None:
-        raise RuntimeError('geometry extras require updated Python/native grouped support')
-    parameters=inspect.signature(method).parameters
-    required=[]
-    if preset in ('sw','nw'):
-        required=[('alignment_mode','alignment_mode')]
-    elif preset in ('framev','framemid','framej'):
-        required=[('score_quantum_alpha' if paired else 'score_quantum','score_quantum')]
-        if paired:required += [('gap_prior_alpha','gap_prior'),('gap_prior_beta','gap_prior')]
-    elif preset in J_GEOMETRY_PRESETS:
-        required=[('additional_feature_offsets'+suffix,'additional_features')
-            for suffix in (('_alpha','_beta') if paired else ('',))]
-    if any(parameter not in parameters or not hasattr(native,field) for parameter,field in required):
-        raise RuntimeError('geometry extra requires matching updated Python/native '+preset+' support')
-
-
-def _grouped_preset_options(preset,queries,references,axes,options,context,paired):
-    """Fixed recorded diagnostic recipes; alignment and offsets stay factored."""
-    costs=context['costs'];scale=int(costs.max())
-    if preset in ('sw','nw'):
-        options.update(matrix=SubstitutionMatrix.blosum62(),gap_open=max(1,round(scale/2)),
-            gap_extend=max(1,round(scale/2)),alignment_mode='local' if preset=='sw' else 'global',
-            alignment_scale=600,trim_left=3,trim_right=3)
-        options.pop('gap_prior',None)
-        for suffix in ('_alpha','_beta') if paired else ('',):
-            options.pop('position_weights_by_length'+suffix,None)
-    elif preset=='freegap':
-        options['gap_prior']=lambda i,d,m:0 if not d or 3<=i<=m-d-3 else gapblock.UNREACHABLE
-    for lane,(q,r,qv,rv) in enumerate(axes):
-        suffix=('_alpha','_beta')[lane] if paired else ''
-        if preset in ('framev','framemid','framej'):
-            loci={context['model'][v]['locus'] for v in qv+rv}
-            if len(loci)!=1:
-                raise ValueError('frame geometry requires one locus')
-            column={'TRA':(0,1,3),'TRB':(1,3,6)}[next(iter(loci))][('framev','framemid','framej').index(preset)]
-            # Preserve recorded reversed arguments, scale and trimmed coordinates.
-            prior=gapblock.frame_prior(column,scale)
-            options['gap_prior'+suffix]=lambda i,d,m,prior=prior:(300*prior(i-3,d,m-6)
-                if not d or 3<=i<=m-d-3 else gapblock.UNREACHABLE)
-            options['score_quantum'+suffix]=600
-        if preset=='flank':
-            index={a:i for i,a in enumerate(amino_acids())}
-            def ends(sequences):
-                return [[index[a] for a in s[:3]+s[-3:] for _ in range(2)] for s in sequences]
-            options['feature_offsets'+suffix]=gapblock.PairedFeatureOffsets(
-                ends(q),ends(r),costs.tolist(),weight=18,scale=200)
-        if preset not in J_GEOMETRY_PRESETS:
-            continue
-        jcol='j'+str(lane)
-        if jcol not in queries.columns or jcol not in references.columns:
-            raise ValueError('J geometry requires '+jcol+' on both grouped axes')
-        js=[('' if value is None else value).split('*')[0]
-            for frame in (queries,references) for value in frame[jcol].to_list()]
-        terms=[(js,False)]
-        if preset in ('jlen','vjlen'):terms.append(([len(s) for s in q+r],True))
-        if preset=='vjlen':terms.append(([v.split('*')[0] for v in qv+rv],False))
-        descriptors=[]
-        for values,length_term in terms:
-            keys=list(dict.fromkeys(values));lookup={value:i for i,value in enumerate(keys)}
-            ids=[[lookup[value]]*2 for value in values]
-            distance=(scale*np.abs(np.asarray(keys)[:,None]-np.asarray(keys)[None,:]) if length_term
-                else scale*(np.asarray(keys)[:,None]!=np.asarray(keys)[None,:]))
-            descriptors.append(gapblock.PairedFeatureOffsets(ids[:len(q)],ids[len(q):],distance.tolist(),weight=1,scale=200))
-        options['additional_feature_offsets'+suffix]=descriptors
 
 
 def grouped_total_distance_count_batch(queries, references, thresholds, *, paired=False,
         species='human', threads=1, ctrim=2, v_loop_weight=1, alphabet='full',
-        stem_depth=0, stem_weight=1.0, matrix='clipped', v_loop_distances=None,
-        exclude_exact=False, chunk_size=64, v_regions=None, position_weighting='uniform', position_profile=None, matrix_bundle=None, geometry_preset=None, same_v_gene=False, **memberships):
+        stem_depth=0, stem_weight=1.0, matrix='vdjam', v_loop_distances=None,
+        exclude_exact=False, chunk_size=64, v_regions=None, position_weighting='uniform', position_profile=None, matrix_bundle=None, same_v_gene=False, **memberships):
     """One shared reference traversal with bounded label-count chunks.
 
     Frames use ``seq0/v0`` (TRA for linked pairs) and ``seq1/v1`` (TRB).
@@ -1329,19 +1283,6 @@ def grouped_total_distance_count_batch(queries, references, thresholds, *, paire
     """
     if same_v_gene and any(t>=2**28 for t in thresholds):
         raise ValueError('conditional V thresholds must be below the native group barrier')
-    if same_v_gene and geometry_preset is not None:
-        raise ValueError('conditional V counts do not support geometry presets')
-    if geometry_preset is not None and geometry_preset not in GEOMETRY_PRESETS:
-        raise ValueError('unknown geometry preset')
-    if geometry_preset is not None and (ctrim!=3 or alphabet!='full' or position_weighting!='uniform'):
-        raise ValueError('geometry presets require full alphabet, trim3 and uniform weights')
-    if geometry_preset is not None:
-        matrix='clipped' if geometry_preset in ('freegap','framev','framemid','framej') else 'blosum62'
-        stem_depth=4 if geometry_preset=='stem4j' else 0
-        stem_weight=1.0
-        if v_loop_distances is not None and v_loop_distances.get('matrix')!=matrix:
-            raise ValueError('geometry preset requires matching precomputed matrix')
-    require_geometry_capabilities(geometry_preset,paired=paired)
     v_loop_distances = _v_region_context(v_regions, v_loop_distances, species, alphabet, matrix)
     from seqtree import _core
     if exclude_exact and not getattr(_core, 'exact_exclusion_hits_only', False):
@@ -1351,7 +1292,7 @@ def grouped_total_distance_count_batch(queries, references, thresholds, *, paire
         raise RuntimeError('grouped kernel counts require updated Python/native seqtree support')
     if position_weighting not in ('uniform','significance-trimmed'):
         raise ValueError('grouped position_weighting must be uniform or significance-trimmed')
-    if matrix_bundle is not None and (position_profile is not None or position_weighting!='uniform' or geometry_preset is not None):
+    if matrix_bundle is not None and (position_profile is not None or position_weighting!='uniform'):
         raise ValueError('matrix bundle requires uniform weights and no position profile or geometry preset')
     if position_profile is not None and position_weighting!='uniform':
         raise ValueError('an explicit position profile replaces the significance weights; use uniform')
@@ -1423,8 +1364,6 @@ def grouped_total_distance_count_batch(queries, references, thresholds, *, paire
         lanes=[(context['model'][(qv+rv)[0]]['locus'],q,r,('_alpha','_beta')[i] if paired else '')
                for i,(q,r,qv,rv) in enumerate(axes)]
         apply_bundle(options,matrix_bundle,species,lanes,ctrim)
-    if geometry_preset is not None:
-        _grouped_preset_options(geometry_preset,queries,references,axes,options,context,paired)
     return getattr(gapblock,method)(*native_axes,thresholds,**options,**memberships,
         query_gene_ids=ids[:queries.height],reference_gene_ids=ids[queries.height:],
         exclude_exact=exclude_exact,chunk_size=chunk_size)
@@ -1433,7 +1372,7 @@ def grouped_total_distance_count_batch(queries, references, thresholds, *, paire
 def paired_distance_matrix(query_alpha, query_beta, reference_alpha, reference_beta,
                            query_v_alpha, query_v_beta, reference_v_alpha, reference_v_beta,
                            *, species='human', threads=1, ctrim=2, v_loop_weight=1, alphabet='full',
-                           stem_depth=0, stem_weight=1.0, matrix='clipped',v_loop_distances=None, v_regions=None, allow_short=False,
+                           stem_depth=0, stem_weight=1.0, matrix='vdjam',v_loop_distances=None, v_regions=None, allow_short=False,
                            query_profiles_alpha=None, query_profiles_beta=None,
                            reference_profiles_alpha=None, reference_profiles_beta=None,
                            interface_weight=0.0, endpoint_costs_alpha=None, endpoint_costs_beta=None):

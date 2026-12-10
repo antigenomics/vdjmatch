@@ -6,7 +6,6 @@ from scipy.sparse import coo_matrix
 from seqtree import Index, amino_acids, gapblock
 
 from .. import db
-from ..evalue.competitive import MAX_MIDPOINT_GAP_PER_CHAIN
 from ..evalue.equal_tail import _eligible, _prepare
 from ..evalue.fixed_target import fixed_target_scores
 from ..db.schema import mhc_compatible
@@ -37,15 +36,15 @@ class _PanelScorer:
         _, native_v_cost = context["tables"]["TRB"]
         self.weighted_v = native_v_cost + self.correction
         assert self.weighted_v.min() >= 0
-        from ..cli.score import RULES
-
-        self.rules = RULES["TRB"]
         self.cutoff = cutoff
         self.threads = threads
         self.ref_v = np.searchsorted(self.alleles, self.v)
-        source_bound = max(weight.max() for weight in source_log2 if len(weight))
-        assert self.rules["source_bonus"] >= 0
-        self.radius = -cutoff + MAX_MIDPOINT_GAP_PER_CHAIN * max(0, self.rules["second_hit_gap_weight"]) + self.rules["source_bonus"] * source_bound
+        # The score is the nearest eligible distance negated, so a call at ``cutoff``
+        # needs exactly the ball of radius ``-cutoff``: nothing outside it can change the
+        # nearest hit. The slack this used to carry -- a second-hit gap weight and a
+        # source bonus, both per-lane fitted constants -- existed only to bound how far a
+        # competition hinge could move the score, and went with that route.
+        self.radius = -cutoff
         self.bg_cores = [seq[3:-2] for seq in self.bg_seq]
         self.bg_group_ids = np.searchsorted(self.alleles, self.bg_v).tolist()
         self.bg_group_distances = (2 * native_v_cost).tolist()
@@ -61,7 +60,7 @@ class _PanelScorer:
         off_diag = c[~np.eye(len(c), dtype=bool)]
         self.edit_cost = 3 * min(off_diag[off_diag > 0].min(), context["distance_units"][0])
         assert np.min(np.diag(c)) == np.max(np.diag(c)) == 0
-        assert not np.any((off_diag == 0))  # the clipped repertoire alphabet has no zero-cost substitutions
+        assert not np.any((off_diag == 0))  # the repertoire alphabet has no zero-cost substitutions
         self.budget = max(0, int(np.floor(self.radius / self.edit_cost)))
         cores = [seq[3:-2] for seq in self.junctions]
         self.nonempty = np.flatnonzero([bool(s) for s in cores])
@@ -132,7 +131,7 @@ class _PanelScorer:
         return np.concatenate(batches) if batches else np.empty((0, 2), dtype=np.intp)
 
     def _sparse_competitor(self, query, q_v):
-        radius = self.radius + self.rules["margin_per_chain"]
+        radius = -self.cutoff
         pairs = self._pairs(query, self.bg_cores, self.bg_nonempty, self.bg_index, q_v,
                             self.bg_v_ids, self.bg_offsets / 2, radius)
         nearest = np.full(len(query), np.inf)
@@ -180,8 +179,8 @@ class _PanelScorer:
                     positions = start + eligible[block]
                     native = self._distance([sequences[j] for j in positions], [alleles[j] for j in positions], refs, r_v)
                     delta = self.correction[np.ix_(q_v[positions], self.ref_v[cols])]
-                    args = (native, delta, np.zeros(native.shape, dtype=bool), background[block], self.source_log2[i])
-                    _, result = fixed_target_scores(*args, self.rules, 1)
+                    _, result = fixed_target_scores(native, delta,
+                                                    np.zeros(native.shape, dtype=bool))
                     passed[block, i] = result >= self.cutoff
             yield start + eligible, passed
 

@@ -12,8 +12,8 @@ def register(subparsers):
     p.add_argument('--epitope', action='append')
     p.add_argument('--targets-from-sample', help='profile compatible pMHC unions declared by this AIRR sample')
     p.add_argument('--junction-ends', choices=['trim32', 'trim3'], default='trim3')
-    p.add_argument('--matrix', choices=['clipped', 'blosum62', 'pam250', 'mj', 'vdjam'],
-                   default='clipped', help='shared substitution costs for junctions, V loops and distance units')
+    p.add_argument('--matrix', choices=['vdjam'],
+                   default='vdjam', help='shared substitution costs for junctions, V loops and distance units')
     p.add_argument('--threads', type=cpu_budget, default="0")
     p.add_argument('--knee-floor-factor', type=float, default=.5)
     p.add_argument('--coverage-radius-factor', type=float, default=22.5,
