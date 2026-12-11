@@ -22,6 +22,15 @@ installable, and everything in the 1.6.0 notes below applies to it.
   the query axis and joined onto every row that query owns.
 - `vdjmatch score --withhold-peptides` is gone with the kernel ladder it belonged to; the
   removal is recorded under 1.6.0, where it happened.
+- **Both cluster-selection arms are now measured on every balanced VDJdb lane** — two
+  species, three receptor views, two MHC classes — in one run at this release. Ranking
+  clusters by neighbourhood enrichment raises purity at matched retention in **12 of 12**
+  lanes, by +0.0205 to +0.2500; `--method hdbscan` raises it in **10 of 12**, by +0.0178
+  to +0.2001, and in the other two retains past the reach of the radius ladder it would be
+  compared against. The two lanes quoted in the 1.6.0 notes above were measured on edge
+  lists built before the geometry unit was corrected in that same release, so they are not
+  reproducible at this one; the human TRB MHC II gate gain reads +0.2285 at retention
+  0.1371 here, against +0.1719 there.
 
 ## 1.6.0 — 10 December 2026
 
