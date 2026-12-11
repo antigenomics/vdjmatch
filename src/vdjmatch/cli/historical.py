@@ -15,6 +15,32 @@ def _take_prepared(prepared, queries, reference, counts):
     return prepared.popleft()
 
 
+def _normalised_restrictions(frame, column):
+    """The pool's MHC labels under the comparison convention, nulls retained.
+
+    ``None`` is not a label and never matches, which is what the expression form's
+    ``fill_null(False)`` says; keeping it distinct from the empty string preserves that.
+    """
+    import polars as pl
+
+    return (frame[column].str.strip_chars().str.to_uppercase()
+            .str.replace(r"^HLA-", "").to_list())
+
+
+def _compatible_labels(labels, value):
+    """Which labels intersect ``value`` at the declared field resolution.
+
+    The row-wise form of :func:`vdjmatch.db.schema.mhc_compatible`: a family restriction
+    and a descendant allele are compatible, distinct sibling alleles are not.
+    """
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("MHC compatibility requires a nonempty restriction")
+    selected = value.strip().upper().removeprefix("HLA-")
+    allowed = {selected, *(selected[:i] for i, character in enumerate(selected) if character == ":")}
+    prefix = selected + ":"
+    return [label is not None and (label in allowed or label.startswith(prefix)) for label in labels]
+
+
 def assayed_targets(queries, raw, reference, species):
     """Yield declared target, aligned query rows and compatible reference union.
 
@@ -39,19 +65,33 @@ def assayed_targets(queries, raw, reference, species):
     reference_schema = reference.schema
     partitionable = all(reference_schema.get(column) == pl.String for column in ('epitope', 'mhc_class'))
     reference_parts = None
+    pool_labels = {}
     empty_reference = reference.head(0)
     for key, part in joined.group_by(PMHC, maintain_order=True):
         task = dict(zip(PMHC, key))
         if any(not isinstance(value, str) or not value.strip() for value in key):
             selected = empty_reference
         else:
-            compatible = mhc_compatible('mhc_a', task['mhc_a']) & mhc_compatible('mhc_b', task['mhc_b'])
             if partitionable:
                 if reference_parts is None:
                     reference_parts = reference.partition_by('epitope', 'mhc_class', as_dict=True, maintain_order=True)
-                pool = reference_parts.get((task['epitope'], task['mhc_class']), empty_reference)
-                selected = pool.filter(compatible)
+                pool_key = (task['epitope'], task['mhc_class'])
+                pool = reference_parts.get(pool_key, empty_reference)
+                # The comparison convention -- strip, upper-case, drop an optional
+                # ``HLA-`` prefix -- is a property of the reference column, not of the
+                # target being asked about, so it is derived once per pool instead of
+                # once per target. A human TRB catalogue declares a few thousand targets
+                # over a few hundred pools, and re-deriving the same strings for each of
+                # them was most of what building the catalogue cost.
+                if pool_key not in pool_labels:
+                    pool_labels[pool_key] = tuple(
+                        _normalised_restrictions(pool, column) for column in ('mhc_a', 'mhc_b'))
+                labels_a, labels_b = pool_labels[pool_key]
+                mask = [a and b for a, b in zip(_compatible_labels(labels_a, task['mhc_a']),
+                                                _compatible_labels(labels_b, task['mhc_b']))]
+                selected = pool.filter(pl.Series(mask, dtype=pl.Boolean)) if mask else pool
             else:
+                compatible = mhc_compatible('mhc_a', task['mhc_a']) & mhc_compatible('mhc_b', task['mhc_b'])
                 selected = reference.filter(
                     (pl.col('epitope') == task['epitope']) &
                     (pl.col('mhc_class') == task['mhc_class']) & compatible)

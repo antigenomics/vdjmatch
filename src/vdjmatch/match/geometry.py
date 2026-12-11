@@ -877,7 +877,7 @@ def _trimmed_weight_rows(sequences, profiles, ctrim, *, continuous=False):
     return rows
 
 
-def distance_matrix(queries, references, query_v, reference_v, *, species='human', threads=1, return_cdr3=False, ctrim=2, v_loop_weight=1, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='vdjam', v_loop_distances=None, v_regions=None, allow_short=False, query_profiles=None, reference_profiles=None, endpoint_costs=None):
+def distance_matrix(queries, references, query_v, reference_v, *, species='human', threads=1, return_cdr3=False, ctrim=2, v_loop_weight=1, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='vdjam', v_loop_distances=None, v_regions=None, allow_short=False, query_profiles=None, reference_profiles=None, reference_weights=None, endpoint_costs=None):
     """Junction and V-loop distances in a bounded native batch, maximum64MiB output.
 
     Exact alleles are used; a missing allele suffix explicitly means *01, as in the
@@ -897,6 +897,12 @@ def distance_matrix(queries, references, query_v, reference_v, *, species='human
     untrimmed junctions; 0 (the default) omits the stem term. The returned
     ``cdr3`` matrix under ``return_cdr3`` stays the junction-only distance and never
     carries the stem, which is a joint V-J term rather than a CDR3 alignment cost.
+
+    ``reference_weights`` is the same reference side already trimmed and quantised by
+    :func:`_trimmed_weight_rows`, for a caller that searches one reference set in several
+    query blocks: the rows do not depend on the queries, so deriving them per block was
+    repeating the whole reference side's work once per block. Pass the form that matches
+    the branch -- ``continuous=True`` when ``endpoint_costs`` is given.
 
     ``query_profiles``/``reference_profiles`` give one nonnegative weight per residue of
     each *full* junction -- :func:`regions.ndn_weights` is what produces them. They are
@@ -933,7 +939,9 @@ def distance_matrix(queries, references, query_v, reference_v, *, species='human
     if endpoint_costs is not None:
         if query_profiles is not None or reference_profiles is not None:
             options['query_position_weights'] = _trimmed_weight_rows(queries,query_profiles,ctrim,continuous=True)
-            options['reference_position_weights'] = _trimmed_weight_rows(references,reference_profiles,ctrim,continuous=True)
+            options['reference_position_weights'] = (
+                reference_weights if reference_weights is not None
+                else _trimmed_weight_rows(references,reference_profiles,ctrim,continuous=True))
         cdr3 = gapblock.endpoint_score_matrix(qt, rt, *endpoint_costs, **options)
         cdr3 *= 1.5  # three junction units times the mean of the two endpoint charges
     elif query_profiles is None and reference_profiles is None:
@@ -946,7 +954,8 @@ def distance_matrix(queries, references, query_v, reference_v, *, species='human
         options['gap_open']*=WEIGHT_QUANTUM; options['gap_extend']*=WEIGHT_QUANTUM
         cdr3=np.array(gapblock.score_matrix(
             qt,rt,query_position_weights=_trimmed_weight_rows(queries,query_profiles,ctrim),
-            reference_position_weights=_trimmed_weight_rows(references,reference_profiles,ctrim),
+            reference_position_weights=(reference_weights if reference_weights is not None
+                                        else _trimmed_weight_rows(references,reference_profiles,ctrim)),
             **options),copy=True)
         cdr3//=2*WEIGHT_QUANTUM
         cdr3*=3
@@ -1375,6 +1384,7 @@ def paired_distance_matrix(query_alpha, query_beta, reference_alpha, reference_b
                            stem_depth=0, stem_weight=1.0, matrix='vdjam',v_loop_distances=None, v_regions=None, allow_short=False,
                            query_profiles_alpha=None, query_profiles_beta=None,
                            reference_profiles_alpha=None, reference_profiles_beta=None,
+                           reference_weights_alpha=None, reference_weights_beta=None,
                            interface_weight=0.0, endpoint_costs_alpha=None, endpoint_costs_beta=None):
     """Sum alpha/beta distances against the same ordered reference pairs.
 
@@ -1409,9 +1419,11 @@ def paired_distance_matrix(query_alpha, query_beta, reference_alpha, reference_b
     shared=dict(species=species,threads=threads,ctrim=ctrim,v_loop_weight=v_loop_weight,
                 alphabet=alphabet,stem_depth=stem_depth,stem_weight=stem_weight,matrix=matrix,v_loop_distances=v_loop_distances,allow_short=allow_short)
     out=distance_matrix(qa,ra,qva,rva,query_profiles=query_profiles_alpha,
-                        reference_profiles=reference_profiles_alpha,endpoint_costs=endpoint_costs_alpha,**shared)
+                        reference_profiles=reference_profiles_alpha,reference_weights=reference_weights_alpha,
+                        endpoint_costs=endpoint_costs_alpha,**shared)
     out+=distance_matrix(qb,rb,qvb,rvb,query_profiles=query_profiles_beta,
-                         reference_profiles=reference_profiles_beta,endpoint_costs=endpoint_costs_beta,**shared)
+                         reference_profiles=reference_profiles_beta,reference_weights=reference_weights_beta,
+                         endpoint_costs=endpoint_costs_beta,**shared)
     if interface_weight:
         from .contacts import interface_distance
         costs=_prepared_costs(alphabet,matrix,v_loop_distances)

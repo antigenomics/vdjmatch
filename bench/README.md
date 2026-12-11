@@ -17,3 +17,19 @@ code and prints the number of unordered amino-acid pairs at each exact cost.
 It requires Python 3.10 or later and uses the standard library.
 The [historical generator](https://github.com/antigenomics/vdjmatch/blob/2299423eb52a5a873843e06566f082edb9684f0b/bench/loo_vdjam.py)
 defines the original `codon_dissim` comparator.
+
+## `speed.py` — where the time goes in the CLI
+
+An analysis is a sequence of CLI calls, so "the analysis takes an hour" is always a
+statement about some verb at some input size. `speed.py` times each verb a user runs at
+two sizes and splits the wall time into `fixed + marginal * n`. The split is the point: a
+verb that is nearly all `fixed` is paying to load a reference, and sampling less will not
+help it; a verb that is nearly all `marginal` is doing per-item work, and that is where
+batching pays.
+
+```
+python bench/speed.py --sizes 200 1600 --output bench/out/speed.tsv
+```
+
+Inputs are built fresh on every run from the fetched VDJdb release and the declared AIRR
+control background; nothing persisted is reused, and no scientific benchmark is recomputed.

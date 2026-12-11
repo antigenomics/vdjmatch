@@ -65,11 +65,14 @@ def profiles_or_flat(shaped, junctions, v_calls, locus):
     return ndn_profiles(junctions, v_calls, locus) if shaped else [None] * len(junctions)
 
 
-def block_extras(shaped, chains, *, query=None, reference=None, interface_weight=0.0):
+def block_extras(shaped, chains, *, query=None, reference=None, reference_weights=None,
+                 interface_weight=0.0):
     """The geometry keyword arguments a shaped junction and a paired interface need.
 
     ``query`` and ``reference`` are per-chain profile lists already resolved by
     :func:`profiles_or_flat`; either may be omitted where that side is supplied elsewhere.
+    ``reference_weights`` is the same reference side already trimmed, for a caller that
+    searches one reference set in several query blocks.
     The interface term is a property of two chains together, so it is *absent* on a single
     chain rather than approximated there.
     """
@@ -82,7 +85,10 @@ def block_extras(shaped, chains, *, query=None, reference=None, interface_weight
                    ["query_profiles_alpha", "query_profiles_beta"])[len(chains) - 1]
     reference_names = (["reference_profiles"],
                        ["reference_profiles_alpha", "reference_profiles_beta"])[len(chains) - 1]
-    for names, profiles in ((query_names, query), (reference_names, reference)):
+    weight_names = (["reference_weights"],
+                    ["reference_weights_alpha", "reference_weights_beta"])[len(chains) - 1]
+    for names, profiles in ((query_names, query), (reference_names, reference),
+                            (weight_names, reference_weights)):
         if profiles is None:
             continue
         for name, profile in zip(names, profiles, strict=True):

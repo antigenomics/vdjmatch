@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **A catalogue search no longer recomputes what the query does not change.** Three
+  pieces of the search depend only on the reference and were being derived again for
+  every query block or every declared target: the reference side's trimmed per-residue
+  weight rows, the reference's own MHC labels under the comparison convention, and each
+  restriction pool's background. `vdjmatch score` and `vdjmatch annotate` against the
+  human TRB catalogue fall from 55.8 to 40.8 ms per query, a 27% cut, with every output
+  table byte-identical: the arithmetic is the same arithmetic, done once. `bench/speed.py`
+  is the harness that found it -- it times each verb a user runs at two input sizes and
+  splits the wall time into the part that does not depend on the input and the part that
+  does, which is the split a single total hides.
+
 ## 1.6.1 — 11 December 2026
 
 1.6.0 was tagged but never reached PyPI: its wheel smoke caught the first item below and

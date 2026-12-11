@@ -130,6 +130,32 @@ def _reference_catalogue(raw, model, *, species="mouse", locus="paired", backgro
                       declared_axis=declared_axis)
 
 
+def _pool_index(pool):
+    """A background pool, indexed so that excluding one epitope costs one pass.
+
+    A target's background is its restriction pool minus the rows carrying the target's
+    own epitope, and one pool serves every target that shares its restriction. Filtering
+    the pool once per target re-scanned the same rows a few thousand times on a human TRB
+    catalogue, which was the largest single cost of building one. A reference key
+    survives the exclusion unless the excluded epitope is the only one it carries, so the
+    whole relation is two arrays over the pool's distinct keys.
+    """
+    import numpy as np
+
+    keys = pool["reference_key"].to_numpy()
+    epitopes = pool["epitope"].to_numpy()
+    distinct, epitope_codes = np.unique(epitopes, return_inverse=True)
+    code_of = {epitope: code for code, epitope in enumerate(distinct.tolist())}
+    unique_keys, key_codes = np.unique(keys, return_inverse=True)
+    sole = np.full(unique_keys.size, -1, dtype=np.int64)
+    if unique_keys.size:
+        pairs = np.unique(np.stack([key_codes, epitope_codes]), axis=1)
+        carried = np.bincount(pairs[0], minlength=unique_keys.size)
+        only = carried[pairs[0]] == 1
+        sole[pairs[0][only]] = pairs[1][only]
+    return keys, epitopes, epitope_codes, unique_keys, sole, code_of
+
+
 def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
                allow_empty=False, target_filter=None, declared_axis=None):
     import numpy as np
@@ -151,9 +177,9 @@ def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
     )
     pools = {}
     for a, b, cls in declared.select(restrictions).unique().iter_rows():
-        pools[a, b, cls] = background_rows.get((cls,), rows.head(0)).filter(
+        pools[a, b, cls] = _pool_index(background_rows.get((cls,), rows.head(0)).filter(
             mhc_compatible("mhc_a", a) & mhc_compatible("mhc_b", b)
-        ).select("reference_key", "epitope")
+        ).select("reference_key", "epitope"))
     groups, backgrounds = [], []
     sources = [] if locus == "TRB" else None
     for target, _, selected in assayed_targets(declared.select("query_id"), declared, rows, species):
@@ -164,13 +190,17 @@ def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
                 pl.col("reference_id").drop_nulls().n_unique().alias("sources")).sort("reference_key")
             members = counts["reference_key"].to_numpy()
             sources.append(np.log2(np.maximum(1, counts["sources"].to_numpy())))
-        pool = pools[tuple(target[field] for field in restrictions)]
-        compatible = pool.filter(pl.col("epitope") != target["epitope"])
+        keys, epitopes, epitope_codes, unique_keys, sole, code_of = pools[
+            tuple(target[field] for field in restrictions)]
+        # An epitope the pool does not carry excludes nothing, and -1 marks a key that
+        # carries more than one epitope, so the absent code has to miss both.
+        excluded = code_of.get(target["epitope"], -2)
         groups.append(members)
         if background_memberships:
-            backgrounds.append((compatible["reference_key"].to_numpy(), compatible["epitope"].to_numpy()))
+            kept = epitope_codes != excluded
+            backgrounds.append((keys[kept], epitopes[kept]))
         else:
-            backgrounds.append(compatible["reference_key"].unique().sort().to_numpy())
+            backgrounds.append(unique_keys[sole != excluded])
     return fixed, declared.select(PMHC), groups, backgrounds, sources
 def _regional_corrections(context, locus):
     """How much the scored V-loop term differs from the native unit-weighted sum.
@@ -301,6 +331,7 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     import numpy as np
     from ..evalue.equal_tail import _eligible
     from ..match.geometry import distance_matrix, paired_distance_matrix, static_endpoint_rows
+    from ..match.geometry import _trimmed_weight_rows
     from ..match.score_rule import (block_extras, junction_shaping, loci_for,
                                     profiles_or_flat)
 
@@ -325,6 +356,14 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
                           for c in range(len(chains))]
     priors = context.get("junction_priors")
     continuous = context.get("costs") is not None and context["costs"].dtype.kind == "f"
+    # The reference weights follow from the reference profiles and the trim, and a search
+    # runs one reference set against many query blocks, so trimming them per block
+    # repeated the whole reference side once per block. On a human TRB catalogue that was
+    # the largest single per-query cost in the search.
+    ctrim = native_options.get("ctrim", 2)
+    reference_weights = [_trimmed_weight_rows(refs[c], reference_profiles[c], ctrim,
+                                              continuous=continuous or priors is not None)
+                         for c in range(len(chains))] if any(shaped) else None
     ref_costs = None
     if priors:
         ref_costs = [_endpoint_penalties(priors[lane], refs[c]) for c, lane in enumerate(loci)]
@@ -352,7 +391,7 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
                 shaped, chains, interface_weight=interface_weight,
                 query=[profiles_or_flat(shaped[c], sequences[c], alleles[c], loci[c])
                        for c in range(len(chains))],
-                reference=reference_profiles)
+                reference=reference_profiles, reference_weights=reference_weights)
             if ref_costs is not None:
                 names = ["endpoint_costs"] if len(chains) == 1 else ["endpoint_costs_alpha", "endpoint_costs_beta"]
                 for c, name in enumerate(names):
