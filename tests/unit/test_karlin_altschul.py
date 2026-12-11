@@ -147,3 +147,53 @@ def test_a_missing_junction_column_is_named(tmp_path):
     with pytest.raises(SystemExit):
         main(["matrix-scale", "--matrix", "blosum62", "--junctions", str(junctions),
               "--junction-column", "cdr3", "--output-prefix", str(tmp_path / "x")])
+
+
+def test_a_vdjam_cost_is_two_similarity_units_per_substitution():
+    """The deployed cost and the scale's similarity are not the same currency.
+
+    Karlin-Altschul is solved on the similarity orientation, which is what
+    ``matrix-scale`` reads, while the deployed score carries a cost. VDJAM's cost is
+    ``M(a,b) = S(a,a) + S(b,b) - 2 S(a,b)``, whose two diagonal terms are fixed by the
+    sequences rather than by the alignment, so moving one aligned pair by one similarity
+    unit moves the cost by two. Anything converting the solved root into a rate per
+    distance unit has to halve it, and that factor is invisible in a diff.
+    """
+    import numpy as np
+
+    from vdjmatch.match.geometry import _substitution_costs, amino_acids
+    from vdjmatch.match.rearrangement import STANDARD
+    from vdjmatch.match.scoring import load_vdjam
+
+    table = load_vdjam()
+    similarity = np.array([[table.similarity(a, b) for b in STANDARD] for a in STANDARD], float)
+    full = amino_acids()
+    cost = _substitution_costs("full", "vdjam").astype(float)[
+        np.ix_([full.index(a) for a in STANDARD], [full.index(a) for a in STANDARD])]
+
+    diagonal = np.diag(similarity)
+    expected = np.add.outer(diagonal, diagonal) - 2 * similarity
+
+    # Every exchange involving cysteine is charged the table's ceiling by the cysteine
+    # rule, so those rows and columns are an override of the identity rather than an
+    # instance of it. The identity is the statement about the rest of the table.
+    rest = np.ones(expected.shape, bool)
+    rest[STANDARD.index("C"), :] = rest[:, STANDARD.index("C")] = False
+    # The shipped cost table is integral, so a pair may sit one unit either side.
+    assert np.abs(cost - expected)[rest].max() <= 2
+    assert np.median(np.abs(cost - expected)[rest]) <= 1
+
+    # The same statement at the level the score actually works at. Over an alignment of
+    # two junctions the cost sums to ``sum S(a,a) + sum S(b,b) - 2 sum S(a,b)``, and the
+    # first two terms are fixed by the sequences, so the slope of the summed cost against
+    # the summed similarity is exactly -2. That is the factor any conversion of the
+    # Karlin-Altschul root into a rate per distance unit has to carry.
+    index = {residue: i for i, residue in enumerate(STANDARD)}
+    left = "ASSLGGEEGYTF"
+    for right in ("ASSLGGEEGYTF", "ASSLGGEDGYTF", "ASSLAGEDGYTW", "TSSLAGEDGYTW"):
+        pairs = [(index[x], index[y]) for x, y in zip(left, right, strict=True)]
+        assert all("C" not in (STANDARD[i], STANDARD[j]) for i, j in pairs)
+        summed_cost = sum(cost[i, j] for i, j in pairs)
+        self_scores = sum(similarity[i, i] + similarity[j, j] for i, j in pairs)
+        summed_similarity = sum(similarity[i, j] for i, j in pairs)
+        assert abs(summed_cost - (self_scores - 2 * summed_similarity)) <= 2 * len(pairs)
