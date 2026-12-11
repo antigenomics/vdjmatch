@@ -68,11 +68,16 @@ def test_pool_index_reproduces_the_per_target_background_filter():
         "reference_key": [0, 1, 2, 2, 3, 4, 4],
         "epitope": ["GIL", "NLV", "GIL", "NLV", "ELA", "ELA", "GIL"],
     })
-    keys, epitopes, epitope_codes, unique_keys, sole, code_of = _pool_index(pool)
+    keys, epitopes, epitope_codes, unique_keys, sole, code_of, dropped = _pool_index(pool)
     for excluded in ("GIL", "NLV", "ELA", "LLL"):
         wanted = pool.filter(pl.col("epitope") != excluded)
         code = code_of.get(excluded, -2)
         assert np.array_equal(unique_keys[sole != code],
+                              wanted["reference_key"].unique().sort().to_numpy()), excluded
+        # The same relation as positions in the pool, which is what the native reducer
+        # subtracts from one shared scan instead of filtering the pool per target.
+        positions = dropped.get(code, np.empty(0, dtype=np.uint32))
+        assert np.array_equal(unique_keys[np.setdiff1d(np.arange(unique_keys.size), positions)],
                               wanted["reference_key"].unique().sort().to_numpy()), excluded
         kept = epitope_codes != code
         assert np.array_equal(keys[kept], wanted["reference_key"].to_numpy()), excluded
@@ -80,8 +85,82 @@ def test_pool_index_reproduces_the_per_target_background_filter():
 
 
 def test_pool_index_handles_an_empty_pool():
-    keys, _, epitope_codes, unique_keys, sole, code_of = _pool_index(
+    keys, _, epitope_codes, unique_keys, sole, code_of, dropped = _pool_index(
         pl.DataFrame({"reference_key": [], "epitope": []}, schema={"reference_key": pl.Int64,
                                                                    "epitope": pl.String}))
     assert keys.size == 0 and unique_keys.size == 0 and sole.size == 0
-    assert code_of == {} and epitope_codes.size == 0
+    assert code_of == {} and epitope_codes.size == 0 and dropped == {}
+
+
+def test_shared_pools_describe_the_same_backgrounds_as_the_per_target_filter():
+    """A target's background is its shared pool minus the positions it names.
+
+    The native reducer is handed the pool once and each target's excluded positions, so
+    that one scan of a catalogue serves every target drawn from it. The translation from
+    the catalogue to those positions is what this pins: pool minus positions has to be
+    the background the per-target filter builds, key for key.
+    """
+    from vdjmatch.cli.score import _catalogue
+
+    rows = pl.DataFrame({
+        "reference_key": list(range(8)),
+        "epitope": ["GIL", "NLV", "GIL", "ELA", "NLV", "ELA", "GIL", "NLV"],
+        "mhc_a": ["HLA-A*02:01"] * 6 + ["HLA-A*01:01"] * 2,
+        "mhc_b": ["B2M"] * 8,
+        "mhc_class": ["MHCI"] * 8,
+        "species": ["HomoSapiens"] * 8,
+        "cdr3b": ["CASSLAPGATNEKLFF", "CASSQEGQGMNTEAFF", "CASSLGQAYEQYF", "CASRGTGELFF",
+                  "CASSLAPGATNEKLFF", "CASSQEGQGMNTEAFF", "CASSLGQAYEQYF", "CASRGTGELFF"],
+        "vb": V_CALLS * 2,
+        "reference_id": [f"PMID{i}" for i in range(8)],
+    })
+    fixed = rows.select("reference_key", "cdr3b", "vb")
+    *_, groups, backgrounds, _, shared = _catalogue(rows, fixed, species="human", locus="TRB")
+    pool_keys, pool_of, dropped = shared
+    assert len(pool_of) == len(groups) == len(backgrounds)
+    for pool, positions, background in zip(pool_of, dropped, backgrounds, strict=True):
+        keys = pool_keys[pool]
+        kept = np.setdiff1d(np.arange(keys.size), positions)
+        assert np.array_equal(keys[kept], background)
+
+
+def test_a_search_scores_the_same_whether_the_pools_are_shared():
+    """Sharing a pool is a way of describing the same search, not a different one."""
+    import numpy as np
+
+    from vdjmatch.cli.score import _catalogue, _neighborhood_blocks, resolve_scoring_rule
+    from vdjmatch.evalue.equal_tail import _prepare
+
+    rows = pl.DataFrame({
+        "reference_key": list(range(8)),
+        "epitope": ["GIL", "NLV", "GIL", "ELA", "NLV", "ELA", "GIL", "NLV"],
+        "mhc_a": ["HLA-A*02:01"] * 6 + ["HLA-A*01:01"] * 2,
+        "mhc_b": ["B2M"] * 8,
+        "mhc_class": ["MHCI"] * 8,
+        "species": ["HomoSapiens"] * 8,
+        "cdr3b": ["CASSLAPGATNEKLFF", "CASSQEGQGMNTEAFF", "CASSLGQAYEQYF", "CASRGTGELFF",
+                  "CASSLGPGATNEKLFF", "CASSQEGQGMNSEAFF", "CASSLGQAFEQYF", "CASRGTGDLFF"],
+        "vb": V_CALLS * 2,
+        "reference_id": [f"PMID{i}" for i in range(8)],
+    })
+    fixed = rows.select("reference_key", "cdr3b", "vb")
+    reference, targets, groups, backgrounds, _, shared = _catalogue(
+        rows, fixed, species="human", locus="TRB")
+    context, options, *_ = resolve_scoring_rule(
+        species="human", locus="TRB", chains="b", regions="cdr12-fmu", matrix="vdjam",
+        weighting="auto")
+    queries = _prepare(pl.DataFrame({"cdr3b": JUNCTIONS, "vb": V_CALLS}), "b", context["model"])
+    reference = _prepare(reference, "b", context["model"])
+
+    def scores(shared_pools):
+        return [block for _, block in _neighborhood_blocks(
+            queries, reference, targets, groups, backgrounds, context, arm="inverse-rank",
+            threads=1, exclude_exact=False, locus="TRB", columns=reference.height,
+            distance_options=options, shared=shared_pools)]
+
+    # Vacuous unless targets really do share: two restrictions, five declared targets.
+    assert len(set(shared[1])) < len(shared[1])
+    separate, together = scores(None), scores(shared)
+    assert len(separate) == len(together)
+    for one, other in zip(separate, together, strict=True):
+        assert np.array_equal(one, other, equal_nan=True)

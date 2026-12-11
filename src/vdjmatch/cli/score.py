@@ -153,7 +153,13 @@ def _pool_index(pool):
         carried = np.bincount(pairs[0], minlength=unique_keys.size)
         only = carried[pairs[0]] == 1
         sole[pairs[0][only]] = pairs[1][only]
-    return keys, epitopes, epitope_codes, unique_keys, sole, code_of
+    # Which positions each epitope would remove, grouped once rather than re-derived per
+    # target: the native reducer wants the exclusion as positions inside the shared pool.
+    order = np.argsort(sole, kind="stable")
+    bounds = np.searchsorted(sole[order], np.arange(-1, distinct.size + 1))
+    dropped = {code: order[bounds[code + 1]:bounds[code + 2]].astype(np.uint32)
+               for code in range(distinct.size)}
+    return keys, epitopes, epitope_codes, unique_keys, sole, code_of, dropped
 
 
 def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
@@ -181,6 +187,12 @@ def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
             mhc_compatible("mhc_a", a) & mhc_compatible("mhc_b", b)
         ).select("reference_key", "epitope"))
     groups, backgrounds = [], []
+    # The pools a target's background is drawn from, so that a caller scoring several
+    # targets against the same restriction can scan that pool once instead of once each.
+    pool_order = {triple: index for index, triple in enumerate(pools)}
+    pool_keys = [pools[triple][3] for triple in pool_order]
+    pool_of, dropped_positions = [], []
+    nothing = np.empty(0, dtype=np.uint32)
     sources = [] if locus == "TRB" else None
     for target, _, selected in assayed_targets(declared.select("query_id"), declared, rows, species):
         if sources is None:
@@ -190,18 +202,21 @@ def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
                 pl.col("reference_id").drop_nulls().n_unique().alias("sources")).sort("reference_key")
             members = counts["reference_key"].to_numpy()
             sources.append(np.log2(np.maximum(1, counts["sources"].to_numpy())))
-        keys, epitopes, epitope_codes, unique_keys, sole, code_of = pools[
-            tuple(target[field] for field in restrictions)]
+        triple = tuple(target[field] for field in restrictions)
+        keys, epitopes, epitope_codes, unique_keys, sole, code_of, dropped = pools[triple]
         # An epitope the pool does not carry excludes nothing, and -1 marks a key that
         # carries more than one epitope, so the absent code has to miss both.
         excluded = code_of.get(target["epitope"], -2)
         groups.append(members)
+        pool_of.append(pool_order[triple])
+        dropped_positions.append(dropped.get(excluded, nothing))
         if background_memberships:
             kept = epitope_codes != excluded
             backgrounds.append((keys[kept], epitopes[kept]))
         else:
             backgrounds.append(unique_keys[sole != excluded])
-    return fixed, declared.select(PMHC), groups, backgrounds, sources
+    shared = None if background_memberships else (pool_keys, pool_of, dropped_positions)
+    return fixed, declared.select(PMHC), groups, backgrounds, sources, shared
 def _regional_corrections(context, locus):
     """How much the scored V-loop term differs from the native unit-weighted sum.
 
@@ -466,7 +481,7 @@ def _source_exact_masks(raw, model, fixed, targets, groups, backgrounds, *, spec
     from_source = pl.col("reference_id").eq(source).fill_null(False)
     if raw.filter(from_source & (pl.col("gene") == locus)).is_empty():
         raise ValueError("source-exact mask requires a matching reference source in the selected locus")
-    independent, _, members, controls, _ = _reference_catalogue(
+    independent, _, members, controls, _, _ = _reference_catalogue(
         raw.filter(~from_source), model, species=species, locus=locus, declared_axis=targets,
     )
     chain = CHAINS[locus]
@@ -685,7 +700,7 @@ def resolve_scoring_rule(*, species, locus, chains, regions=None, matrix=None,
 def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, *,
                          arm, threads, exclude_exact, locus, columns, source_masks=None, distance_options=None,
                          target_indices=None, pool_weights=None, parallel_reduction=False,
-                         centring="none", panel_evidence=False, target_prior="none"):
+                         centring="none", panel_evidence=False, target_prior="none", shared=None):
     from concurrent.futures import ThreadPoolExecutor
 
     import numpy as np
@@ -713,6 +728,29 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
     if source_masks is not None:
         masks = [(np.isin(members, own), np.isin(control, other))
                  for members, control, (own, other) in zip(groups, controls, source_masks, strict=True)]
+    # Targets that share a restriction share their background pool, and differ only in
+    # which epitope is excluded from it. Handing the reducer the pool once and each
+    # target's excluded positions turns one catalogue scan per declared target into one
+    # per distinct restriction; the aggregate is a count of pool keys inside each radius,
+    # so it decomposes exactly into the shared count less the excluded keys.
+    pool_sharing = None
+    if shared is not None and pool_weights is None and target_indices is None:
+        pool_keys, pool_of, dropped = shared
+        order = {pool: index for index, pool in enumerate(dict.fromkeys(pool_of))}
+        same_peptide = {}
+        for peptide, pool in zip(peptides, pool_of, strict=True):
+            if (peptide, pool) not in same_peptide:
+                keys, removed = pool_keys[pool], excluded[peptide]
+                found = np.searchsorted(keys, removed)
+                inside = found < keys.size
+                found = found[inside][keys[found[inside]] == removed[inside]]
+                same_peptide[peptide, pool] = found.astype(np.uint32)
+        pool_sharing = (
+            [pool_keys[pool] for pool in order],
+            [order[pool] for pool in pool_of],
+            [np.union1d(positions, same_peptide[peptide, pool]).astype(np.uint32)
+             for peptide, pool, positions in zip(peptides, pool_of, dropped, strict=True)],
+        )
     if target_indices is not None:
         relevant = np.unique(np.concatenate([*groups, *controls]))
         fixed = fixed[relevant]
@@ -780,9 +818,23 @@ def _neighborhood_blocks(queries, fixed, targets, groups, backgrounds, context, 
             reduce_controls = native_scores or (weights is None and arm != "inverse-rank-taper")
             mask_options = {}
             if source_masks is not None:
-                mask_options = dict(target_exact_masks=[own.tolist() for own, _ in masks],
-                                    control_exact_masks=[other.tolist() for _, other in masks])
-            ranked = ranked_type(groups, controls, **mask_options)
+                mask_options = dict(target_exact_masks=[own.tolist() for own, _ in masks])
+            # seqtree 1.6 takes the shared pool and the per-target exclusions; against an
+            # older build the same targets are described one pool each, which is the same
+            # answer at one catalogue scan per declared target.
+            if pool_sharing is not None and "control_groups" in (ranked_type.__init__.__doc__ or ""):
+                pools, pool_of, excluded_positions = pool_sharing
+                if source_masks is not None:
+                    mask_options["control_exact_masks"] = [
+                        np.isin(pools[pool], other).tolist()
+                        for pool, (_, other) in zip(pool_of, source_masks, strict=True)]
+                ranked = ranked_type(groups, pools, control_groups=pool_of,
+                                     control_excluded=[p.tolist() for p in excluded_positions],
+                                     **mask_options)
+            else:
+                if source_masks is not None:
+                    mask_options["control_exact_masks"] = [other.tolist() for _, other in masks]
+                ranked = ranked_type(groups, controls, **mask_options)
             offsets = ranked.rank_offsets
             result_budget = 64 * 1024 * 1024
             bytes_per_row = offsets[-1] * 5 * np.dtype(np.float64).itemsize
@@ -923,11 +975,12 @@ def _paired_neighborhood_components(queries, catalogues, context, *, arm, thread
     columns = max(max(fixed.height, targets.height) for fixed, targets, *_ in catalogues.values())
 
     def lane_blocks(lane):
-        fixed, targets, groups, backgrounds, _ = catalogues[lane]
+        fixed, targets, groups, backgrounds, _, shared = catalogues[lane]
         return _neighborhood_blocks(
             eligible, fixed, targets, groups, backgrounds, context,
             arm=arm, threads=threads, exclude_exact=exclude_exact, locus=lane, columns=columns,
             distance_options=distance_options, target_indices=target_indices, parallel_reduction=weaker,
+            shared=shared,
         )
 
     original = eligible["_pair_row"].to_numpy()
@@ -1245,13 +1298,13 @@ def main(args):
         raw = _all_valid(raw)
     if paired_marginals:
         catalogues = _paired_neighborhood_catalogues(raw, context["model"], species)
-        fixed, targets, groups, backgrounds, sources = catalogues["paired"]
+        fixed, targets, groups, backgrounds, sources, shared = catalogues["paired"]
     elif reference_balanced:
         reference_rows, reference_keys = _reference_keys(raw, context["model"], locus)
-        fixed, targets, groups, backgrounds, sources = _catalogue(
+        fixed, targets, groups, backgrounds, sources, shared = _catalogue(
             reference_rows, reference_keys, species=species, locus=locus)
     else:
-        fixed, targets, groups, backgrounds, sources = _reference_catalogue(
+        fixed, targets, groups, backgrounds, sources, shared = _reference_catalogue(
             raw, context["model"], species=species, locus=locus,
             background_memberships=False)
     queries, ingestion = _queries(args.queries, locus, species, declared=False)
@@ -1270,6 +1323,10 @@ def main(args):
         backgrounds = [backgrounds[i] for i in target_indices]
         if sources is not None:
             sources = [sources[i] for i in target_indices]
+        if shared is not None:
+            pool_keys, pool_of, dropped = shared
+            shared = (pool_keys, [pool_of[i] for i in target_indices],
+                      [dropped[i] for i in target_indices])
         target_indices = None
     from ..evalue.neighborhood import paths_taken, reset_paths_taken
 
@@ -1304,7 +1361,7 @@ def main(args):
             parallel_reduction=reference_balanced,
             centring=getattr(args, "neighborhood_centring", "none"),
             panel_evidence=getattr(args, "panel_evidence", False),
-            target_prior=getattr(args, "target_prior", "none"),
+            target_prior=getattr(args, "target_prior", "none"), shared=shared,
         )
         if reference_balanced:
             blocks = ((rows, scores, median_offset(scores)) for rows, scores in blocks)

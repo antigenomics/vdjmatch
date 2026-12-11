@@ -170,7 +170,7 @@ def _score_population(sample, part, reference, context, threads, reference_popul
     reference = _select_reference(reference, species=organism)
     if reference_population == "all-valid":
         reference = _all_valid(reference)
-    fixed, targets, groups, backgrounds, sources = _reference_catalogue(
+    fixed, targets, groups, backgrounds, sources, shared = _reference_catalogue(
         reference, context["model"], species=species, locus=locus, allow_empty=True)
     if locus == "paired":
         pairs, _ = _paired_input(sample, part, context["model"], species, resolved_v_nearest=True)
@@ -198,7 +198,7 @@ def _score_population(sample, part, reference, context, threads, reference_popul
     blocks = _neighborhood_blocks(
         queries, fixed, targets, groups, backgrounds, context, arm=DEFAULT_NEIGHBORHOOD,
         threads=threads, exclude_exact=exclude_exact, locus=locus,
-        columns=max(fixed.height, len(groups)), distance_options=distance_options)
+        columns=max(fixed.height, len(groups)), distance_options=distance_options, shared=shared)
     _, maxima = _collect_neighborhood(queries, blocks, labels, None, maxima_only=True)
     selected = targets.with_columns(axis["target"])
     selected = selected.rename({name: "selected_" + name for name in selected.columns if name != "target"})
