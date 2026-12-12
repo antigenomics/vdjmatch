@@ -5,6 +5,9 @@ Use ``vdjmatch annotate --help`` for ordinary VDJmatch annotation and
 ``vdjmatch COMMAND --help`` for options specific to another command.
 Start with :ref:`cli-annotate` for the query and reference input contract.
 
+For the query-by-target matrix and the exposure rules used in the three experimental
+assays, see :ref:`assay-score-workflow` and ``vdjmatch score --help``.
+
 For ``annotate`` and ``evidence``, choose an output prefix whose generated files
 are separate from the inputs. For example, keep ``queries.tsv`` as the input and use
 ``--output-prefix results/sample``. The command rejects a collision such as an
@@ -23,7 +26,7 @@ release an unpinned run resolves.
 
    $ vdjmatch --version
    vdjmatch 1.6.1
-     seqtree 1.5.1
+     seqtree 1.5.2
      vdjtools 5.9.3
      arda-mapper 2.38.8
      polars 1.41.2
@@ -234,12 +237,9 @@ No query repertoire, Pgen model or external control is required.
 The printed sibling directory ``REFERENCE.vdjmatch/IDENTITY/`` contains saved
 native indexes, normalized observations, ``profiles.tsv``, ``profiles.parquet``,
 ``joint-profiles.tsv``
-and a checksummed manifest. Unchanged references reopen these assets without
-rebuilding or reclassifying. Source bytes, filters, implementation and native
-format determine identity; incomplete or corrupt assets rebuild from the source.
-The reference's parent directory must be writable. ``Annotator.from_path`` and
-``match`` also prepare these assets automatically. ``annotate`` scores its
-reference directly without preparing unused profile sidecars. ``index`` and
+and a checksummed manifest. Each invocation rebuilds from the source. Exporting
+these files requires a writable parent directory. ``Annotator.from_path``,
+``match`` and ``annotate`` use the raw reference in memory. ``index`` and
 ``update`` accept ``--threads 0`` (default) for all allocated physical cores.
 
 Use ``reference-profiles`` for a fresh scientific classification rebuild:
@@ -247,29 +247,6 @@ Use ``reference-profiles`` for a fresh scientific classification rebuild:
 .. code-block:: bash
 
    vdjmatch reference-profiles --vdjdb reference.zip --threads 4 --output-prefix fresh
-
-For the breadth of the entire observed motif catalog, use the standalone command:
-
-.. code-block:: bash
-
-   vdjmatch motif-depth --vdjdb reference.zip --depth 100 --depth 10000 --output-prefix depth
-
-For each species, locus and peptide, the sample consists of distinct junction/V-gene
-keys from curated observations. A catalog entry is a resolved V gene and one exact
-three-residue motif in the junction core after trimming three residues from each
-end. Repeated windows count once per key. Unresolved V calls remain in the sample
-denominator. The expected number of catalog entries encountered is the sum of their
-hypergeometric detection probabilities. Entries can overlap. An empty estimate
-marks a requested depth beyond the available keys. Catalog membership describes
-sequence patterns and does not establish specificity or enrichment.
-
-The column ``expected_90pct_depth`` gives the smallest number of keys for which
-the expected number of different entries recovered reaches 90% of the catalog.
-Individual samples at that depth can recover fewer entries.
-The column ``guaranteed_catalog_depth`` gives the smallest sample containing
-every entry for every possible draw of that size. For a nonempty catalog this is
-the number of keys minus the carrier count of its rarest entry plus one.
-Both depths are zero for an empty catalog.
 
 For the selected motif in ``reference-profiles``, add repeatable ``--motif-depth N`` to request the probability of observing
 the selected V-conditioned motif in a uniform sample of N distinct
@@ -414,8 +391,7 @@ The command retains exact evidence in ordinary annotation. ``--exclude-exact``
 filters exact hits for benchmarking; model populations, priors and graph weights stay fixed. Combine it
 with the default ``--reference-population curated-benchmark`` for the manuscript
 primary reference view. Use ``--reference-population all-valid`` to reproduce the
-all-valid reference population. Select the historical score explicitly when
-reproducing a kernel result.
+all-valid reference population. Use ``vdjmatch evidence`` for the historical kernel.
 
 Calibrated VDJmatch calls
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -508,17 +484,6 @@ These require compact output.
 The full-junction profile is restricted to the retained window, normalized to
 mean one and rounded to integer weights; the junction component is floored
 before V-loop and stem addition, independently for each paired chain.
-
-``--geometry-extra`` selects the fixed retained ``flank``, ``framev``,
-``framemid``, ``framej``, ``freegap``, ``jw``, ``stem4j``, ``jlen``, ``vjlen``,
-``norm``, ``jnorm``, ``sw`` or ``nw`` recipe. Each sets its matrix, trim3 ends
-and stem term and requires compact uniform full-alphabet kernel output with
-all V regions. J recipes compare literal J families after removing allele
-suffixes; length recipes use full-junction length. Local/global alignment uses
-the native affine implementation. Frame recipes retain their historical
-callback ordering. The historical ``norm``/``jnorm`` denominator includes the
-pre-exclusion same-V target count; exact-excluded runs therefore reproduce that
-diagnostic with the fixed model population. Calibrate each geometry separately.
 
 vdjmatch match
 --------------
@@ -744,7 +709,7 @@ Supplied tables explicitly declare junctions from that locus and control species
 Controls are rebuilt once and their raw hashes/counts enter the manifest; supplied
 mappings must cover every active locus. No persisted search index is reused.
 
-``--exclude-exact`` punctures zero-edit target and control hits before candidate
+``--exclude-exact`` filters zero-edit target and control hits before candidate
 reduction in single-chain mode. It preserves reference/control population sizes.
 In paired mode it removes only the exact/exact junction pair; an exact alpha
 with a neighbouring beta, or the reverse, remains evidence. Target counts use
@@ -1088,40 +1053,6 @@ unselected species and missing partners retain their query rows and existing
 statuses. Without this flag, the original radius-ball candidate output is
 unchanged. The new flag requires ``--targets-from-sample``.
 
-For nearest-reference ranking with resolved V alleles, use
-``evidence --targets-from-sample --resolved-v-nearest``. This selects an
-unbounded minimum with the full alphabet, VDJAM, three N-terminal
-and two C-terminal residues trimmed, and unit weight for the three aligned V
-loops. Query and reference junctions must be canonical and at least five
-residues long. Unresolved V alleles are unavailable. The bundled allele
-resolver accepts model-supported aliases and interprets a missing allele suffix
-as ``*01``, so equivalence on another database depends on its allele mapping.
-Add ``--exclude-exact`` to reproduce the benchmark hit-list filter. Rank by
-ascending ``distance`` or equivalently by descending negative distance.
-
-This mode reduces each existing bounded native distance-matrix batch to query
-minima and radius counts; it does not materialize all query/reference hit pairs.
-The manifest records the selection mode and all CLI parameters. The resulting
-nearest distances are uncalibrated distances, suitable for separately defined
-comparator ranking; the command does not assign a specificity probability.
-
-For full BLOSUM62 with twice the aligned CDR1 and CDR2 costs, use::
-
-   vdjmatch evidence queries.airr.tsv --vdjdb vdjdb.zip --locus paired \
-     --targets-from-sample --resolved-v-nearest --distance-matrix blosum62 \
-     --v-regions double-cdr12 --exclude-exact --output-prefix paired-nearest
-
-Each chain contributes three times the trimmed junction distance, twice the
-aligned CDR1 and CDR2 distances, and one aligned CDR2.5 distance. The linked
-score minimizes the sum across both chains of the same reference pair. For
-single chains, select ``--locus TRA`` or ``TRB``. The benchmark option
-``--exclude-exact`` removes identical full junctions from the hit list. The
-ordinary annotation default retains them. To reproduce a benchmark using the
-entire valid reference release, add ``--reference-population all-valid``.
-The Python functions ``vdjmatch.match.geometry.distance_matrix`` and
-``paired_distance_matrix`` accept ``matrix="blosum62", v_regions="double-cdr12"``;
-``allow_short=True`` enables the same five-residue minimum on resolved inputs.
-
 For commands with an explicit thread budget, the CLI caps the Polars thread pool
 at that budget and honors a smaller parent ``POLARS_MAX_THREADS`` allocation.
 The native sequence engine still receives the requested ``--threads`` value.
@@ -1452,7 +1383,7 @@ Fixed V-loop information contrast
 ``evidence --v-loop-weight 0`` is an experimental CDR3-only
 contrast against the default ``--v-loop-weight 1``. Both retain identical
 query/reference/control V-call eligibility, full identity keys and optional
-exact puncturing. Only CDR1/CDR2/CDR2.5 distance offsets are removed;
+exact-hit filtering. Only CDR1/CDR2/CDR2.5 distance offsets are removed;
 CDR3 substitution, gap, trim and positional geometry remain the same.
 The option applies to nearest distances and background count/mass/rank
 batches, including linked alpha/beta pairs against the same reference pair.
@@ -1501,7 +1432,8 @@ within the same species, locus and geometry. If there are no positive knees,
 the floor uses the median positive nonexact nearest distance. Missing knees
 remain missing in ``reference-radius``; the scoring command explicitly falls
 back to its positive fixed radius. The default fallback is 22.5 times
-the largest substitution cost, which is 42412.5 for VDJAM.
+the largest substitution cost. The integer VDJAM table has a maximum of
+1,453 cost units, giving a fallback radius of 32,692.5.
 No positive scale means no inferred radius.
 The scoring command rounds either selection upward to a multiple of
 the matrix distance quantum, which can admit an additional boundary.
@@ -2431,8 +2363,8 @@ Explicit conflicting locus annotations still fail validation.
 Fresh reference matching
 ------------------------
 
-``match --fresh-reference`` builds its native index directly from the raw
-reference in memory, bypassing prepared bundles without reading or writing them.
+``match`` builds its native index from the raw reference in memory on every run.
+The ``--fresh-reference`` flag remains accepted for existing workflows.
 It supports the existing fixed and graded-ball modes, including exact-hit
 exclusion, and records the fresh-reference policy in each output manifest.
 
@@ -2443,8 +2375,7 @@ calls are retained. This avoids retaining the full wide reference-hit table;
 native hit memberships are still held until their blocks are consumed, so actual
 whole-process-tree memory must still be measured for a large cohort.
 
-For epitope-only reference diagnostics, ``match --fresh-reference
---epitope-profiles`` pools MHC contexts and annotates each species/epitope with
+For epitope-only reference diagnostics, ``match --epitope-profiles`` pools MHC contexts and annotates each species/epitope with
 its modal observed MHC pair across both chains. All valid tail labels remain
 in the fixed model (internal minimum one record); query eligibility is selected
 separately. Original MHC fields remain in source metadata and the manifest
@@ -2462,9 +2393,9 @@ Reference-null repertoire enrichment (M3)
 ``bet --null reference`` holds each observed repertoire fixed
 and replaces the epitope-reference receptors with fresh Pgen-matched controls.
 The older ``--null repertoire`` mode above retains its original semantics.
-The reference-null defaults are curated references and exact marginal
-full-junction Pgen; the historical mode retains all-valid references and
-Hamming-one Pgen. Neither mode transfers per-hit annotation confidence into a
+The reference null uses curated references. Both null modes estimate marginal
+full-junction Pgen with one mismatch by default. Pass ``--pgen-mismatches 0``
+to reproduce an exact-probability run. Neither mode transfers per-hit annotation confidence into a
 sample-level P-value.
 
 For deep repertoires, retain the precision-oriented default: full-junction
@@ -3192,8 +3123,7 @@ assay group.
 Neighbourhood evidence
 ~~~~~~~~~~~~~~~~~~~~~~
 
-``vdjmatch evidence`` is the current neighbourhood-evidence command;
-``vdjmatch evidence`` is its retained legacy name and is documented above.
+``vdjmatch evidence`` reports neighbourhood evidence.
 
 ``vdjmatch score-targets`` scores declared target rectangles produced by a
 native comparator, for comparisons that fix the candidate set in advance.
@@ -3435,8 +3365,8 @@ and reports their agreement.
 
 Measured on 20,000 human TRB queries against the MHC class I catalogue
 (:math:`N` = 22,843 distinct junctions) with the pinned ISALGO AIRR Control human TRB
-lane as background (:math:`M` = 906,792 distinct junctions, seed 20260722), exact hits
-punctured on both sides:
+lane as background (:math:`M` = 906,792 distinct junctions, seed 20260722), with exact
+hits filtered from both hit lists:
 
 .. list-table::
    :header-rows: 1

@@ -18,7 +18,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Bio-Informatics",
 ]
 dependencies = [
-    "seqtree>=1.5.1",
+    "seqtree>=1.5.2",
     "vdjtools>=5.9.3",    # ingestion, native Pgen and subset rarefaction/Hill APIs
     "polars>=1.41.2,<2",
     "scipy>=1.9",       # exact finite-control bounds and binomial tails for paired punctures
@@ -89,23 +89,9 @@ line-length = 120
 # imports into function bodies on purpose, so the E4/E7 style families are not selected:
 # enforcing them would rewrite about a thousand lines to no benefit.
 select = ["E9", "F"]
-ignore = [
-    # Three rules are deferred rather than disabled, with what they currently report:
-    #   F401  12 unused imports, several of them deliberate availability probes
-    #         (cli/coverage.py imports igraph and leidenalg only to see whether they
-    #         are installed), which want a `# noqa: F401` and a reason, not a deletion.
-    #   F841   3 unused locals.
-    "F401",
-    "F841",
-    #   F821  14 reports in evalue/combined.py and evalue/compact_combined.py, all of
-    #         them wrong. They name `seen`, `maxima` and `count` inside a closure;
-    #         CPython's own symtable resolves all three as free variables correctly
-    #         bound in the enclosing scope, and minimal reproductions of every obvious
-    #         trigger (a closure in a loop, a comprehension in the loop header, a `del`
-    #         in the enclosing scope) pass under the same ruff build. Selecting it would
-    #         mean fourteen noqa comments asserting something untrue about the code.
-    "F821",
-]
+[tool.ruff.lint.per-file-ignores]
+# These callbacks close over buffers that are explicitly released after each batch.
+"src/vdjmatch/evalue/{combined,compact_combined}.py" = ["F821"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/vdjmatch"]

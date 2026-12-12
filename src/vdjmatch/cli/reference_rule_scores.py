@@ -4,6 +4,8 @@ from pathlib import Path
 
 from . import cpu_budget
 
+from ..reference import VDJDB_SPECIES
+
 def register(subparsers):
     parser = subparsers.add_parser('reference-rule-scores', help=__doc__)
     parser.add_argument('--vdjdb', required=True)
@@ -20,7 +22,7 @@ def register(subparsers):
     parser.add_argument('--control', help='matching raw density control; default is bundled human TRB')
     parser.add_argument('--germline-background', help='explicit raw germline prior background; required with --components')
     parser.add_argument('--matrix', default='blosum62',
-                        help='kernel substitution matrix: a built-in name (vdjam, '
+                        help='kernel substitution matrix: a built-in name (blosum62, '
                              'pam250, mj, vdjam) or a path to an explicit integer cost table')
     parser.add_argument('--position-profile',
                         help='kernel-only: TSV of per-position substitution-cost multipliers '
@@ -77,7 +79,7 @@ def main(a):
     policy_paths = {}
     policy_frame = policy_info = None
     if class_policy:
-        from .score_policy import FAST_ROUTES
+        from ..evalue.score_policy import FAST_ROUTES
         model = Path(class_policy).expanduser().resolve()
         companion = model.parent/'manifest.json'
         policy_info = json.loads(companion.read_text())
@@ -108,7 +110,7 @@ def main(a):
     destinations = [Path(str(prefix)+'.'+suffix) for suffix in suffixes]
     if any(path.exists() or path.is_symlink() for path in destinations):
         raise FileExistsError('fresh reference-rule output paths must not already exist')
-    organism, species = a.species, {'human': 'HomoSapiens', 'mouse': 'MusMusculus'}[a.species]
+    organism, species = a.species, VDJDB_SPECIES[a.species]
     def freeze():
         source_paths = sorted(Path(__file__).resolve().parents[1].rglob('*.py')) + [
             Path(native.__file__), Path(__file__).parents[1]/'resources/vloops'/f'{organism}_v_loops.tsv']
@@ -257,7 +259,7 @@ def main(a):
             missing = query_subset.slice(start, max(1, 65536//label_subset.height)).join(label_subset, how='cross').with_columns(
                 pl.lit(None, dtype=pl.Float64).alias('score'), pl.lit(False).alias('supported'))
             if class_policy:
-                from .score_policy import apply_reference_policy
+                from ..evalue.score_policy import apply_reference_policy
                 selected_missing = apply_reference_policy(metadata(missing).with_columns(
                     pl.lit(None,dtype=pl.Float64).alias('kernel_v_bounded'),
                     pl.lit(None,dtype=pl.Float64).alias('rule_v_score'),

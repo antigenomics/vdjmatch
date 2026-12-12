@@ -102,7 +102,7 @@ def test_joint_pgen_uses_shared_gene_batch_and_preserves_rows(monkeypatch):
     result=_joint_pgen(probes,species='human',locus='TRB',threads=1)
     assert result.select(probes.columns).equals(probes)
     assert result['pgen'].min()>0
-    assert len(calls)==1 and calls[0][3]=={'mismatches':0,'threads':1}
+    assert len(calls)==1 and calls[0][3]=={'mismatches':1,'threads':1}
 
 
 

@@ -1,5 +1,4 @@
 """Fixed boundary-weight hypothesis, independent of learned rival coefficients."""
-from pathlib import Path
 import polars as pl
 import pytest
 from vdjmatch.match.geometry import total_distance_count_batch

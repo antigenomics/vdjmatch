@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- Native VDJAM search uses the same integer cost grid as geometry, including the cysteine
+  and padding ceiling. Raw alignment similarities retain their previous values.
+- Adaptive paired first-hit estimates use observed marginal control frequencies.
+  The output includes both denominators and the joint count. Use `legacy=True` to
+  replay the historical Poisson tail and zero-count substitution.
+
+- `annotate` exposes the options its scorer accepts. Use `evidence` for neighbourhood
+  diagnostics. `cluster` consumes distances from its edge table. `score` defaults to
+  human receptors. Pass `--species mouse` for mouse input.
+- Fresh Pgen estimates use inclusive Hamming-one mass. Choose `--mismatches 0` on
+  `pgen` or `--pgen-mismatches 0` on repertoire commands for exact-probability replay.
+- Ordinary searches build their indexes from raw reference data in memory. Explicit
+  `index` and `update` commands export freshly built reference assets.
+- V-agnostic first-hit calculations accept V-annotated scan records. Germline prior
+  counts stay fixed under exact-hit exclusion. Region rescoring applies the VDJAM
+  cysteine ceiling in the region scorer’s native units.
+- Fixed-target distances apply measured contact weights once. Selecting CDR1 and CDR2
+  excludes the separate CDR2.5 adjustment, including when MHC-contact framework
+  positions are scored. Score manifests record the selected region weights.
+- `score-targets` accepts rectangles without the obsolete `background` and
+  `source_log2` arrays. Older rectangles still work. Remove `--second-hit-gap-weight`
+  from commands that used it.
+- `repertoire-exact --matcher vdjmatch` uses each observed or mock panel and the
+  supplied cutoff. Remove `--competitors` and `--competitor-mhc` from older commands.
+
+
+## Unreleased
+
 - **A catalogue search no longer recomputes what the query does not change.** Three
   pieces of the search depend only on the reference and were being derived again for
   every query block or every declared target: the reference side's trimmed per-residue

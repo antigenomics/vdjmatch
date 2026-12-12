@@ -24,7 +24,7 @@ _VDJDB_MAP = {
     "reference_id": ("reference.id", "reactivity_refs"),
     "vdjdb_score": ("vdjdb.score",),
 }
-CANONICAL = tuple(_VDJDB_MAP)
+
 
 
 def normalize_mhc_class(expr: pl.Expr) -> pl.Expr:
@@ -32,19 +32,55 @@ def normalize_mhc_class(expr: pl.Expr) -> pl.Expr:
     return expr.replace({"MHC-I": "MHCI", "MHC-II": "MHCII"})
 
 
-def mhc_compatible(column: str, value: str) -> pl.Expr:
-    """Match intersecting MHC restrictions at their declared field resolution.
+def normalize_mhc_label(source):
+    """Normalize MHC labels for comparison, preserving nulls and source records."""
+    return source.str.strip_chars().str.to_uppercase().str.replace(r"^HLA-", "")
 
-    A family restriction and a descendant allele are compatible; distinct sibling
-    alleles are not. Optional HLA prefixes and case are comparison conventions only:
-    source labels are retained. Missing restrictions never imply compatibility.
-    """
+
+def _mhc_family(value: str):
     if not isinstance(value, str) or not value.strip():
         raise ValueError("MHC compatibility requires a nonempty restriction")
     selected = value.strip().upper().removeprefix("HLA-")
-    source = pl.col(column).str.strip_chars().str.to_uppercase().str.replace(r"^HLA-", "")
-    ancestors = [selected[:i] for i, character in enumerate(selected) if character == ":"]
-    return (source.is_in([selected, *ancestors]) | source.str.starts_with(selected + ":")).fill_null(False)
+    ancestors = {selected[:i] for i, character in enumerate(selected) if character == ":"}
+    return ancestors | {selected}, selected + ":"
+
+
+def compatible_mhc_labels(labels, value: str):
+    """Match normalized labels to an allele, its ancestors or its descendants."""
+    family, prefix = _mhc_family(value)
+    return [label is not None and (label in family or label.startswith(prefix)) for label in labels]
+
+
+def mhc_compatible(column: str, value: str) -> pl.Expr:
+    """Select compatible allele fields, preserving distinct sibling alleles."""
+    family, prefix = _mhc_family(value)
+    source = normalize_mhc_label(pl.col(column))
+    return (source.is_in(family) | source.str.starts_with(prefix)).fill_null(False)
+
+
+def most_specific_pmhc(order, labels):
+    """Return the index of the unique tied pMHC that refines every other label."""
+    import json
+
+    candidates = {}
+    for index in order:
+        try:
+            parsed = json.loads(labels[index])
+        except (TypeError, ValueError):
+            return None
+        if not (isinstance(parsed, list) and len(parsed) == 4
+                and all(isinstance(field, str) for field in parsed)):
+            return None
+        candidates.setdefault(tuple(parsed), index)
+    qualified = [index for (peptide, a, b, cls), index in candidates.items() if all(
+        peptide == other_peptide and cls == other_class
+        and (a == other_a or a.startswith(other_a + ":"))
+        and (b == other_b or b.startswith(other_b + ":"))
+        for other_peptide, other_a, other_b, other_class in candidates
+    )]
+    return qualified[0] if len(qualified) == 1 else None
+
+
 _PAIRED = {
     "TRA": {"cdr3": "cdr3.alpha", "v": "v.alpha", "j": "j.alpha"},
     "TRB": {"cdr3": "cdr3.beta", "v": "v.beta", "j": "j.beta"},

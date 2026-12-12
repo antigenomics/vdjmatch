@@ -1,5 +1,4 @@
 """Same-predicate count enrichment and gene-control provenance contracts."""
-import json
 import polars as pl
 import pytest
 from vdjmatch.cli.__main__ import main

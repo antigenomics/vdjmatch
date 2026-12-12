@@ -11,8 +11,7 @@ from importlib import resources
 import numpy as np
 from seqtree import SubstitutionMatrix, amino_acids, gapblock
 
-#: The residues a junction can actually contain; the distance scale is one of these.
-STANDARD_RESIDUES = "ACDEFGHIKLMNPQRSTVWY"
+from ..config import V_REGION_COPIES
 
 
 def _kneedle_difference(distances):
@@ -413,12 +412,8 @@ def _substitution_costs(alphabet='full', matrix='vdjam'):
         # IUPAC ambiguity codes and the stop so an alignment can read any sequence; no
         # junction contains them, and they take the ceiling rather than a neutral fill,
         # which previously let an invented (C,B) entry set the whole geometry's unit.
-        from .scoring import ceiling, load_vdjam_penalties, STANDARD_RESIDUES
-        real=load_vdjam_penalties()
-        costs=np.full((len(symbols),len(symbols)),int(round(ceiling(real))),dtype=np.int32)
-        index=[symbols.index(a) for a in STANDARD_RESIDUES]
-        costs[np.ix_(index,index)]=np.rint(real).astype(np.int32)
-        np.fill_diagonal(costs,0)
+        from .scoring import _full_vdjam_costs, load_vdjam_penalties
+        costs = _full_vdjam_costs(load_vdjam_penalties())
     else:
         b=getattr(SubstitutionMatrix, {'mj':'structural'}.get(matrix,matrix))()
         costs=np.asarray([[b.penalty(a,c) for c in symbols] for a in symbols],dtype=np.int32)
@@ -543,13 +538,13 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='vdj
     per locus because the two chains face the ligand differently. ``None``, the default,
     keeps every column at unit weight.
     """
-    families = ('cdr12plus', 'cdr12', 'double-cdr12', 'cdr12plus-mhc', 'cdr12-fmu')
-    if v_regions not in families:
-        raise ValueError('v_regions must be one of ' + ', '.join(families))
-    model=load_v_loops(species)
-    if v_regions not in ('cdr12plus', 'cdr12plus-mhc'):
+    if v_regions not in V_REGION_COPIES:
+        raise ValueError('v_regions must be one of ' + ', '.join(V_REGION_COPIES))
+    loop_copies, hv4, framework = V_REGION_COPIES[v_regions]
+    model = load_v_loops(species)
+    if not hv4 or loop_copies == 2:
         cdr12_model = {v: dict(meta, cdr25='') for v, meta in model.items()}
-    selected_model = cdr12_model if v_regions in ('cdr12', 'cdr12-fmu') else model
+    selected_model = model if hv4 else cdr12_model
     if continuous_vdjam:
         from .scoring import load_vdjam_penalties, STANDARD_RESIDUES
         if matrix != "vdjam" or alphabet != "full":
@@ -585,7 +580,7 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='vdj
     if _is_cost_table(matrix):
         width = max(len(row["cdr1"]) + len(row["cdr2"]) + len(row["cdr25"])
                     for row in selected_model.values())
-        if v_regions == 'double-cdr12':
+        if loop_copies == 2:
             width += max(len(row["cdr1"]) + len(row["cdr2"]) for row in model.values())
         if width * int(costs.max()) > np.iinfo(np.int32).max:
             raise ValueError("cost table exceeds the native integer range for V-loop distances")
@@ -620,11 +615,11 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='vdj
 
         weights = resolved(selected_model)
         distances,_=_v_loop_groups(alleles.tolist(),selected_model,loop_costs,column_weights=weights)
-        if v_regions == 'double-cdr12':
+        if loop_copies == 2:
             extra, _ = _v_loop_groups(alleles.tolist(), cdr12_model, loop_costs,
                                       column_weights=resolved(cdr12_model))
             distances += extra
-        if v_regions in ('cdr12plus-mhc', 'cdr12-fmu'):
+        if framework:
             # The widths come from the model actually being scored, so dropping CDR2.5
             # moves positions 81-86 out of the loop columns and into F_mu, where the atlas
             # says the heaviest human TRA MHC contact (position 82) has been all along.
@@ -670,8 +665,8 @@ def _v_region_context(v_regions, context, species, alphabet, matrix):
     """
     if v_regions is None:
         return context
-    if v_regions not in ('cdr12plus', 'cdr12', 'double-cdr12'):
-        raise ValueError('v_regions must be cdr12plus, cdr12 or double-cdr12')
+    if v_regions not in V_REGION_COPIES:
+        raise ValueError('v_regions must be one of ' + ', '.join(V_REGION_COPIES))
     if context is not None:
         if context.get('v_regions', 'cdr12plus') != v_regions:
             raise ValueError('precomputed V loops require matching V regions')

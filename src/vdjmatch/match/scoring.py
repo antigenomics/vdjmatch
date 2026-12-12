@@ -1,10 +1,8 @@
 """TCR substitution scoring: load the bundled VDJAM matrix into a seqtree SubstitutionMatrix.
 
 ``vdjam.txt`` is a 20x20 amino-acid *similarity* table (log-odds; higher = more interchangeable
-without changing specificity). seqtree's ``SubstitutionMatrix.from_similarity`` consumes an
-integer similarity grid in ``amino_acids()`` order (24 symbols incl. B/Z/X/*) and derives the
-matching penalty internally. We scale the float scores to integers and fill the non-standard
-symbols neutrally (they are filtered out of real CDR3 input upstream).
+without changing specificity). Native similarity scores retain the scaled source entries.
+Search and geometry share the integer cost grid, including the cysteine and padding ceiling.
 """
 from __future__ import annotations
 
@@ -36,20 +34,25 @@ def _read_vdjam(path):
     return sim
 
 
-def load_vdjam_penalties() -> np.ndarray:
+def load_vdjam_penalties(path=None) -> np.ndarray:
     """Canonical float64 VDJAM penalties in STANDARD_RESIDUES order and native centi-units.
 
     Apply the Gram formula to the original empirical similarities, then convert
     to the units used by the alignment. The published integer scorer separately
     rounds each similarity before applying the same formula.
     """
+    sim = _read_vdjam(path)
+    return _empirical_costs(sim, STANDARD_RESIDUES, DEFAULT_SCALE)
+
+
+def _empirical_costs(sim, residues, scale):
     import numpy as np
 
-    sim = _read_vdjam(None)
-    matrix = np.array([[sim[a, b] for b in STANDARD_RESIDUES] for a in STANDARD_RESIDUES])
+    matrix = np.array([[sim[a, b] for b in residues] for a in residues])
     diagonal = matrix.diagonal()
-    costs = (diagonal[:, None] + diagonal[None, :] - 2 * matrix) * DEFAULT_SCALE
-    costs = cysteine_ceiling(costs)
+    costs = (diagonal[:, None] + diagonal[None, :] - 2 * matrix) * scale
+    if "C" in residues and len(residues) > 2:
+        cysteine_ceiling(costs, residues)
     if not np.isfinite(costs).all() or not np.array_equal(costs, costs.T) or np.any(costs < 0):
         raise ValueError("the empirical VDJAM table must give finite symmetric nonnegative penalties")
     return costs
@@ -63,7 +66,7 @@ def ceiling(costs) -> float:
     return float(costs[off].max())
 
 
-def cysteine_ceiling(costs):
+def cysteine_ceiling(costs, residues=STANDARD_RESIDUES):
     """Charge every cysteine substitution the table's ceiling.
 
     Cysteine is not a CDR3 residue. The loop carries the conserved Cys104 anchor and
@@ -75,13 +78,25 @@ def cysteine_ceiling(costs):
     """
     import numpy as np
 
-    c = STANDARD_RESIDUES.index("C")
-    others = [i for i in range(len(STANDARD_RESIDUES)) if i != c]
+    c = residues.index("C")
+    others = [i for i in range(len(residues)) if i != c]
     block = costs[np.ix_(others, others)]
     top = block[~np.eye(len(others), dtype=bool)].max()
     costs[c, :] = top
     costs[:, c] = top
     costs[c, c] = 0.0
+    return costs
+
+
+def _full_vdjam_costs(real):
+    """Expand canonical residue penalties to the indexed alphabet and round once."""
+    import numpy as np
+
+    symbols = amino_acids()
+    costs = np.full((len(symbols), len(symbols)), round(ceiling(real)), dtype=np.int32)
+    index = [symbols.index(a) for a in STANDARD_RESIDUES]
+    costs[np.ix_(index, index)] = np.rint(real).astype(np.int32)
+    np.fill_diagonal(costs, 0)
     return costs
 
 
@@ -107,7 +122,15 @@ def load_vdjam(path: str | os.PathLike | None = None, scale: int = DEFAULT_SCALE
         for k, b in enumerate(order):
             if (a, b) in sim:
                 grid[i][k] = round(scale * sim[(a, b)])
-    return SubstitutionMatrix.from_similarity(grid)
+    matrix = SubstitutionMatrix.from_similarity(grid)
+    # Older custom files may give only part of the alphabet. Keep the same neutral
+    # similarity fill for missing entries when forming their standard-residue costs.
+    mean_self = sum(diag) / len(diag)
+    minimum = min(sim.values())
+    complete = {(a, b): sim.get((a, b), mean_self if a == b else minimum)
+                for a in STANDARD_RESIDUES for b in STANDARD_RESIDUES}
+    penalties = _empirical_costs(complete, STANDARD_RESIDUES, scale)
+    return matrix.with_penalties(_full_vdjam_costs(penalties).tolist())
 
 
 def load_cost_table(path: str | os.PathLike) -> "list[list[int]]":

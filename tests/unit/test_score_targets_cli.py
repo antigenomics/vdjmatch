@@ -73,22 +73,6 @@ def test_score_targets_rejects_mismatched_axes_before_export(tmp_path):
     assert not prefix.with_suffix(".manifest.json").exists()
 
 
-@pytest.mark.parametrize("rank", [1, 8])
-def test_competitor_shortlist_is_exact_with_ties_masking_and_fallback(rank):
-    from vdjmatch.cli.score import _competitor, _native_shortlist, _shortlisted_competitor
-
-    axis = np.arange(128, dtype=float) // 2
-    native = np.array([axis, axis[::-1], np.full(128, np.inf), np.zeros(128)])
-    native[0, :3] = np.inf
-    rows = np.arange(len(native))
-    shortlist = _native_shortlist(native)
-    for background in (np.arange(0, 20), np.arange(80, 128), np.array([95, 96]), np.array([], dtype=int)):
-        expected = _competitor(native[:, background], rank)
-        np.testing.assert_array_equal(
-            _shortlisted_competitor(native, rows, background, rank, shortlist), expected,
-        )
-
-
 def test_mock_panel_shortlist_preserves_inclusive_cutoff_and_empty_panel():
     from vdjmatch.aggregate.panels import _PanelScorer
     from vdjmatch.cli.score import _regional_corrections
@@ -100,8 +84,7 @@ def test_mock_panel_shortlist_preserves_inclusive_cutoff_and_empty_panel():
     panels = _PanelScorer(
         ["CASSTLGYF", "CASWF"], [allele] * 2,
         [np.array([0]), np.array([1]), np.array([], dtype=int)],
-        [np.zeros(1), np.zeros(1), np.zeros(0)],
-        (["CASRRQGYF"], [allele]), context, geometry, 0, 1,
+        context, geometry, 0, 1,
     )
     calls = np.zeros((3, 3), dtype=bool)
     for indices, passed in panels.batches(["CASSTLGYF", "CASWF", "CASLYF"], [allele] * 3):
@@ -167,3 +150,46 @@ def test_an_unresolvable_coordinate_keeps_the_supplied_distance(tmp_path):
                           "--output-prefix", str(p)]), p)[1])(tmp_path / "plain")
         .with_suffix(".scores.tsv"), separator="\t")
     assert rows["score"].to_list() == plain["score"].to_list()
+
+
+def test_contact_weights_enter_the_recomputed_target_once(tmp_path):
+    from vdjmatch.match.geometry import distance_matrix, precompute_v_loop_distances
+    from vdjmatch.match.score_rule import deployed_scale
+
+    q, r = "TRBV19*01", "TRBV7-9*01"
+    junction = "CASSIRSSYEQYF"
+    # Seven scoring arrays suffice; earlier files also carry two unused support arrays.
+    path = tmp_path / "arm.npz"
+    np.savez(path, query_id=["q"], reference_key=["r"], native=[[9.]],
+             query_junction=[[junction]], reference_junction=[[junction]],
+             query_v=[[q]], reference_v=[[r]])
+    rows, _ = _scores(tmp_path, "weighted", "--contact-partner", "mhc", "--target-matrix",
+                      "vdjam", "--target-v-regions", "cdr12-fmu")
+    context = precompute_v_loop_distances(contact_partner="mhc", v_regions="cdr12-fmu")
+    expected = distance_matrix([junction], [junction], [q], [r], v_loop_distances=context)
+    assert rows["native_score"].item() == -9.
+    assert rows["score"].item() == -expected.item() * deployed_scale(context)
+
+
+def test_observed_and_mock_panels_count_the_same_receptor_at_the_same_distance():
+    from vdjmatch.aggregate.panels import VxMockPanels
+
+    panels = pl.DataFrame({"group_id": [0, 0], "replicate": [-1, 0],
+                           "junction_aa": ["CASSIRSSYEQYF"] * 2, "v": ["TRBV19*01"] * 2})
+    observations = panels.head(1).select("junction_aa", "v").with_columns(pl.lit(7).alias("count"))
+    counts = VxMockPanels(0).count(observations, panels, threads=1)
+    assert counts["matched_records"].to_list() == [1, 1]
+    assert counts["matched_reads"].to_list() == [7, 7]
+
+
+def test_fixed_target_adjustment_skips_cdr25_when_excluded(monkeypatch):
+    from vdjmatch.cli.score import REGION_WEIGHTS, _regional_corrections
+    from vdjmatch.match.geometry import precompute_v_loop_distances
+
+    full = precompute_v_loop_distances(v_regions="cdr12plus")
+    reduced = precompute_v_loop_distances(v_regions="cdr12-fmu")
+    full_cost = _regional_corrections(full, "TRB")[1]
+    reduced_cost = _regional_corrections(reduced, "TRB")[1]
+    monkeypatch.setitem(REGION_WEIGHTS, "cdr25", 0.0)
+    assert np.any(_regional_corrections(full, "TRB")[1] != full_cost)
+    np.testing.assert_array_equal(_regional_corrections(reduced, "TRB")[1], reduced_cost)

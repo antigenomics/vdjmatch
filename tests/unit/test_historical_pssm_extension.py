@@ -1,8 +1,6 @@
 """Opt-in historical positional extension against small exhaustive scalar oracles."""
 import math
 from functools import wraps
-import json
-from pathlib import Path
 import polars as pl
 import pytest
 from seqtree import Index,SubstitutionMatrix,gapblock
@@ -116,3 +114,10 @@ def test_original_raw_v_alias_weight_is_preserved():
     assert vsim('TRAV14','TRAV14/DV4')==0
     out=historical_pssm_extension(query,ref,Index.build([q,r]))
     assert out['gapped_density'].to_list()==[0.]
+
+
+def test_nonhuman_extension_requires_species_appropriate_v_similarities():
+    from vdjmatch.match.pssm import historical_pssm_extension
+    import pytest
+    with pytest.raises(ValueError, match="bundled historical V similarity table is human"):
+        historical_pssm_extension(None, None, None, species="mouse")

@@ -4,6 +4,8 @@ from pathlib import Path
 
 from . import cpu_budget
 
+from ..reference import VDJDB_SPECIES
+
 def register(subparsers):
     p=subparsers.add_parser('database-evidence',help=__doc__)
     p.add_argument('sample')
@@ -105,7 +107,7 @@ def main(a):
     if Path(a.sample).resolve() in {Path(p).resolve() for p in a.null_sample}:
         raise ValueError('query sample cannot also define its null')
     prefix=_validate_output_paths(a.output_prefix,[a.sample,a.vdjdb,*a.null_sample])
-    species={'human':'HomoSapiens','mouse':'MusMusculus'}[_organism(a.species)]
+    species=VDJDB_SPECIES[_organism(a.species)]
     reference=db.load(a.vdjdb,species=species,gene=a.locus)
     source_records=reference.height
     # Ordinary presence searches all valid sequences, without benchmark curation,

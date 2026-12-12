@@ -4,13 +4,15 @@ from pathlib import Path
 
 from . import cpu_budget
 
+from ..reference import VDJDB_SPECIES
+
 def reference_groups(raw, a):
     """Fixed full-pMHC groups or declared compatible unions shared by diagnostics."""
     import polars as pl
     from ..aggregate.candidates import PMHC
     if a.targets_from_sample:
         from ..io.airr import _read_table
-        from .historical import assayed_targets
+        from ..aggregate.assayed_targets import assayed_targets
         targets = _read_table(a.targets_from_sample)
         if a.epitope:
             targets = targets.filter(pl.col('epitope').is_in(a.epitope))
@@ -101,7 +103,8 @@ def main(a, *, return_inputs=False):
         protected += [a.pgen_features, a.pgen_features.removesuffix('.features.parquet')+'.manifest.json']
     prefix = _validate_output_paths(a.output_prefix, protected)
     organism = _organism(a.species)
-    species = {'human':'HomoSapiens','mouse':'MusMusculus'}[organism]
+    species = VDJDB_SPECIES[organism]
+    events = None
     control_usage, control_info, control_motifs = None, None, None
     spectratype_control, spectratype_control_counts = None, None
     spectratype_rows, spectratype_bins = [], []

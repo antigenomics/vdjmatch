@@ -389,12 +389,15 @@ partial AUROC endpoints against frozen VDJmatch and the native distance comparat
 The setting was selected on the benchmark. The human class-I
 full-catalogue comparison is a separate evaluation.
 
-Replay the verified mouse refinement from prepared scores:
+Replay the mouse refinement with the recorded weights and aligned score matrices::
 
-.. code-block:: bash
+   import numpy as np
+   from vdjmatch.evalue.competitive import paired_motif_ranking_scores
 
-   vdjmatch paired-motif-rank --scores context.npz --queries queries.tsv \
-       --targets targets.tsv --support-weight 0 --conflict-weight 4 --output ranks.tsv
+   with np.load("context.npz") as scores:
+       ranks = paired_motif_ranking_scores(
+           scores["base"], scores["tra"], scores["trb"], scores["target_key_counts"],
+           support_weight=0, conflict_weight=4, lower_tier_base=scores.get("lower_tier_base"))
 
 The NumPy archive contains the original paired scores ``base``,
 the two chain motif score matrices ``tra`` and ``trb``, and the

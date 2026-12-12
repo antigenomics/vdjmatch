@@ -11,7 +11,7 @@ pooling remains what every result before 4 December 2026 used.
 """
 import pytest
 
-from vdjmatch.cli.rule_options import rule_from_args
+from vdjmatch.cli.rule_options import add_rule_options
 from vdjmatch.match.contacts import column_weights, load_atlas
 
 WIDTHS = {"cdr1": 12, "cdr2": 10, "cdr25": 6}
@@ -72,11 +72,9 @@ def test_atlas_declares_both_classes_for_every_measured_stratum():
 
 
 def test_rule_carries_the_class_and_defaults_to_pooled():
-    """The shared rule group reports the axis, so a receipt records which stratum ran."""
-    class Args:
-        score_matrix, score_regions, score_position_weighting = "vdjam", "cdr12-fmu", "auto"
-        score_mhc_class, score_interface_weight = None, 0.0
+    from argparse import ArgumentParser
 
-    assert rule_from_args(Args())["mhc_class"] is None
-    Args.score_mhc_class = "MHCII"
-    assert rule_from_args(Args())["mhc_class"] == "MHCII"
+    parser = ArgumentParser()
+    add_rule_options(parser)
+    assert parser.parse_args([]).score_mhc_class is None
+    assert parser.parse_args(["--score-mhc-class", "MHCII"]).score_mhc_class == "MHCII"

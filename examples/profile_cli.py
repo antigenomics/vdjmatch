@@ -1,6 +1,6 @@
 """Measure one fresh CLI invocation, including its descendant processes.
 
-Used by the example notebooks; install vdjmatch[bench,notebook]. RSS is sampled
+Used by the example notebooks; install examples/requirements-notebooks.txt. RSS is sampled
 at 50 ms and summed across live processes (shared pages may be counted twice).
 CPU peaks use one-second windows; shorter windows amplify delayed OS accounting.
 """

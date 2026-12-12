@@ -1,6 +1,8 @@
 """Reference-null repertoire enrichment adapter; historical resampling stays separate."""
 from pathlib import Path
 
+from ..reference import VDJDB_SPECIES
+
 
 def _genes(frame,locus,*,species='human'):
     import polars as pl
@@ -118,16 +120,15 @@ def main(a):
     prefix=_validate_output_paths(a.output_prefix,[str(p) for p in inputs])
     suffixes=['summary.tsv','mocks.parquet','hits.tsv','ingestion.tsv','reference-audit.tsv','manifest.json']
     if any(Path(str(prefix)+'.'+s).exists() for s in suffixes):raise FileExistsError('fresh output files must not exist')
-    from ..db.cache import sha256
+    from ..db.cache import file_digests, sha256
     def identities():return {str(p):db.provenance(p) if p.is_dir() else sha256(p) for p in inputs}
     import seqtree._core as seq_native
     import vdjtools._core as pgen_native
     import vdjtools.sc.pair as pair_support
     source_files=[*Path(__file__).resolve().parents[1].rglob('*.py'),Path(seq_native.__file__),Path(pgen_native.__file__),Path(pair_support.__file__)]
-    def freeze():return {str(p):sha256(p) for p in source_files}
-    before,source_before=identities(),freeze()
+    before,source_before=identities(),file_digests(source_files)
     models={locus:_pgen_model_identity(a.species,locus,source=a.model_source) for locus in loci}
-    reference=db.load(inputs[1],species={'human':'HomoSapiens','mouse':'MusMusculus'}[a.species])
+    reference=db.load(inputs[1],species=VDJDB_SPECIES[a.species])
     valid=pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)&pl.col('gene').is_in(loci)
     population=a.reference_population
     if population=='curated-benchmark':valid &= pl.col('reference_valid')
@@ -195,7 +196,7 @@ def main(a):
             summary=summary.with_columns(((pl.col('q_'+endpoint)<a.fdr_alpha)&(pl.col('excess_'+endpoint)>0)).alias('significant_bh'+suffix))
         if a.significance in ('nominal','both'):
             summary=summary.with_columns(((pl.col('p_'+endpoint)<a.nominal_alpha)&(pl.col('excess_'+endpoint)>0)).alias('significant_nominal'+suffix))
-    after,source_after=identities(),freeze()
+    after,source_after=identities(),file_digests(source_files)
     if before!=after or source_before!=source_after or models!={locus:_pgen_model_identity(a.species,locus,source=a.model_source) for locus in loci}:
         raise ValueError('raw inputs, model or software changed during the run')
     prefix.parent.mkdir(parents=True,exist_ok=True);outputs={}

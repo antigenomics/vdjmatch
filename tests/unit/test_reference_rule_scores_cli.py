@@ -300,7 +300,7 @@ def test_kernel_only_exports_current_six_scores_without_rule_or_control_rebuild(
     query_path=tmp_path/'queries.tsv'
     queries.rename({'cdr3':'junction_aa','v':'v_call','j':'j_call'}).write_csv(query_path,separator='\t')
     native_prefix=tmp_path/'native'
-    args=parser.parse_args(['neighbours',str(query_path),'--vdjdb',str(source),'--locus','TRB','--species','human','--reference-population','curated-benchmark','--all-targets','--exclude-exact','--background','vdjdb-other','--neighbour-weighting','kernel','--distance-matrix','blosum62','--junction-ends','trim3','--stem-depth','4','--evidence-only','--stream-evidence','--output-prefix',str(native_prefix)])
+    args=parser.parse_args(['evidence',str(query_path),'--vdjdb',str(source),'--locus','TRB','--species','human','--reference-population','curated-benchmark','--all-targets','--exclude-exact','--background','vdjdb-other','--neighbour-weighting','kernel','--distance-matrix','blosum62','--junction-ends','trim3','--stem-depth','4','--evidence-only','--stream-evidence','--output-prefix',str(native_prefix)])
     assert args.func(args)==0
     native=pl.read_csv(str(native_prefix)+'.enrichment.tsv',separator='\t')
     for scorer in data['scorer'].unique():
@@ -345,7 +345,7 @@ def test_genuine_paired_reference_exports_use_max_chain_eligibility(tmp_path,ker
             chains.append(q.select(pl.col('query_id').cast(pl.String).alias('clone_id'),pl.lit(locus).alias('locus'),pl.col(side).alias('junction_aa'),pl.col('v_'+side).alias('v_call'),pl.col('j_'+side).alias('j_call')))
         raw=pl.concat(chains).sort('clone_id','locus').with_row_index('sequence_id');query_path=tmp_path/'paired-queries.tsv';raw.write_csv(query_path,separator='\t')
         parser=argparse.ArgumentParser();register(parser.add_subparsers());native_prefix=tmp_path/'native-paired'
-        args=parser.parse_args(['neighbours',str(query_path),'--vdjdb',str(source),'--locus','paired','--species','human','--reference-population','curated-benchmark','--all-targets','--exclude-exact','--background','vdjdb-other','--neighbour-weighting','kernel','--distance-matrix','blosum62','--junction-ends','trim3','--stem-depth','4','--evidence-only','--stream-evidence','--output-prefix',str(native_prefix)])
+        args=parser.parse_args(['evidence',str(query_path),'--vdjdb',str(source),'--locus','paired','--species','human','--reference-population','curated-benchmark','--all-targets','--exclude-exact','--background','vdjdb-other','--neighbour-weighting','kernel','--distance-matrix','blosum62','--junction-ends','trim3','--stem-depth','4','--evidence-only','--stream-evidence','--output-prefix',str(native_prefix)])
         assert args.func(args)==0
         native=pl.read_csv(str(native_prefix)+'.enrichment.tsv',separator='\t').filter(pl.col('epitope')=='A')
         for scorer in data['scorer'].unique():

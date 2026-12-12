@@ -1,8 +1,9 @@
 """vdjmatch command-line interface.
 
 Subcommands:
-  update     fetch/cache the latest VDJdb release
+  update     stage the pinned VDJdb release (or select a tag with --pin)
   annotate   VDJmatch peptide–MHC evidence for single and paired receptors
+  score      export query-by-pMHC scores, axes and winners for a fixed assay
   match      annotate query sample(s) against VDJdb (E-values + ranked hits + epitope summary)
   first-hit  global first-hit control calibration
   search     native sequence batch search with positional row identities
@@ -229,9 +230,6 @@ def _cmd_match(a: argparse.Namespace) -> int:
     }
     if p.locus is not None:
         reference_filters["gene"] = p.locus
-    if getattr(a, 'epitope_profiles', False) and not getattr(a, 'fresh_reference', False):
-        raise ValueError('match --epitope-profiles requires --fresh-reference')
-    from ..db.index import load_or_build_index
     if reference_format == "labels":
         if getattr(a, 'epitope_profiles', False):
             raise ValueError("--epitope-profiles requires --reference-format vdjdb")
@@ -239,7 +237,7 @@ def _cmd_match(a: argparse.Namespace) -> int:
         index = Annotator.from_labels(reference, locus=p.locus, species=reference_species,
                                       min_score=p.min_score, **reference_filters)._index
         index_manifest = dict(identity=dict(source=db.provenance(reference)), fresh=True)
-    elif getattr(a, 'fresh_reference', False):
+    else:
         fresh = db.load(reference, asset=a.asset, species=reference_species,
             min_score=p.min_score, **reference_filters)
         pooling = None
@@ -249,15 +247,6 @@ def _cmd_match(a: argparse.Namespace) -> int:
         index = match.VdjdbIndex.build(fresh)
         index_manifest = dict(identity=dict(source=db.provenance(reference)), fresh=True,
             epitope_profiles=pooling)
-    else:
-        index, _, index_manifest = load_or_build_index(
-            reference,
-            asset=a.asset,
-            species=reference_species,
-            threads=p.threads,
-            min_score=p.min_score,
-            **reference_filters,
-        )
     vdj = index.reference
     print(
         f"{'Reference' if reference_format == 'labels' else 'VDJdb'}: {vdj.height:,} observations; indexed loci {index.genes}",
@@ -667,7 +656,7 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--no-hit-table", action="store_true", help="omit the expanded observation hit export; retain candidate and call tables")
     m.add_argument("--link", default=None, help="cell linkage column for --paired")
     m.add_argument('--epitope-profiles', action='store_true',
-        help='with --fresh-reference: pool MHC by epitope with its modal annotation; keep all valid tail labels')
+        help='pool MHC by epitope with its modal annotation; keep all valid tail labels')
     m.add_argument(
         "--pin", default=None, help="pin a specific VDJdb release tag (default: latest)"
     )
@@ -922,42 +911,35 @@ def build_parser() -> argparse.ArgumentParser:
 
     register_search(sub)
     from .neighbours import register as register_neighbours
-    evidence = register_neighbours(sub, name="evidence")
-    annotation = register_neighbours(sub,name="annotate")
-    # Reuse annotation's model without changing the calibrated scorer source.
-    evidence.set_defaults(**annotation._defaults)
-    evidence.description = "VDJmatch neighbourhood evidence for single or paired receptors."
-    for choice in sub._choices_actions:
-        if choice.dest == "evidence":
-            choice.help = "VDJmatch neighbourhood evidence"
-        elif choice.dest == "neighbours":
-            choice.help = "legacy command; use evidence for the current model"
-    for action in annotation._actions:
-        if action.dest == "sample":
-            action.nargs = "?"
-            action.help = "junction table or directory of tables"
-        elif action.dest in {"vdjdb", "locus", "output_prefix"}:
-            action.required = False
-            action.default = {"vdjdb": None, "locus": "auto", "output_prefix": "annotation"}[action.dest]
-            if action.dest == "locus":
-                action.choices = ["auto", "TRA", "TRB", "paired"]
-            elif action.dest == "output_prefix":
-                action.option_strings.append("-o")
-                annotation._option_string_actions["-o"] = action
+    register_neighbours(sub)
+    annotation = sub.add_parser("annotate", help="VDJmatch peptide–MHC annotation")
+    annotation.add_argument("sample", nargs="?", help="AIRR junction table or directory of tables")
+    annotation.add_argument("--vdjdb", help="local VDJdb release or labelled receptor table (default: pinned release)")
+    annotation.add_argument("--species", default="HomoSapiens")
+    annotation.add_argument("--locus", choices=("auto", "TRA", "TRB", "paired"), default="auto")
+    annotation.add_argument("--reference-population", choices=("all-valid", "curated-benchmark"),
+                            default="curated-benchmark")
+    annotation.add_argument("--exclude-exact", action="store_true", help="exclude exact hits from the hit list")
+    annotation.add_argument("--threads", type=int, default=0, help="native threads (0 = automatic)")
+    annotation.add_argument("-o", "--output-prefix", default="annotation")
+    annotation.add_argument("--score-matrix", choices=("vdjam",))
+    from ..config import V_REGION_COPIES
+    from .rule_options import WEIGHTINGS
+    annotation.add_argument("--score-regions", choices=tuple(V_REGION_COPIES))
+    annotation.add_argument("--score-position-weighting", choices=WEIGHTINGS)
+    annotation.description = (
+        "Rank peptide–MHC evidence for each input receptor using its full amino-acid junction "
+        "and V call. Linked alpha and beta chains can be supplied on the same row.")
+    annotation.epilog = (
+        "Read PREFIX.selection.tsv for the selected target, score and disposition. "
+        "Use --score-null-dir for a calibrated call. For a fixed assay matrix or "
+        "junction-context count tables, see vdjmatch score --help.")
     annotation.add_argument("--metadata", help="TSV with path and optional sample_id; paths relative to this TSV")
     annotation.add_argument("--score-null-dir", type=Path, action="append",
                             help="matched score null directory for each primary locus (TRA, TRB or paired)")
     annotation.add_argument('--fpr', type=float, default=.01,
                             help='any-call false-positive rate with --score-null-dir (default: 0.01)')
-    basic = {'help', 'vdjdb', 'locus', 'species', 'reference_population', 'epitope', 'mhc_a', 'mhc_b',
-             'mhc_match', 'threads', 'verbose', 'exclude_exact', 'output_prefix', 'metadata',
-             'fpr', 'score_null_dir'}
-    advanced = annotation.add_argument_group('Advanced scorer diagnostics')
-    for action in list(annotation._optionals._group_actions):
-        if action.dest not in basic:
-            annotation._optionals._group_actions.remove(action)
-            advanced._group_actions.append(action)
-    annotation.set_defaults(func=_cmd_annotate, selection_only=True)
+    annotation.set_defaults(func=_cmd_annotate)
     from .dist import register as register_dist
     register_dist(sub)
     from .cohort import register as register_cohort
@@ -1055,14 +1037,18 @@ def main(argv: list[str] | None = None) -> int:
     original_kernels = {key: os.environ.get(key) for key in kernel_env}
     a = p.parse_args(argv)
     native_threads = None
-    evidence_commands = {"database-evidence"}
-    evidence_commands.add('paired-score')
-    evidence_commands.update({'score', 'score', 'mouse-paired-rank'})
-    evidence_commands.add('repertoire-exact')
-    evidence_commands.add('graph-noise')
-    evidence_commands.update({'reference-diagnostics', 'reference-profiles', 'reference-rule-scores', 'prepare-control', 'reference-density', 'score-policy', 'score-confusion', 'paired-labels', 'motif-position', 'index', 'update', 'bet', 'repertoire-tcrnet'})
+    evidence_commands = {
+        "database-evidence", "paired-score", "score", "mouse-paired-rank", "repertoire-exact",
+        "graph-noise", "reference-diagnostics", "reference-profiles", "reference-rule-scores",
+        "prepare-control", "reference-density", "score-confusion", "paired-labels", "index",
+        "update", "bet", "repertoire-tcrnet",
+    }
     previous_kernels = original_kernels if a.cmd in evidence_commands else {}
-    if a.cmd in {"match", "update", "first-hit", "database-evidence", "search", "historical-density", "neighbours", "evidence", "annotate", "scoring-audit", "pgen", "reference-calls", "paired-evidence-order", "reference-radius", "reference-support", "reference-structure", "reference-coverage", "fixed-scope", "trained-score"} | evidence_commands:
+    if a.cmd in evidence_commands | {
+        "match", "first-hit", "search", "evidence", "annotate", "pgen", "evalue", "reference-calls",
+        "paired-evidence-order", "reference-radius", "reference-support", "reference-structure",
+        "reference-coverage",
+    }:
         import os
         import json
 
@@ -1084,9 +1070,7 @@ def main(argv: list[str] | None = None) -> int:
                 p.error("POLARS_MAX_THREADS must be a positive integer")
             if table_threads < 1:
                 p.error("POLARS_MAX_THREADS must be a positive integer")
-            if (a.cmd == 'database-evidence' or
-                    (a.cmd == 'bet' and a.null != 'reference') or
-                    (a.cmd == 'annotate' and a.cmd in evidence_commands)):
+            if a.cmd == 'database-evidence' or (a.cmd == 'bet' and a.null != 'reference'):
                 table_threads = 1
             os.environ["POLARS_MAX_THREADS"] = str(min(threads, table_threads))
     os.environ.update(dict.fromkeys(previous_kernels, "1"))

@@ -12,7 +12,6 @@ both the rule and the resolved value are reported.
 """
 from pathlib import Path
 
-from .rule_options import add_rule_options
 
 
 def register(subparsers):
@@ -88,7 +87,6 @@ def register(subparsers):
                              "units would need the radius expressed as a Hamming "
                              "equivalent, which the scoring rule does not supply.")
     parser.add_argument("--output", type=Path, required=True)
-    add_rule_options(parser)
     parser.set_defaults(func=main)
     return parser
 

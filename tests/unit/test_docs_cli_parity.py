@@ -54,20 +54,12 @@ def test_no_document_advertises_a_retired_verb():
     `cli.rst` alone. `releases.rst` is exempt: it says what past releases shipped, and
     that stays true after a command is retired.
     """
-    import ast
     import re
 
-    registered = set(subcommands())
-    declared = set()
-    for module in sorted((DOCS.parents[1] / "src" / "vdjmatch" / "cli").glob("*.py")):
-        for node in ast.walk(ast.parse(module.read_text())):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == "add_parser" and node.args
-                    and isinstance(node.args[0], ast.Constant)
-                    and isinstance(node.args[0].value, str)):
-                declared.add(node.args[0].value)
-    retired = declared - registered
-    assert retired, "no verb is declared but unregistered; this check has nothing to guard"
+    retired = {"historical-density", "motif-evidence", "motif-depth", "motif-position",
+               "anchored-motif-score", "paired-motif-rank", "fit-evidence", "combine-evidence",
+               "score-policy", "equal-tail", "fixed-scope", "trained-score", "neighbours"}
+    assert retired.isdisjoint(subcommands())
 
     offenders = {}
     for page in sorted(DOCS.parent.glob("*.rst")):
@@ -82,3 +74,26 @@ def test_no_document_advertises_a_retired_verb():
         "documentation names retired command(s) a reader cannot run: "
         + "; ".join(f"{page}: {', '.join(names)}" for page, names in offenders.items())
     )
+
+
+def test_command_examples_use_registered_options():
+    import json
+    import re
+    from vdjmatch.cli.__main__ import build_parser
+
+    parsers = next(a.choices for a in build_parser()._actions if a.dest == "cmd")
+    root = DOCS.parents[1]
+    pages = [root / "README.md", *DOCS.parent.glob("*.rst"),
+             *(root / "skills/vdjmatch").rglob("*.md"), *(root / "examples").glob("*.ipynb"),
+             DOCS.parent / "notebooks/precursor.ipynb"]
+    for page in pages:
+        if page.name == "releases.rst":
+            continue
+        source = page.read_text()
+        if page.suffix == ".ipynb":
+            source = "\n".join("".join(cell["source"]) for cell in json.loads(source)["cells"])
+        source = source.replace("\\\n", " ")
+        for command, args in re.findall(r"^\s*(?:\$\s*)?vdjmatch ([a-z][\w-]*)\b([^\n]*)", source, re.M):
+            assert command in parsers, (page, command)
+            options = set(re.findall(r"(?<!\S)(--[a-z][\w-]*)", args))
+            assert not options.difference(parsers[command]._option_string_actions), (page, command, options)

@@ -1,19 +1,10 @@
-"""What the search must not recompute, pinned as behaviour rather than as timing.
-
-Three pieces of a catalogue search do not depend on the query: the reference side's
-trimmed weight rows, the reference's own MHC labels under the comparison convention, and
-each restriction pool's background. Deriving any of them per query block, or per declared
-target, is what made a null-calibration pass cost hours. These tests pin the cheap forms
-against the forms they replaced, so a future change that reintroduces the work has to
-break an equality rather than a stopwatch.
-"""
+"""Regression tests for shared reference weights, allele masks and background pools."""
 import numpy as np
 import polars as pl
 import pytest
 
-from vdjmatch.cli.historical import _compatible_labels, _normalised_restrictions
-from vdjmatch.cli.score import _pool_index
-from vdjmatch.db.schema import mhc_compatible
+from vdjmatch.evalue.reference_balance import _indexed_pool
+from vdjmatch.db.schema import compatible_mhc_labels, mhc_compatible, normalize_mhc_label
 from vdjmatch.match.geometry import _trimmed_weight_rows, distance_matrix
 from vdjmatch.match.regions import ndn_weights
 
@@ -53,13 +44,13 @@ def test_row_wise_mhc_compatibility_matches_the_expression():
     """A family restriction and a descendant are compatible; siblings are not."""
     pool = pl.DataFrame({"mhc_a": ["HLA-A*02:01", "A*02", "hla-a*02:01:01", None,
                                    " HLA-A*03:01 ", "A*02:05"]})
-    labels = _normalised_restrictions(pool, "mhc_a")
+    labels = normalize_mhc_label(pool["mhc_a"]).to_list()
     for value in ("HLA-A*02:01", "A*02", "A*02:01:01", "A*03:01"):
         expected = pool.filter(mhc_compatible("mhc_a", value))["mhc_a"].to_list()
-        mask = pl.Series(_compatible_labels(labels, value), dtype=pl.Boolean)
+        mask = pl.Series(compatible_mhc_labels(labels, value), dtype=pl.Boolean)
         assert pool.filter(mask)["mhc_a"].to_list() == expected, value
     with pytest.raises(ValueError):
-        _compatible_labels(labels, "  ")
+        compatible_mhc_labels(labels, "  ")
 
 
 def test_pool_index_reproduces_the_per_target_background_filter():
@@ -68,7 +59,7 @@ def test_pool_index_reproduces_the_per_target_background_filter():
         "reference_key": [0, 1, 2, 2, 3, 4, 4],
         "epitope": ["GIL", "NLV", "GIL", "NLV", "ELA", "ELA", "GIL"],
     })
-    keys, epitopes, epitope_codes, unique_keys, sole, code_of, dropped = _pool_index(pool)
+    keys, epitopes, epitope_codes, unique_keys, sole, code_of, dropped = _indexed_pool(pool["reference_key"].to_numpy(), pool["epitope"].to_numpy())
     for excluded in ("GIL", "NLV", "ELA", "LLL"):
         wanted = pool.filter(pl.col("epitope") != excluded)
         code = code_of.get(excluded, -2)
@@ -85,9 +76,8 @@ def test_pool_index_reproduces_the_per_target_background_filter():
 
 
 def test_pool_index_handles_an_empty_pool():
-    keys, _, epitope_codes, unique_keys, sole, code_of, dropped = _pool_index(
-        pl.DataFrame({"reference_key": [], "epitope": []}, schema={"reference_key": pl.Int64,
-                                                                   "epitope": pl.String}))
+    keys, _, epitope_codes, unique_keys, sole, code_of, dropped = _indexed_pool(
+        np.array([], dtype=int), np.array([], dtype=str))
     assert keys.size == 0 and unique_keys.size == 0 and sole.size == 0
     assert code_of == {} and epitope_codes.size == 0 and dropped == {}
 
@@ -115,7 +105,12 @@ def test_shared_pools_describe_the_same_backgrounds_as_the_per_target_filter():
         "reference_id": [f"PMID{i}" for i in range(8)],
     })
     fixed = rows.select("reference_key", "cdr3b", "vb")
-    *_, groups, backgrounds, _, shared = _catalogue(rows, fixed, species="human", locus="TRB")
+    *_, groups, backgrounds, source_weights, shared = _catalogue(rows, fixed, species="human", locus="TRB")
+    *_, ordinary_groups, _, ordinary_weights, _ = _catalogue(
+        rows, fixed, species="human", locus="TRB", source_counts=False)
+    assert source_weights is not None and ordinary_weights is None
+    for replay, ordinary in zip(groups, ordinary_groups, strict=True):
+        np.testing.assert_array_equal(replay, ordinary)
     pool_keys, pool_of, dropped = shared
     assert len(pool_of) == len(groups) == len(backgrounds)
     for pool, positions, background in zip(pool_of, dropped, backgrounds, strict=True):
@@ -167,16 +162,7 @@ def test_a_search_scores_the_same_whether_the_pools_are_shared():
 
 
 def test_label_match_agrees_with_the_expression_it_replaces():
-    """Building a restriction pool compares distinct labels, not rows.
-
-    ``_catalogue`` used to evaluate ``mhc_compatible`` -- strip, upper-case, drop an
-    optional ``HLA-``, then test the family relation -- once per declared restriction
-    over every row of its MHC class. The convention belongs to the column, so it is now
-    applied once and each restriction tests the labels it leaves. The two must select
-    the same rows, including for a missing restriction, which is never compatible.
-    """
-    from vdjmatch.cli.score import _label_match
-
+    """A mask gathered by distinct label reproduces the full reference filter."""
     pool = pl.DataFrame({"mhc_a": ["HLA-A*02:01", "hla-a*02", " A*02:01 ", "A*02:05",
                                    "A", "B*07:02", None, "HLA-A*02:01:01"]})
     normalised = (pool["mhc_a"].str.strip_chars().str.to_uppercase()
@@ -184,14 +170,12 @@ def test_label_match_agrees_with_the_expression_it_replaces():
     labels, codes = np.unique(normalised, return_inverse=True)
     for value in ("A*02:01", "HLA-A*02", "a*02:05", "A", "B*07:02", "A*02:01:01", "C*07:01"):
         expected = pool.filter(mhc_compatible("mhc_a", value))["mhc_a"].to_list()
-        kept = _label_match(labels, value)[codes]
+        kept = np.asarray(compatible_mhc_labels(labels.tolist(), value), dtype=bool)[codes]
         assert pool.filter(pl.Series(kept))["mhc_a"].to_list() == expected, value
     with pytest.raises(ValueError):
-        _label_match(labels, "  ")
+        compatible_mhc_labels(labels, "  ")
 
 
 def test_label_match_handles_an_empty_class_partition():
-    from vdjmatch.cli.score import _label_match
-
     labels, codes = np.unique(np.array([], dtype=object), return_inverse=True)
-    assert _label_match(labels, "A*02:01")[codes].size == 0
+    assert np.asarray(compatible_mhc_labels(labels, "A*02:01"), dtype=bool)[codes].size == 0

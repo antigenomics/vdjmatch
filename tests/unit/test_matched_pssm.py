@@ -1,7 +1,5 @@
 """One positional predicate for target and control, with original evidence preserved."""
 import math
-import json
-from pathlib import Path
 import polars as pl
 import pytest
 from seqtree import Index

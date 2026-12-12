@@ -3,13 +3,11 @@
 import numpy as np
 import polars as pl
 from scipy.sparse import coo_matrix
-from seqtree import Index, amino_acids, gapblock
+from seqtree import Index, amino_acids
 
-from .. import db
 from ..evalue.equal_tail import _eligible, _prepare
 from ..evalue.fixed_target import fixed_target_scores
-from ..db.schema import mhc_compatible
-from ..match.geometry import _gap_prior, distance_matrix, precompute_v_loop_distances
+from ..match.geometry import distance_matrix, precompute_v_loop_distances
 from ..match.scope import search_params
 
 GEOMETRY_KEYS = ["cdr3b", "nativeb"]
@@ -24,13 +22,11 @@ def _normalized(frame, context):
 class _PanelScorer:
     """Shortlist by a lower bound, then apply the frozen score to full panels."""
 
-    def __init__(self, junctions, native_v, groups, source_log2, competitors, context, geometry,
+    def __init__(self, junctions, native_v, groups, context, geometry,
                  cutoff, threads):
         self.junctions = list(junctions)
         self.v = list(native_v)
         self.groups = groups
-        self.source_log2 = source_log2
-        self.bg_seq, self.bg_v = map(list, competitors)
         self.context = context
         self.alleles, self.correction = geometry
         _, native_v_cost = context["tables"]["TRB"]
@@ -39,18 +35,7 @@ class _PanelScorer:
         self.cutoff = cutoff
         self.threads = threads
         self.ref_v = np.searchsorted(self.alleles, self.v)
-        # The score is the nearest eligible distance negated, so a call at ``cutoff``
-        # needs exactly the ball of radius ``-cutoff``: nothing outside it can change the
-        # nearest hit. The slack this used to carry -- a second-hit gap weight and a
-        # source bonus, both per-lane fitted constants -- existed only to bound how far a
-        # competition hinge could move the score, and went with that route.
         self.radius = -cutoff
-        self.bg_cores = [seq[3:-2] for seq in self.bg_seq]
-        self.bg_group_ids = np.searchsorted(self.alleles, self.bg_v).tolist()
-        self.bg_group_distances = (2 * native_v_cost).tolist()
-        gap = 6 * context["distance_units"][0]
-        self.bg_geometry = dict(matrix=context["count_matrix"], gap_open=gap, gap_extend=gap,
-                                gap_prior=_gap_prior, threads=threads)
         # Every insertion, deletion or substitution costs at least three units
         # in the native weighted CDR3 metric. This is checked against the
         # prepared matrix, and the native single-gap objective dominates
@@ -62,15 +47,10 @@ class _PanelScorer:
         assert np.min(np.diag(c)) == np.max(np.diag(c)) == 0
         assert not np.any((off_diag == 0))  # the repertoire alphabet has no zero-cost substitutions
         self.budget = max(0, int(np.floor(self.radius / self.edit_cost)))
-        cores = [seq[3:-2] for seq in self.junctions]
-        self.nonempty = np.flatnonzero([bool(s) for s in cores])
-        self.index = Index.build([cores[i] for i in self.nonempty], alphabet="aa") if self.nonempty.size else None
+        self.cores = [seq[3:-2] for seq in self.junctions]
+        self.nonempty = np.flatnonzero([bool(s) for s in self.cores])
+        self.index = Index.build([self.cores[i] for i in self.nonempty], alphabet="aa") if self.nonempty.size else None
 
-        self.cores = [s[3:-2] for s in self.junctions]
-        self.bg_nonempty = np.flatnonzero([bool(s) for s in self.bg_cores])
-        self.bg_index = Index.build([self.bg_cores[i] for i in self.bg_nonempty], alphabet="aa") if self.bg_nonempty.size else None
-        self.bg_v_ids = np.asarray(self.bg_group_ids, dtype=np.intp)
-        self.bg_offsets = np.asarray(self.bg_group_distances)
         refs = np.concatenate(self.groups)
         panels = np.repeat(np.arange(len(self.groups)), [len(g) for g in self.groups])
         self.membership = coo_matrix(
@@ -130,26 +110,6 @@ class _PanelScorer:
         empty_pairs(np.flatnonzero((q_len > 0) & (q_len * gap <= maximum)), np.flatnonzero(r_len == 0))
         return np.concatenate(batches) if batches else np.empty((0, 2), dtype=np.intp)
 
-    def _sparse_competitor(self, query, q_v):
-        radius = -self.cutoff
-        pairs = self._pairs(query, self.bg_cores, self.bg_nonempty, self.bg_index, q_v,
-                            self.bg_v_ids, self.bg_offsets / 2, radius)
-        nearest = np.full(len(query), np.inf)
-        if not pairs.size:
-            return nearest
-        q, r = pairs.T
-        queries, group = np.unique(q, return_inverse=True)
-        limit = int(np.floor(2 * np.nextafter(radius, np.inf)))
-        _, counts, result = gapblock.group_audit_batch(
-            [query[i] for i in queries], [self.bg_cores[i] for i in r], [limit] * len(queries),
-            **self.bg_geometry,
-            query_group_ids=q_v[queries].tolist(), reference_group_ids=self.bg_v_ids[r].tolist(),
-            group_distances=self.bg_group_distances,
-            query_partition_ids=list(range(len(queries))), reference_partition_ids=group.tolist(),
-        )
-        nearest[queries] = np.where(np.asarray(counts) > 0, np.asarray(result) / 2, np.inf)
-        return nearest
-
     def batches(self, sequences, alleles):
         """Yield candidate observation indices and their panel membership masks."""
         q_v = np.searchsorted(self.alleles, alleles)
@@ -167,7 +127,6 @@ class _PanelScorer:
                 (np.ones(q.size, dtype=bool), (local, r)), shape=(eligible.size, len(self.cores))
             ).tocsr()
             panels = (hits @ self.membership).tocsc()
-            background = self._sparse_competitor([trimmed[i] for i in eligible], v[eligible])
             passed = np.zeros((eligible.size, len(self.groups)), dtype=bool)
             for i, cols in enumerate(self.groups):
                 rows = panels.indices[panels.indptr[i]:panels.indptr[i + 1]]
@@ -186,28 +145,11 @@ class _PanelScorer:
 
 
 class VxMockPanels:
-    """Keep the existing observations and panel membership, and swap only the match rule."""
+    """Count observations within the nearest-distance cutoff for each fixed panel."""
 
-    def __init__(self, historical_reference, competitor_reference, epitope, mhc_a, mhc_b, mhc_class, cutoff):
+    def __init__(self, cutoff):
         self.context = precompute_v_loop_distances(species="human")
         self.cutoff = cutoff
-        original = db.load(historical_reference, species="HomoSapiens", gene="TRB", epitope=epitope)
-        self.accessions = _normalized(
-            original.select(pl.col("cdr3").alias("junction_aa"), "v", "reference_id"),
-            self.context,
-        ).group_by(GEOMETRY_KEYS).agg(
-            pl.col("reference_id").drop_nulls().n_unique().alias("accessions")
-        )
-        raw = db.load(competitor_reference, species="HomoSapiens", gene="TRB")
-        background = raw.filter(
-            pl.col("epitope") != epitope, pl.col("mhc_class") == mhc_class,
-            mhc_compatible("mhc_a", mhc_a), mhc_compatible("mhc_b", mhc_b),
-        )
-        self.background = _normalized(
-            background.select(pl.col("cdr3").alias("junction_aa"), "v"), self.context
-        ).select(GEOMETRY_KEYS).unique().sort(GEOMETRY_KEYS)
-        if not self.background.height:
-            raise ValueError("empty frozen compatible competitor pool")
         self.ready_panels = None
         self.sample_audit = []
 
@@ -215,30 +157,24 @@ class VxMockPanels:
         self.inventory = panels.select(PANEL_KEYS).unique().sort(PANEL_KEYS)
         prepared = _normalized(panels, self.context).select(*PANEL_KEYS, *GEOMETRY_KEYS).unique()
         keys = prepared.select(GEOMETRY_KEYS).unique().sort(GEOMETRY_KEYS).with_row_index("key")
-        prepared = prepared.join(keys, on=GEOMETRY_KEYS, validate="m:1").join(
-            self.accessions, on=GEOMETRY_KEYS, how="left", validate="m:1"
-        )
+        prepared = prepared.join(keys, on=GEOMETRY_KEYS, validate="m:1")
         groups = {
             identity: part.sort("key")
             for identity, part in prepared.partition_by(*PANEL_KEYS, as_dict=True).items()
         }
         members = []
-        weights = []
         for identity in self.inventory.iter_rows():
             rows = groups.get(identity, prepared.head(0))
-            bases = rows["accessions"].fill_null(1).clip(lower_bound=1).to_numpy()
             members.append(rows["key"].to_numpy())
-            weights.append(np.log2(bases) if identity[1] == -1 else np.zeros(len(rows)))
-        from ..cli.score import _regional_corrections
+        from ..runner.scoring import _regional_corrections
 
         if not keys.height:
             raise ValueError("no resolved receptor key in any VDJmatch reference panel")
         geometry = _regional_corrections(self.context, "TRB")
-        self.scorer = _PanelScorer(keys["cdr3b"], keys["nativeb"], members, weights,
-                                  (self.background["cdr3b"], self.background["nativeb"]),
+        self.scorer = _PanelScorer(keys["cdr3b"], keys["nativeb"], members,
                                   self.context, geometry, self.cutoff, threads)
         self.ready_panels = panels
-        print(f"{len(keys):,} unique panel keys; {len(self.background):,} compatible competitor keys; "
+        print(f"{len(keys):,} unique panel keys; "
               f"edit shortlist bound {self.scorer.budget}", flush=True)
 
     def count(self, observations, panels, *, threads):

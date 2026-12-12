@@ -2,10 +2,9 @@
 import polars as pl
 
 
-def test_custom_and_fetched_index_and_api_share_the_saved_bundle(tmp_path, monkeypatch, capsys):
+def test_explicit_index_exports_and_api_rebuilds_in_memory(tmp_path, monkeypatch, capsys):
     from vdjmatch import Annotator, db
     from vdjmatch.cli.__main__ import main
-    from vdjmatch.match.engine import VdjdbIndex
 
     source = tmp_path / 'reference.tsv'
     pl.DataFrame({'junction_aa': ['CASSF', 'CASAF'], 'locus': ['TRB'] * 2,
@@ -17,12 +16,9 @@ def test_custom_and_fetched_index_and_api_share_the_saved_bundle(tmp_path, monke
     assert joint.height == 1 and joint['both_chains_observed'].to_list() == [False]
     assert 'profiles.tsv' in capsys.readouterr().out
 
-    def forbidden(*args, **kwargs):
-        raise AssertionError('reopening a saved reference must not rebuild it')
-    monkeypatch.setattr(VdjdbIndex, 'build', forbidden)
     annotation = Annotator.from_path(source, threads=1)
     assert annotation.reference_profiles.height == 2
-    assert annotation.reference_index_manifest['artifact_path'] == str(bundle)
+    assert annotation.reference_index_manifest['artifact_path'] is None
     assert annotation.hits(['CASSF'], scope='0', threads=1).height == 1
     monkeypatch.setattr(db, 'fetch_latest', lambda **kwargs: source)
     assert main(['update', '--threads', '1']) == 0

@@ -25,6 +25,7 @@ assert result['manifest']['score_models'] == ['vdjmatch']
 assert 'call_status' not in result['selection'].columns
 from vdjmatch.runner import annotate_sample
 assert callable(annotate_sample)
+assert not any(name == 'vdjmatch.cli' or name.startswith('vdjmatch.cli.') for name in sys.modules)
 """
     env = {k: v for k, v in os.environ.items() if k not in {
         'POLARS_MAX_THREADS', 'OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS',

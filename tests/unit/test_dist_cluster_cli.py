@@ -53,16 +53,6 @@ def test_static_source_precision_reaches_dist_score_and_exact_radius(tmp_path, c
         assert distances.height == count
         if count:
             assert distances["distance"].item() == deployed
-    # The integer arm reads the one canonical table, which rounds the exact Gram value
-    # once; `load_vdjam().penalty` rounds each similarity first and can land a unit away.
-    from vdjmatch.match.geometry import _substitution_costs
-    from seqtree import amino_acids as _symbols
-
-    table = _substitution_costs()
-    released_native = 3 * int(table[_symbols().index("A"), _symbols().index("D")])
-    # One scoring route: naming the arm explicitly and leaving it to the default are the
-    # same run. The integer table is still reachable as a table -- `released_native` below
-    # is read from it -- but no longer as a second scorer.
     for arm in (["--neighborhood", "inverse-rank"], []):
         out = tmp_path / ("named" if arm else "default")
         assert main(["score", str(query), "--vdjdb", str(vdjdb), "--output-dir", str(out), *options, *arm]) == 0
@@ -370,7 +360,6 @@ def test_mutual_reachability_only_raises_and_isolates_a_point_of_unmeasurable_de
 
 
 def test_the_cluster_verb_reports_which_geometry_resolved_the_radius(tmp_path, capsys):
-    import numpy as np
     import polars as pl
 
     from vdjmatch.cli.cluster import main

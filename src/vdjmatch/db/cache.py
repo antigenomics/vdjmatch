@@ -36,6 +36,11 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def file_digests(paths):
+    """Map each receipt path to the SHA-256 of its current contents."""
+    return {str(path): sha256(path) for path in paths}
+
+
 @contextmanager
 def locked(path: Path, timeout: float = 120):
     """OS-owned file lock; a killed owner releases it without stale-lock deletion."""

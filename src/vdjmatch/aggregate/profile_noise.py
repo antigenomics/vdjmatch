@@ -11,7 +11,7 @@ from scipy.special import rel_entr
 from .structure import _gene_expression
 from ..evalue.epitope_rules import _tokens
 
-NOISE_RECIPE = 'v3:label-independent-seed0-frequency-imputed-V;original-key-identities-retained;999-shuffles;seed0-independent-streams;global-V-KL;within-V-max-enriched-core-exact3-KL;axis-p<=.005'
+
 _UNKNOWN = '__UNRESOLVED_V__'
 
 

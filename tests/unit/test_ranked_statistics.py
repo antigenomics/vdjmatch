@@ -3,7 +3,7 @@
 import pytest
 from itertools import combinations
 from math import comb
-from scipy.stats import beta, binom
+from scipy.stats import beta
 
 from vdjmatch.evalue.ranked import order_statistic, paired_order_statistic
 from vdjmatch.evalue.paired import _joint_punctured_results

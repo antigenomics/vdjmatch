@@ -21,7 +21,7 @@ def fixed_scope_scores(queries, reference, *, species='human', paired=False,
     minimum bottleneck ``max(d_alpha,d_beta)``; marginal distances remain separate.
     Exact exclusion filters hits only; reference population metadata stays fixed.
     """
-    from ..cli.historical import assayed_targets
+    from ..aggregate.assayed_targets import assayed_targets
     from ..evalue.paired import build_paired_ref
 
     if threads < 1:

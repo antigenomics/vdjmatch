@@ -106,7 +106,7 @@ def test_native_unit_uses_canonical_pooled_costs(prior):
 def test_contextual_anchor_uses_source_precision_and_preserves_static_scorer(prior):
     source = resources.files("vdjmatch.resources").joinpath("vdjam.txt").read_text()
     scores = {(a, b): float(value) for a, b, value in (line.split() for line in source.splitlines()[1:])}
-    old = load_vdjam()
+    native = load_vdjam()
     penalties = load_vdjam_penalties()
     assert penalties.dtype == np.float64
     cysteine = jp.STANDARD.index("C")
@@ -114,20 +114,22 @@ def test_contextual_anchor_uses_source_precision_and_preserves_static_scorer(pri
         for j, b in enumerate(jp.STANDARD):
             aa, bb, ab = scores[a, a], scores[b, b], scores[a, b]
             assert scores[b, a] == ab
-            # The Gram transform of the source similarities, except where the cysteine rule
-            # charges the ceiling instead; `old` is the untransformed seqtree matrix and so
-            # still shows the raw value for every pair.
             if cysteine not in (i, j) or i == j:
                 assert penalties[i, j] == (aa + bb - 2 * ab) * 100
             else:
                 assert penalties[i, j] == penalties.max()
-            assert old.penalty(a, b) == round(aa * 100) + round(bb * 100) - 2 * round(ab * 100)
+            assert native.similarity(a, b) == round(ab * 100)
+            assert native.penalty(a, b) == round(penalties[i, j])
     np.testing.assert_array_equal(prior._penalties, penalties)
     np.testing.assert_array_equal(penalties.diagonal(), np.zeros(20))
     # A/C is a cysteine exchange, so the rule puts it at the ceiling rather than at its own
     # Gram value of 655.4106250526274.
     assert penalties[jp.STANDARD.index("A"), jp.STANDARD.index("C")] == pytest.approx(1453.2629253072748)
-    assert old.penalty("A", "C") == 655
+    from seqtree import amino_acids
+    from vdjmatch.match.geometry import _substitution_costs
+    grid = [[native.penalty(a, b) for b in amino_acids()] for a in amino_acids()]
+    np.testing.assert_array_equal(grid, _substitution_costs())
+    assert native.penalty("A", "C") == native.penalty("C", "B") == 1453
 
 
 def test_empirical_loss_matches_explicit_joint_couplings():
@@ -170,16 +172,14 @@ def test_the_pair_relative_loss_is_the_only_projection(prior, tmp_path):
     assert jp.PROJECTION == "pair-relative-loss"
 
 
-def test_the_score_manifest_reports_the_projection_constant():
-    """Regression: the manifest read a per-instance attribute that no longer exists,
-    and no test exercised the --junction-prior CLI path, so it failed only at runtime."""
-    import inspect
+def test_the_score_manifest_reports_the_projection_constant(prior, tmp_path):
+    from vdjmatch.runner.scoring import _score_binding, resolve_scoring_rule
 
-    from vdjmatch.cli import score
-
-    source = inspect.getsource(score)
-    assert '"projection": junction_prior.PROJECTION,' in source
-    assert ".projection," not in source
+    context, options, _, _ = resolve_scoring_rule(
+        species="human", locus="TRB", chains="b", junction_prior=tmp_path)
+    binding = _score_binding(2, False, context=context, species="human", locus="TRB",
+                             distance_options=options)
+    assert binding["score_geometry"]["junction_prior"]["projection"] == jp.PROJECTION
 
 
 def test_pair_relative_loss_recovers_each_pooled_penalty(prior, tmp_path):
@@ -199,3 +199,15 @@ def test_zero_pooled_pair_loss_keeps_original_penalty():
     joint = np.ones((len(jp.STANDARD), len(jp.STANDARD)))
     fit = jp.JunctionPrior([joint], {("F", "A"): 0}, {(None, None, None): {0: 1}})
     np.testing.assert_array_equal(fit.project_cost(np.eye(len(jp.STANDARD))), fit._penalties)
+
+
+def test_resolved_scoring_rule_records_prior_input_digests(prior, tmp_path):
+    import hashlib
+    from vdjmatch.cli.score import resolve_scoring_rule
+
+    context, _, _, _ = resolve_scoring_rule(
+        species="human", locus="TRB", chains="b", junction_prior=tmp_path)
+    assert context["junction_prior_sha256"] == {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in tmp_path.glob("*.tsv")
+    }

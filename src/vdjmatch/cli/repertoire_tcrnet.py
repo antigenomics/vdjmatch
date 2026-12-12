@@ -4,6 +4,8 @@ from pathlib import Path
 
 from . import cpu_budget
 
+from ..reference import VDJDB_SPECIES
+
 def register(subparsers):
     p=subparsers.add_parser('repertoire-tcrnet',help=__doc__)
     p.add_argument('metadata',help='sample_id/path manifest')
@@ -26,7 +28,7 @@ def main(a):
     import polars as pl
     import vdjtools,seqtree._core as seq_native
     from .. import db,io
-    from ..db.cache import sha256
+    from ..db.cache import file_digests, sha256
     from ..aggregate.repertoire_tcrnet import TcrnetMatcher
     from ..evalue.mock_reference import _pgen_model_identity
     from ..runner.annotation import _input_rows,_validate_output_paths
@@ -43,10 +45,9 @@ def main(a):
     if any(Path(str(prefix)+'.'+suffix).exists() for suffix in suffixes):raise FileExistsError('fresh output files must not exist')
     def identities():return {str(p):db.provenance(p) if p.is_dir() else sha256(p) for p in inputs}
     sources=[*Path(__file__).resolve().parents[1].rglob('*.py'),*Path(vdjtools.__file__).parent.rglob('*.py'),Path(seq_native.__file__)]
-    def freeze():return {str(p):sha256(p) for p in sources}
-    before,source_before=identities(),freeze()
+    before,source_before=identities(),file_digests(sources)
     models={locus:_pgen_model_identity(a.species,locus) for locus in loci}
-    reference=db.load(reference_path,species={'human':'HomoSapiens','mouse':'MusMusculus'}[a.species]).filter(pl.col('reference_valid')&pl.col('gene').is_in(loci))
+    reference=db.load(reference_path,species=VDJDB_SPECIES[a.species]).filter(pl.col('reference_valid')&pl.col('gene').is_in(loci))
     if a.epitope:
         missing=set(a.epitope)-set(reference['epitope'])
         if missing:raise ValueError(f'requested epitopes absent from reference: {sorted(missing)}')
@@ -72,7 +73,7 @@ def main(a):
                                 imputed_v_rows=int(selected['v_imputed'].sum()),unique_receptors=observations['receptor_id'].n_unique()))
             stages[f'sample_{number+1}_seconds']=time.monotonic()-t
             print(f'sample {number+1}/{len(rows)} complete',flush=True)
-    if before!=identities() or source_before!=freeze() or models!={locus:_pgen_model_identity(a.species,locus) for locus in loci}:
+    if before!=identities() or source_before!=file_digests(sources) or models!={locus:_pgen_model_identity(a.species,locus) for locus in loci}:
         raise ValueError('inputs, gene-imputation models or software changed during run')
     outputs={Path(str(prefix)+'.'+suffix).name:sha256(Path(str(prefix)+'.'+suffix)) for suffix in ['hits.tsv','sample-filter.tsv']}
     for suffix,table in [('summary.tsv',pl.concat(summaries)),('reference-filter.tsv',matcher.reference_filtering),

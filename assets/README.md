@@ -12,8 +12,7 @@ Render the GitHub/PyPI-compatible raster with:
 rsvg-convert assets/algorithm-overview.svg -o assets/algorithm-overview.png
 ```
 
-The manuscript uses its existing Graphviz source and build targets separately;
-this README image is sized for screen reading.
+The manuscript workflow diagram has its own TikZ source. This illustration is sized for the README.
 
 `algorithm-overview-dark.svg` provides the matching GitHub dark-theme source.
 Keep text and geometry identical across themes; the PNG is the light PyPI fallback.

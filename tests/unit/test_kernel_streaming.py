@@ -27,7 +27,7 @@ def _annotation_main(args):
     import argparse
     from vdjmatch.cli.neighbours import register
     parser=argparse.ArgumentParser()
-    register(parser.add_subparsers(),name='annotate')
+    register(parser.add_subparsers())
     a=parser.parse_args(args)
     return a.func(a)
 
@@ -37,7 +37,7 @@ def test_annotation_rejects_query_status_output_as_input(tmp_path):
     contents = b'query_id\tjunction_aa\nq1\tCASSLGQETQYF\n'
     sample.write_bytes(contents)
     with pytest.raises(ValueError, match='output path conflicts'):
-        _annotation_main(['annotate', str(sample), '--vdjdb', str(tmp_path / 'reference.tsv'),
+        _annotation_main(['evidence', str(sample), '--vdjdb', str(tmp_path / 'reference.tsv'),
                           '--locus', 'TRB', '--output-prefix', str(tmp_path / 'result')])
     assert sample.read_bytes() == contents
 
@@ -62,7 +62,7 @@ def test_cli_streamed_selection_matches_detailed(tmp_path,selectors,radius):
     sample,reference=_single_inputs(tmp_path)
     for compact in [False,True]:
         prefix=tmp_path/str(compact)
-        args=['annotate',str(sample),'--vdjdb',str(reference),'--locus','TRB','--output-prefix',str(prefix),*selectors]
+        args=['evidence',str(sample),'--vdjdb',str(reference),'--locus','TRB','--output-prefix',str(prefix),*selectors]
         if radius:args+=['--radius-factor',str(float(radius)/26)]
         if compact:args+=['--selection-only']
         assert main(args)==0
@@ -97,7 +97,7 @@ def test_paired_streaming_preserves_unlinked_marginal_selections(tmp_path):
         ('CAVRDSNYQLIW','TRAV12-2','TRA','E'),('CAVRDSNYQLVW','TRAV12-2','TRA','other'),
         ('CASSLGQAYEQYF','TRBV19','TRB','E'),('CASSLGQAPYEQYF','TRBV19','TRB','other')]]).write_csv(reference,separator='\t')
     for compact in [False,True]:
-        args=['annotate',str(sample),'--vdjdb',str(reference),'--locus','paired','--output-prefix',str(tmp_path/str(compact))]
+        args=['evidence',str(sample),'--vdjdb',str(reference),'--locus','paired','--output-prefix',str(tmp_path/str(compact))]
         if compact:args+=['--selection-only']
         assert main(args)==0
     for suffix in ['','.TRA','.TRB']:
@@ -112,6 +112,6 @@ def test_annotation_does_not_prepare_unused_reference_profiles(tmp_path, monkeyp
         raise AssertionError('annotation must not prepare unused reference profiles')
     monkeypatch.setattr(index, 'load_or_build_index', forbidden)
     sample, reference = _single_inputs(tmp_path)
-    assert _annotation_main(['annotate', str(sample), '--vdjdb', str(reference),
+    assert _annotation_main(['evidence', str(sample), '--vdjdb', str(reference),
         '--locus', 'TRB', '--selection-only', '--output-prefix', str(tmp_path/'result')]) == 0
     assert not reference.with_name(reference.name+'.vdjmatch').exists()

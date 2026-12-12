@@ -552,6 +552,7 @@ def _combine_inverse_rank(rows, width, other_width, unit, diagnostics, limit, sh
         similarity = np.zeros(rows)
         enrichment = np.zeros(rows)
     if shell:
+        previous_radius = None
         previous_hits = previous_competitors = 0
         shell_evidence = np.zeros(rows)
     for rank, (valid, radius, hits, mean, competitors) in enumerate(aggregate_rows, 1):
@@ -559,7 +560,7 @@ def _combine_inverse_rank(rows, width, other_width, unit, diagnostics, limit, sh
             if shell:
                 # Differencing inclusive ball counts counts the new shell, with
                 # all boundary ties. Reuse its evidence at repeated key ranks.
-                new_radius = valid if rank == 1 else valid & (radius != previous_radius)
+                new_radius = valid if previous_radius is None else valid & (radius != previous_radius)
                 target_mass = hits - previous_hits
                 control_mass = np.maximum(competitors - previous_competitors, 0)
                 shell_evidence[new_radius] = (

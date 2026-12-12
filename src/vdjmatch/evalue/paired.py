@@ -194,7 +194,7 @@ def _joint_result(n_pair: int, n_ca: int, n_cb: int, N: int, Ma: int, Mb: int,
     """Legacy Poisson by default; explicit joint puncture uses the fixed-ball bound.
 
     Do not apply the new fixed-predicate coverage claim to an adaptive first-hit
-    radius. Historical :func:`pvalue` retains its original default calculation.
+    radius. The adaptive first-hit helper calls this calculation only for legacy replay.
     """
     if exclude_exact:
         result = _joint_punctured_results([n_pair], [n_ca], [n_cb], [N], Ma, Mb,
@@ -224,35 +224,59 @@ def pvalue(
     Ma: int,
     Mb: int,
     epitope: str | None = None,
+    *,
+    exclude_exact: bool = False,
+    legacy: bool = False,
 ) -> dict:
-    """Conditional first-hit calibration at the nearest paired radius.
+    """Estimate the expected target count at the nearest observed paired radius.
 
-    N uses observation associations for historical two-tuples, or distinct paired
-    junctions for identity-bearing three-tuples; when restricting epitope, use its N.
-    An empty control errors. Zero neighbours use 3/M separately for each chain.
+    Use the two supplied marginal control hit lists and their original sizes.
+    The product of observed marginal frequencies estimates the joint probability
+    under independent chains. An adaptive-radius P-value is unavailable.
+    With exact exclusion, omit exact/exact pairs on both sides. Use the same
+    policy as paired_scan. Two-field hits count associations; identity-bearing
+    hits count distinct pairs. N must match that unit and any epitope filter.
+    Set legacy=True to replay the historical rule-of-three and Poisson output.
     """
+    if legacy and exclude_exact:
+        raise ValueError("legacy replay requires the historical unadjusted control product")
     if Ma <= 0 or Mb <= 0:
         raise ValueError("paired calibration requires nonempty alpha and beta controls")
     if N < 0:
         raise ValueError("paired calibration target size must be nonnegative")
-    ph = [h for h in paired_hits if epitope is None or h[1] == epitope]
+    ph = [h for h in paired_hits if (epitope is None or h[1] == epitope)
+          and (not exclude_exact or h[0] != 0)]
     if not ph:
-        return {"radius": None, "n_pair": 0, "E": 0.0, "p_enrichment": 1.0}
+        if legacy:
+            return {"radius": None, "n_pair": 0, "E": 0.0, "p_enrichment": 1.0}
+        return {"radius": None, "n_pair": 0, "n_control_alpha": None, "n_control_beta": None,
+                "n_control_joint": None, "N": N, "Ma": Ma, "Mb": Mb, "E": None, "p_enrichment": None}
     R = min(h[0] for h in ph)
-    nearest = [h for h in ph if h[0] <= R]
+    nearest = [h for h in ph if h[0] == R]
     if any(len(h) != len(ph[0]) for h in ph) or len(ph[0]) not in (2, 3):
         raise ValueError("paired hits must consistently include or omit pair identity")
     n_p = len({h[2] for h in nearest}) if len(ph[0]) == 3 else len(nearest)
-    n_ca = sum(c <= R for c in ctrl_a_costs)
-    n_cb = sum(c <= R for c in ctrl_b_costs)
-    result = _joint_result(n_p, n_ca, n_cb, N, Ma, Mb)
-    return {
-        "radius": R,
-        "n_pair": n_p,
-        "n_control_alpha": n_ca,
-        "n_control_beta": n_cb,
-        **result,
-    }
+    def count_control(costs):
+        accepted = exact = 0
+        for cost in costs:
+            if cost <= R:
+                accepted += 1
+                exact += int(cost == 0)
+        return accepted, exact
+
+    n_ca, exact_a = count_control(ctrl_a_costs)
+    n_cb, exact_b = count_control(ctrl_b_costs)
+    counts = dict(radius=R, n_pair=n_p, n_control_alpha=n_ca, n_control_beta=n_cb)
+    if legacy:
+        return {**counts, **_joint_result(n_p, n_ca, n_cb, N, Ma, Mb)}
+    if n_p > N or n_ca > Ma or n_cb > Mb:
+        raise ValueError("paired calibration counts must lie within their reference/control sizes")
+    joint = n_ca * n_cb
+    if exclude_exact:
+        joint -= exact_a * exact_b
+    return dict(**counts, n_control_joint=joint, N=N, Ma=Ma, Mb=Mb,
+                E=N * joint / (Ma * Mb), p_enrichment=None)
+
 
 
 def _demo():
@@ -274,14 +298,12 @@ def _demo():
     ]  # nonsense -> no hit
     hits, cca, ccb = paired_scan(ref, ca, cb, pairs, exclude_exact=False)
     N = ref.height
-    p_self = pvalue(hits[0], cca[0], ccb[0], N, len(ca), len(cb))["p_enrichment"]
-    p_rand = pvalue(hits[1], cca[1], ccb[1], N, len(ca), len(cb))["p_enrichment"]
-    assert hits[0] and hits[0][0][0] == 0, (
-        f"exact pair should be a radius-0 hit: {hits[0]}"
-    )
-    assert p_self < 1e-3, f"exact pair should be enriched, got p={p_self}"
-    assert p_rand == 1.0, f"nonsense pair should not hit, got p={p_rand}"
-    print(f"OK  exact-pair p_enrichment={p_self:.2e}  random-pair p={p_rand}")
+    observed = pvalue(hits[0], cca[0], ccb[0], N, len(ca), len(cb))
+    absent = pvalue(hits[1], cca[1], ccb[1], N, len(ca), len(cb))
+    assert observed["radius"] == 0 and observed["E"] < 1
+    assert absent["radius"] is None and absent["E"] is None
+    print(f"OK  exact-pair E={observed['E']:.2e}; unmatched pair has no radius")
+
 
 
 if __name__ == "__main__":

@@ -136,7 +136,6 @@ def test_actual_component_bank_combines_in_memory_with_graph_weights_and_nohit()
 
 
 def test_ordinary_exact_singleton_closed_form_retains_historical_density():
-    from vdjmatch.runner.combined import combine_components
     query, reference, context = _single()
     reference = reference.with_columns(pl.col('cdr3').alias('epitope'))
     query = query.head(1).with_columns(pl.lit(reference['cdr3'][0]).alias('cdr3'))

@@ -39,7 +39,7 @@ Reuse `match.regions.significance_weights/significance_pssm` and the existing
 historical matcher. Mode availability is not evidence of improved accuracy.
 
 For the **VDJmatch score**, see the
-[score and decision equations](https://docs.isalgo.dev/vdjmatch/vx-formalism.html).
+[score and decision equations](https://docs.isalgo.dev/vdjmatch/score-formalism.html).
 The benchmark neighbourhood score is `score --neighborhood inverse-rank
 --score-matrix vdjam --score-regions cdr12-fmu --score-position-weighting auto`;
 those three are the shipped defaults since 1.5.0, stated explicitly only for
@@ -75,7 +75,7 @@ count null scores at least `z` and divide by all null queries, including
 abstentions. This is the empirical E-value and the empirical FPR at
 that threshold. The ordered cutoff excludes its boundary tie.
 No-score rows always abstain, even when their placeholder E is zero.
-See the [ordered calibration formalism](https://docs.isalgo.dev/vdjmatch/vx-formalism.html#calibration-from-an-ordered-null-sample).
+See the [ordered calibration formalism](https://docs.isalgo.dev/vdjmatch/score-formalism.html#calibration-from-an-ordered-null-sample).
 At a common cutoff, `Q*FPR` estimates expected false calls for `Q`
 opportunities from the same null source. Sample enrichment uses the
 same endpoint in observed and Pgen-matched mock panels.
@@ -103,7 +103,7 @@ uniform mismatch costs and disabled loop and evidence terms recover
 per-target Hamming membership. For a chain-specific radius on an
 observed pair use the maximum of its two chain distances before
 minimizing over paired-chain reference keys. See the
-[structure and rarefaction equations](https://docs.isalgo.dev/vdjmatch/vx-structure.html).
+[structure and rarefaction equations](https://docs.isalgo.dev/vdjmatch/score-structure.html).
 
 For contact-derived geometry research, align native structural positions in
 IMGT order and smooth frequencies using resolved-stratum counts. Use the
@@ -174,7 +174,7 @@ Permutation/matched-control envelopes are not Efron bootstrap CIs.
 Use the installed `vdjmatch annotate` command or Python `annotate_repertoires`.
 Read [README.md](../../README.md) for input schemas and [CLI documentation](https://docs.isalgo.dev/vdjmatch/cli.html)
 for advanced scorers. Run `vdjmatch annotate --help` to verify installed options.
-Use released `seqtree>=1.3.2` and `vdjtools>=5.9.2` for native search, ingestion and abundance statistics.
+Use released `seqtree>=1.5.2` and `vdjtools>=5.9.3` for native search, ingestion and abundance statistics.
 The ordinary `curated-benchmark` population excludes KLGGALQAK and PMID 40498839
 source records. Use `--reference-population all-valid` to reproduce the retained
 uncurated reference baseline.
@@ -209,7 +209,7 @@ queries, selections = result["queries"], result["selection"]
 - Keep `sample_id` and source identities when joining outputs. Retain no-support,
   invalid and missing-chain dispositions; these are not experimentally negative labels.
 - Ordinary human and mouse annotation defaults to the VDJmatch score. Use one matching
-  `--vx-null-dir` per primary locus for calibrated calls. Without a bank,
+  `--score-null-dir` per primary locus for calibrated calls. Without a bank,
   `score` ranks evidence and `selection_status` marks ambiguous or unsupported
   queries. Paired inputs report marginal TRA/TRB evidence in separate ranking
   tables. Apply null cutoffs only to the primary selection. Annotation has one
@@ -221,16 +221,7 @@ queries, selections = result["queries"], result["selection"]
   targets, and `--epitope` restricts its requested targets there.
   `--kernel-scorer` selects its kernel variants;
   see the CLI documentation for recorded geometry recipes. Calibration does not
-  transfer between scorers, geometries or selection procedures. Preserve the
-  original `historical-density` route and its explicitly supplied model assets.
-  PSSM-density and naive fixed-scope scores are diagnostics for isolating a
-  component, never options to weigh against the VDJmatch score. `fixed-scope` reports unit-edit distances and neighbor counts separately;
-  use a query table with declared full pMHC targets. State the exact operation
-  budgets and counting unit, and preserve every no-hit and supplied negative.
-  `trained-score` uses the bundled frozen alignment model and hit informativeness;
-  its candidate scope and aggregate indel cap precede NW alignment. Preserve its
-  trained marginal outputs without inventing a paired probability or transferring
-  another scorer's calibration.
+  transfer between scorers, geometries or selection procedures.
 - Ordinary annotation and public `Annotator` searches default to `threads=0`
   (allocated CPUs); a positive count selects a smaller budget. Import the API
   before initializing Polars. VDJtools owns shared runtime setup and resolves

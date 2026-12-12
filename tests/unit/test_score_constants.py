@@ -1,11 +1,4 @@
-"""The score's remaining hand-set constants, measured rather than argued about.
-
-Three of them are settled here without a benchmark replay, because what they do is a
-property of the arithmetic and not of the data: the quarter-median offset cannot change any
-within-query decision, the rank budget is the one place the score still counts in nats, and
-the second-hit gap weight has a measurable reach that says how much of an endpoint it could
-possibly move.
-"""
+"""Rank budgets and the effect of a common score offset on ties and cutoffs."""
 import numpy as np
 import pytest
 

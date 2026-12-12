@@ -1,9 +1,12 @@
 """Exact reference-panel enrichment preserving source-row and read counts."""
 from pathlib import Path
 from ..config import GRADED_FAMILIES
+from ..reference import functional_genes as _functional_genes, read_repertoire_source as _source
 
 
 from . import cpu_budget
+
+from ..reference import VDJDB_SPECIES
 
 def register(sub):
     p=sub.add_parser('repertoire-exact',help=__doc__)
@@ -28,12 +31,9 @@ def register(sub):
     p.add_argument('--selection-profile',help='Opt-in length | vj-length | vdjtools calibration JSON')
     p.add_argument('--source',default=None,help='Model source; default isalgo (legacy human: olga-legacy)')
     p.add_argument('--legacy',action='store_true',help='Compiled reproduction with historical source and Q=1')
-    p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=0,help='0 exact junction probability; 1 inclusive Hamming-1 mass in the selected Pgen mode. Use 1 unless you have a reason not to: an exact-junction histogram puts much of a panel in strata no observed repertoire can populate')
+    p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=None,help='0 exact junction probability; 1 inclusive Hamming-1 mass in the selected Pgen mode. Use 1 unless you have a reason not to: an exact-junction histogram puts much of a panel in strata no observed repertoire can populate')
     p.add_argument('--allow-missing-model-genes',action='store_true',help='Retain absent model genes with zero joint mass and the existing add-one V/J-count smoothing; original calls are unchanged')
     p.add_argument('--matcher',choices=['exact','hamming','stem4','vdjmatch','blosum62','positional-blosum62',*GRADED_FAMILIES],default='exact')
-    p.add_argument('--competitors',help='Fixed VDJdb competitor catalogue for VDJmatch mock-panel membership')
-    p.add_argument('--competitor-mhc',nargs=3,metavar=('MHC_A','MHC_B','CLASS'),
-                   help='Compatibility restriction for the fixed VDJmatch competitor pool')
     p.add_argument('--cutoff-summary',help='Frozen generated-TRB cutoff summary JSON')
     p.add_argument('--min-score',type=float,help='Explicit dimensionless stem4 score threshold; fixed geometry')
     p.add_argument('--radius-factor',type=float,help='Normalized distance bound for BLOSUM or graded family matching')
@@ -61,33 +61,7 @@ def _selection_options(args, *, external_pgen=False):
     return source, selection_factor(args.locus, organism=args.species, source=source), 'calibrated'
 
 
-def _source(path, *, locus, functional_genes=None, repair_v=False, species="human", valid_aa=True):
-    import polars as pl
-    from .. import io
-    frame=io.read_rearrangement(path,valid_aa=valid_aa).filter(pl.col("locus")==locus)
-    frame=frame.select(pl.col('cdr3').alias('junction_aa'),
-        pl.col('v','j').str.split('*').list.first(),'count')
-    if repair_v:
-        from ..io.columns import repair_unknown_v
-        frame=repair_unknown_v(frame,locus=locus,species=species)
-    if functional_genes is not None:
-        frame=frame.filter(pl.all_horizontal(pl.col(k).is_in(v) for k,v in functional_genes.items()))
-    return frame
-
-
-def _functional_genes(model):
-    """Gene-level functional, positive-choice support for the fixed model."""
-    import polars as pl
-    allowed={}
-    for kind in ['v','j']:
-        allele=kind+'_allele'
-        positive=model.tables[kind+'_choice'].filter(pl.col('p')>0).select(allele).unique()
-        allowed[kind]=model.genomic['genes_'+kind].filter(pl.col('functional')).join(
-            positive,on=allele,how='semi')['gene'].unique().to_list()
-    return allowed
-
-
-def _joint_pgen(probes,*,species,locus,threads,source="isalgo",profile=None,mismatches=0,allow_missing_model_genes=False):
+def _joint_pgen(probes,*,species,locus,threads,source="isalgo",profile=None,mismatches=1,allow_missing_model_genes=False):
     import polars as pl
     from vdjtools.model import load_bundled,native
     model=load_bundled(locus,source,organism=species,collapse=False)
@@ -172,7 +146,7 @@ def main(a):
     from importlib.metadata import version
     import polars as pl
     from .. import db
-    from ..db.cache import sha256
+    from ..db.cache import file_digests, sha256
     from ..io.airr import _read_table
     from ..aggregate.candidates import PMHC
     from ..aggregate.bet import exact_reference_counts,kernel_reference_counts
@@ -183,14 +157,13 @@ def main(a):
     hill_rarefaction=getattr(a,'abundance_metrics',False)
     abundance_metrics=hill_rarefaction or getattr(a,'discovery_curve',False)
     chao1=getattr(a,'chao1',False) or abundance_metrics
-    matcher_options = (a.competitors, a.competitor_mhc, a.cutoff_summary)
     panel_matcher = None
     if a.matcher == 'vdjmatch':
-        if (not all(matcher_options) or not a.pool_mhc or not a.epitope or len(a.epitope) != 1
+        if (not a.cutoff_summary or not a.pool_mhc or not a.epitope or len(a.epitope) != 1
                 or a.species != 'human' or a.locus != 'TRB' or not abundance_metrics or a.legacy):
-            raise ValueError('VDJmatch mock panels require one pooled human TRB epitope, discovery metrics, and all three VDJmatch options')
-    elif any(matcher_options):
-        raise ValueError('competitor and cutoff options require --matcher vdjmatch')
+            raise ValueError('VDJmatch mock panels require one pooled human TRB epitope, discovery metrics, and --cutoff-summary')
+    elif a.cutoff_summary:
+        raise ValueError('--cutoff-summary requires --matcher vdjmatch')
     if chao1 and a.matcher=='stem4':raise ValueError('--chao1 requires a membership-count matcher')
     if a.mock_replicates<2 or a.seed<0 or a.threads<1:raise ValueError('at least two mocks, nonnegative seed and positive threads required')
     if not 0<=a.mismatches<=3:raise ValueError('zero to three mismatches required')
@@ -230,7 +203,7 @@ def main(a):
         raise ValueError('--model-vj-counts is required without a selection profile')
     inputs=[meta_path,Path(a.vdjdb).expanduser().resolve(),Path(a.control).expanduser().resolve(),*paths]
     if a.matcher == 'vdjmatch':
-        inputs.extend(Path(path).expanduser().resolve() for path in (a.competitors, a.cutoff_summary))
+        inputs.append(Path(a.cutoff_summary).expanduser().resolve())
     if a.model_vj_counts:
         inputs.append(Path(a.model_vj_counts).expanduser().resolve())
     if model_probabilities:
@@ -247,7 +220,7 @@ def main(a):
     if hill_rarefaction:suffixes.append('hill-rarefaction.tsv')
     if a.matcher == 'vdjmatch':suffixes.append('geometry-audit.tsv')
     if any(Path(str(prefix)+'.'+s).exists() for s in suffixes):raise FileExistsError('fresh output prefix required')
-    before={str(p):sha256(p) for p in inputs}
+    before=file_digests(inputs)
     if a.matcher == 'vdjmatch':
         import math
         from ..aggregate.panels import VxMockPanels
@@ -260,7 +233,7 @@ def main(a):
                 or recipe.get('action') != 'apply_cutoff' or recipe.get('comparison') != '>='
                 or not isinstance(cutoff, (float, int)) or isinstance(cutoff, bool) or not math.isfinite(cutoff)):
             raise ValueError('VDJmatch requires an inclusive finite cutoff from the full human TRB null')
-        panel_matcher = VxMockPanels(inputs[1], a.competitors, a.epitope[0], *a.competitor_mhc, cutoff)
+        panel_matcher = VxMockPanels(cutoff)
     import seqtree._core as search_native
     import vdjtools._core as native_core
     import vdjtools.model.io as model_io
@@ -276,9 +249,9 @@ def main(a):
     if hill_rarefaction:
         from vdjtools.stats import inext_batch
         source_files.append(Path(inext_batch.__code__.co_filename))
-    source_before={str(p):sha256(p) for p in source_files}
+    source_before=file_digests(source_files)
     now=time.monotonic();stages['input_validation_and_freeze']=now-mark;mark=now
-    reference=db.load(inputs[1],species={'human':'HomoSapiens','mouse':'MusMusculus'}[a.species]).filter(pl.col('gene')==a.locus)
+    reference=db.load(inputs[1],species=VDJDB_SPECIES[a.species]).filter(pl.col('gene')==a.locus)
     full_reference=reference.clone()
     if a.epitope:
         if set(a.epitope)-set(reference['epitope']):raise ValueError('requested epitope absent from selected reference population')
@@ -334,6 +307,9 @@ def main(a):
     else:control_weights=probes.group_by(keys).len(name='event_weight')
     if a.allow_missing_model_genes and 'joint_pgen' in probes.columns:
         raise ValueError('--allow-missing-model-genes requires fresh native probabilities')
+    if a.pgen_mismatches is None:
+        # Historical joint_pgen input supplies exact probabilities. Fresh estimates use Hamming one.
+        a.pgen_mismatches = 0 if 'joint_pgen' in probes.columns else 1
     if 'joint_pgen' in probes.columns and a.pgen_mismatches:
         raise ValueError('neighbourhood Pgen requires fresh native probabilities')
     if marginal:
@@ -495,7 +471,7 @@ def main(a):
     prefix.parent.mkdir(parents=True,exist_ok=True)
     for suffix,frame in outputs.items():frame.write_csv(str(prefix)+'.'+suffix,separator='\t')
     now=time.monotonic();stages['table_export']=now-mark;mark=now
-    if before!={str(p):sha256(p) for p in inputs} or source_before!={str(p):sha256(p) for p in source_files}:raise RuntimeError('inputs or source changed during calculation')
+    if before!=file_digests(inputs) or source_before!=file_digests(source_files):raise RuntimeError('inputs or source changed during calculation')
     if model_identity is not None and model_identity!=_pgen_model_identity(a.species,a.locus,source=a.source):raise RuntimeError('recombination model changed during calculation')
     stages['final_identity_checks']=time.monotonic()-mark
     manifest=dict(stage_seconds=stages,sample_timings=sample_timings,timing_scope='CLI body after argument validation; external process-tree profile includes startup',inputs_frozen=True,source_frozen=True,inputs=before,source=source_before,options=vars(a)|{'func':None},pgen_origin=pgen_origin,probability='selection_q times AA-max joint Pgen times within-V add-one J usage ratio; floor2^-80',counting='source rows and reads; '+('fixed stem4 score; production V geometry imputation; no hard V/J predicate' if a.matcher=='stem4' else 'exact V/J; '+a.matcher+' junction membership'),fdr_family=['group_id',*a.fdr_group],seconds=time.monotonic()-start,software={n:version(n) for n in ['vdjmatch','vdjtools','seqtree','polars','numpy']},outputs={Path(str(prefix)+'.'+s).name:sha256(Path(str(prefix)+'.'+s)) for s in outputs})
@@ -526,8 +502,7 @@ def main(a):
         manifest['counting'] = 'source rows and reads; frozen VDJmatch TRB membership'
         manifest['matching_model'] = {
             'score_cutoff': panel_matcher.cutoff,
-            'target_source_weights': 'distinct observed-panel reference IDs; unit support for mock keys',
-            'competitor_reference_sha256': before[str(Path(a.competitors).expanduser().resolve())],
+            'membership': 'negative nearest panel distance >= score cutoff',
             'control_cutoff_summary_sha256': before[str(Path(a.cutoff_summary).expanduser().resolve())],
         }
     if shape is not None:

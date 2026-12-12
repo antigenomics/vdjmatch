@@ -2,7 +2,6 @@
 import json
 
 import polars as pl
-import pytest
 
 
 def test_reference_profile_cli_loads_raw_and_recalculates_each_invocation(tmp_path, monkeypatch):

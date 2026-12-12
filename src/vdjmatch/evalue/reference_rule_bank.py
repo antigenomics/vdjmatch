@@ -5,6 +5,11 @@ from scipy import sparse
 from scipy.special import digamma
 
 
+from ..config import STEM4_GEOMETRY
+
+from ..reference import VDJDB_SPECIES
+
+
 def stream_reference_rules(queries, reference, *, paired=False, species='human', threads=1,
                            radius=None, consume, identity_keys=()):
     """Emit the scalar rule scores without retaining a detailed case grid.
@@ -217,7 +222,7 @@ def stream_reference_rules(queries, reference, *, paired=False, species='human',
 
 
 def stream_reference_kernels(queries,reference,*,species='human',threads=1,paired=False,consume,identity_keys=(),
-                             v_model_policy='extended',matrix='blosum62',position_profile=None):
+                             v_model_policy='extended',matrix=STEM4_GEOMETRY['matrix'],position_profile=None):
     """Emit the six unchanged stem4 kernel alternatives from one native traversal.
 
     MHC is explicitly pooled by peptide by the owning reference classifier.
@@ -282,8 +287,8 @@ def stream_reference_kernels(queries,reference,*,species='human',threads=1,paire
             consume(name,frame.select('query_id','epitope',pl.col(name).alias('score'),(pl.col(name).is_finite()&(pl.col(name)>0)).fill_null(False).alias('supported')))
     grouped_kernel_selection(q,r,groups,query_keys=query_keys,search_keys=search_keys,paired=paired,
         cutoffs=ladder_cutoffs(scale),radius=22.5*scale,kernel_scale=22.5*scale,scorer='v-bounded',
-        _detailed=True,_consume=emit,progress=True,species=species,threads=threads,ctrim=3,matrix=matrix,
-        stem_depth=4,stem_weight=1.,v_loop_weight=1,exclude_exact=True,v_loop_distances=context,
+        _detailed=True,_consume=emit,progress=True,species=species,threads=threads,
+        **dict(STEM4_GEOMETRY, matrix=matrix), exclude_exact=True,v_loop_distances=context,
         position_profile=position_profile)
     return dict(native_batches=1,query_keys=q.select(query_keys).unique().height,
         reference_keys=r.select(search_keys).unique().height,query_target_rows=rows,
@@ -301,10 +306,10 @@ def stream_reference_policy(queries, reference, policy, *, species='human', locu
     consumer. Default routes preserve the kernel's original support flag: finite
     zero kernel scores remain unsupported. No component probability is transferred.
     """
-    from ..cli.score_policy import apply_reference_policy, FAST_ROUTES
+    from .score_policy import apply_reference_policy, FAST_ROUTES
     if not callable(consume) or not set(policy['reference_class']) <= set(FAST_ROUTES):
         raise ValueError('a consumer and frozen FAST_ROUTES policy classes required')
-    organism = {'human':'HomoSapiens','mouse':'MusMusculus'}.get(species,species)
+    organism = VDJDB_SPECIES.get(species,species)
     lane = 'PAIRED' if paired else locus
     labels = reference.select('epitope').unique().sort('epitope')
     default = 'kernel_v_bounded'

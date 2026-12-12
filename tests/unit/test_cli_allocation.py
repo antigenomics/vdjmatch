@@ -10,8 +10,7 @@ from vdjmatch.cli.__main__ import main
 
 @pytest.mark.parametrize('arguments', [
     ['annotate', 'sample.tsv'],
-    ['annotate', 'sample.tsv', '--control', 'control.tsv'],
-    ['evidence', 'sample.tsv', '--vdjdb', 'ref.tsv', '--locus', 'TRB', '--output-prefix', 'out'],
+    ['evalue', 'sample.tsv', '--target', 'ref.tsv', '--control', 'ctrl.tsv', '--output', 'out'],
     ['evidence', 'sample.tsv', '--vdjdb', 'ref.tsv', '--locus', 'TRB', '--output-prefix', 'out'],
     ['search', 'sample.tsv', '--reference', 'ref.tsv', '--sequence-col', 'junction_aa', '--output-prefix', 'out'],
     ['match', 'sample.tsv'], ['index'], ['update'],
@@ -79,3 +78,17 @@ def test_repertoire_table_budget_is_parallel_only_for_reference_null(null,expect
         assert main(['bet','unused','--vdjdb','unused','--control','unused',
                      '--output-prefix','unused','--threads','3','--null',null])==0
     assert observed==[expected]
+
+
+@pytest.mark.parametrize("argv", [
+    ["annotate", "sample.tsv", "--control", "ctrl.tsv"],
+    ["annotate", "sample.tsv", "--radius", "3"],
+    ["cluster", "--edges", "edges.tsv", "--population", "keys.tsv", "--output", "clusters.tsv",
+     "--score-matrix", "vdjam"],
+])
+def test_parser_rejects_options_the_handler_cannot_apply(argv, capsys):
+    from vdjmatch.cli.__main__ import build_parser
+
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(argv)
+    assert "unrecognized arguments" in capsys.readouterr().err

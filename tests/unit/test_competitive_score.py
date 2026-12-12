@@ -1,21 +1,12 @@
 """Protect the frozen midpoint arithmetic and target/background boundary cases."""
 
 import numpy as np
-import polars as pl
 import pytest
 
 from vdjmatch.evalue.competitive import (
-    anchored_motif_scores, assay_local_score, assignment_score, paired_assay_local_score,
-    fr3_sw_distance_correction, paired_motif_ranking_scores,
+    anchored_motif_scores, assay_local_score, paired_assay_local_score,
+    paired_motif_ranking_scores,
 )
-
-
-def test_size_adjustment_uses_rounded_slope():
-    scores = np.array([[-12.0, -12.0, -np.inf]])
-    counts = np.array([1, 7, 15])
-    adjusted = assignment_score(scores, counts)
-    np.testing.assert_array_equal(adjusted, scores + np.log1p(counts) * (1 / 400))
-    assert adjusted.argmax(axis=1).item() == 1
 
 
 def test_assay_local_score_keeps_equal_distances_and_masked_hits():
@@ -63,7 +54,7 @@ def test_anchored_tetramer_uses_longer_windows():
 
 
 def test_frozen_paired_maxima_exports_only_unique_winners_as_callable_scores():
-    from vdjmatch.cli.score import _maxima_table
+    from conftest import maxima_table
 
     scores = np.array([[0, -1], [2, 2], [-np.inf, -np.inf]])
     # `target` still names a unique winner and nothing else, so every caller that reads a
@@ -71,16 +62,16 @@ def test_frozen_paired_maxima_exports_only_unique_winners_as_callable_scores():
     # equally supported targets rather than answering "ambiguous" and naming nothing.
     expected = [("01", "A", "A", 0., 0., False), ("02", None, "A;B", 2., None, True),
                 ("03", None, None, None, None, False)]
-    table = _maxima_table(["01", "02", "03"], scores, ["A", "B"], None)
+    table = maxima_table(["01", "02", "03"], scores, ["A", "B"], None)
     assert table.rows() == expected
-    nulls = _maxima_table(["01", "02", "03"], scores, ["A", "B"], "generated")
+    nulls = maxima_table(["01", "02", "03"], scores, ["A", "B"], "generated")
     assert nulls.rows() == [(*row, "null", "generated") for row in expected]
 
 
 def test_one_pmhc_written_at_two_field_resolutions_is_one_answer_not_a_tie():
     import json
 
-    from vdjmatch.cli.score import _maxima_table
+    from conftest import maxima_table
 
     broad = json.dumps(["TPRVTGGGAM", "HLA-B*07", "B2M", "MHCI"], separators=(",", ":"))
     exact = json.dumps(["TPRVTGGGAM", "HLA-B*07:02", "B2M", "MHCI"], separators=(",", ":"))
@@ -88,7 +79,7 @@ def test_one_pmhc_written_at_two_field_resolutions_is_one_answer_not_a_tie():
     # The same peptide under a broad and a refined HLA field: the reference pool is the
     # same hypothesis twice, so the score MUST agree, and the refined spelling is the
     # answer. A tie between two genuinely different peptides stands and names both.
-    refined, genuine = _maxima_table(
+    refined, genuine = maxima_table(
         ["refined", "genuine"], np.array([[3., 3., 1.], [1., 1., 1.]]),
         [broad, exact, other], None).rows()
     assert refined[1] == exact and refined[5] is False
@@ -112,21 +103,3 @@ def test_paired_motif_refinement_leaves_top_ties_and_unsupported_cells():
     with pytest.raises(ValueError, match="finite score range"):
         paired_motif_ranking_scores([[0, -1]], [[0, -2]], [[0, -2]], [3, 3],
                                     support_weight=0, conflict_weight=1e308)
-
-
-def test_fr3_sw_research_correction_matches_verified_native_units():
-    from vdjmatch.match.geometry import precompute_v_loop_distances
-
-    context = precompute_v_loop_distances()
-    # Residuals are Smith-Waterman differences in the deployed table's units, so they
-    # carry its scale; the conversion to native correction units is unchanged.
-    for locus, pair, residual in (
-        ("TRA", ("TRAV1-1*01", "TRAV9-2*04"), -4796.5),
-        ("TRB", ("TRBV1*01", "TRBV9*03"), -3265.5),
-    ):
-        alleles, correction = fr3_sw_distance_correction(context, locus)
-        np.testing.assert_array_equal(alleles, context["tables"][locus][0])
-        np.testing.assert_array_equal(correction, correction.T)
-        np.testing.assert_array_equal(correction.diagonal(), 0)
-        i, j = np.searchsorted(alleles, pair)
-        assert correction[i, j] == residual * (3 / 2 + 1 / 256) / 512

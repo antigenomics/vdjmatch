@@ -99,11 +99,14 @@ def test_empty_controls_error_in_all_paths():
 def test_first_hit_finite_controls_radius_and_existing_count():
     out = paired.pvalue([(2, "E"), (0, "E"), (0, "E")], [1], [], N=10, Ma=100, Mb=200)
     assert out["radius"] == 0 and out["n_pair"] == 2
+    assert out["E"] == 0 and out["p_enrichment"] is None
+    assert (out["n_control_alpha"], out["n_control_beta"]) == (0, 0)
+    out = paired.pvalue([(2, "E"), (0, "E"), (0, "E")], [1], [], 10, 100, 200, legacy=True)
     assert out["E"] == pytest.approx(10 * 3 / 100 * 3 / 200)
     assert out["p_enrichment"] == evalue_result(2, 9, 10, 100 * 200)["p_enrichment"]
     assert 0 < out["p_enrichment"] < 1
     assert out["rule_of_three_alpha"] and out["rule_of_three_beta"]
-    nonzero = paired.pvalue([(0, "E")], [0], [], N=10, Ma=100, Mb=200)
+    nonzero = paired.pvalue([(0, "E")], [0], [], N=10, Ma=100, Mb=200, legacy=True)
     assert nonzero["E"] == pytest.approx(10 * 1 / 100 * 3 / 200)
     assert not nonzero["rule_of_three_alpha"] and nonzero["rule_of_three_beta"]
 
@@ -132,7 +135,7 @@ def test_first_hit_identity_is_opt_in_and_deduplicates():
 
 def test_no_hit_and_count_validation():
     out = paired.pvalue([], [], [], N=1, Ma=4, Mb=4)
-    assert out["radius"] is None and out["n_pair"] == 0 and out["p_enrichment"] == 1
+    assert out["radius"] is None and out["n_pair"] == 0 and out["p_enrichment"] is None and out["E"] is None
     with pytest.raises(ValueError, match="counts"):
         paired.pvalue([(0, "E"), (0, "E")], [], [], N=1, Ma=4, Mb=4)
 
@@ -140,3 +143,13 @@ def test_no_hit_and_count_validation():
 def test_tiny_paired_control_bound_is_not_above_one():
     r = paired._joint_result(1, 0, 0, 1, 1, 1)
     assert r["E"] == 1 and r["rule_of_three_alpha"] and r["rule_of_three_beta"]
+
+def test_adaptive_product_counts_and_joint_exact_filter():
+    hits = [(0, "E"), (2, "E")]
+    alpha, beta = [0, 1, 3], [0, 0, 2]
+    selected = paired.pvalue(hits, iter(alpha), iter(beta), 8, 10, 20, exclude_exact=True)
+    assert (selected["radius"], selected["n_pair"], selected["n_control_joint"]) == (2, 1, 4)
+    assert selected["E"] == 8 * (2 * 3 - 1 * 2) / 200
+    assert selected["p_enrichment"] is None
+    retained = paired.pvalue(hits, alpha, beta, 8, 10, 20)
+    assert retained["radius"] == 0 and retained["E"] == 8 * 2 / 200

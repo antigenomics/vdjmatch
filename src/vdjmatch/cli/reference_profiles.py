@@ -4,6 +4,8 @@ from pathlib import Path
 
 from . import cpu_budget
 
+from ..reference import VDJDB_SPECIES
+
 def register(subparsers):
     parser = subparsers.add_parser('reference-profiles', help=__doc__)
     parser.add_argument('--vdjdb', required=True)
@@ -41,7 +43,7 @@ def main(a):
         return {str(path): sha256(path) for path in paths}
     sources = freeze()
     identity = db.provenance(a.vdjdb)
-    species = {'human': 'HomoSapiens', 'mouse': 'MusMusculus'}.get(a.species, a.species)
+    species = VDJDB_SPECIES.get(a.species, a.species)
     reference = db.load(a.vdjdb, species=species)
     if a.reference_population == 'all-valid':
         reference = reference.with_columns(pl.col('cdr3').str.contains(

@@ -102,7 +102,7 @@ def pvalue(
     th = (
         target_hits
         if epitope is None
-        else [(c, e) for c, e in target_hits if e == epitope]
+        else [hit for hit in target_hits if hit[1] == epitope]
     )
     if not th:
         return {
@@ -113,7 +113,7 @@ def pvalue(
             "p_enrichment": 1.0,
         }
     r = th[0][0]
-    n_t = sum(1 for c, _ in th if c <= r)
+    n_t = sum(hit[0] <= r for hit in th)
     n_c = sum(1 for c in control_costs if c <= r)
     result = evalue_result(n_t, n_c, N, M)
     return {"radius": r, **result}
@@ -134,26 +134,8 @@ def pvalue_v(
     control mass term ``P_ref(v)`` cancels, leaving ``E = (N_V/M)·n_control(r*)`` against the full
     CDR3-only control. With ``match_v=False`` this reduces to the V-agnostic :func:`pvalue`."""
     if match_v:
-        th = [
-            (c, e)
-            for c, e, v in target_hits
-            if v == query_v and (epitope is None or e == epitope)
-        ]
-    else:
-        th = [(c, e) for c, e, v in target_hits if epitope is None or e == epitope]
-    if not th:
-        return {
-            "radius": None,
-            "n_target": 0,
-            "n_control": 0,
-            "E": 0.0,
-            "p_enrichment": 1.0,
-        }
-    r = th[0][0]
-    n_t = sum(1 for c, _ in th if c <= r)
-    n_c = sum(1 for c in control_costs if c <= r)
-    result = evalue_result(n_t, n_c, N, M)
-    return {"radius": r, **result}
+        target_hits = [hit for hit in target_hits if hit[2] == query_v]
+    return pvalue(target_hits, control_costs, N, M, epitope)
 
 
 def query_first_hit(

@@ -67,7 +67,7 @@ def test_exact_bin_count_matching_and_both_endpoints():
 
 @pytest.mark.parametrize("mismatches,missing_metadata",[(0,False),(1,False),(0,True),(0,"unknown")])
 def test_repertoire_enrichment_cli_end_to_end(tmp_path,mismatches,missing_metadata):
-    import os,subprocess,sys,json
+    import subprocess,sys,json
     from pathlib import Path
     sample=tmp_path/"sample.tsv"
     sample.write_text("junction_aa\tv_call\tj_call\tlocus\tduplicate_count\nCASSF\tTRBV2\tTRBJ1-1\tTRB\t3\nCASSF\tTRBV2\tTRBJ1-1\tTRB\t4\n")

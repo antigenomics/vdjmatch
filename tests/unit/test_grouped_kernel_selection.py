@@ -13,7 +13,7 @@ from vdjmatch.evalue.kernel import KERNEL_SCORERS, kernel_ladder
 def run(args):
     from vdjmatch.cli.neighbours import register
     parser=argparse.ArgumentParser()
-    register(parser.add_subparsers(),name='annotate')
+    register(parser.add_subparsers())
     a=parser.parse_args(args)
     return a.func(a)
 
@@ -57,7 +57,7 @@ def fixture(tmp_path,paired=False):
 @pytest.mark.parametrize('paired',[False,True])
 def test_grouped_matches_detailed_for_all_scorers_linkage_and_puncture(tmp_path,scorer,exclude,paired):
     sample,reference=fixture(tmp_path,paired)
-    args=['annotate',str(sample),'--vdjdb',str(reference),'--locus','paired' if paired else 'TRB',
+    args=['evidence',str(sample),'--vdjdb',str(reference),'--locus','paired' if paired else 'TRB',
           '--kernel-scorer',scorer]
     if exclude:args+=['--exclude-exact']
     for compact in [False,True]:
@@ -75,7 +75,7 @@ def test_grouped_matches_detailed_for_all_scorers_linkage_and_puncture(tmp_path,
 @pytest.mark.parametrize('exclude',[False,True])
 def test_assayed_masks_absent_and_explicit_target_scopes(tmp_path,selectors,exclude):
     sample,reference=fixture(tmp_path)
-    args=['annotate',str(sample),'--vdjdb',str(reference),'--locus','TRB',*selectors]
+    args=['evidence',str(sample),'--vdjdb',str(reference),'--locus','TRB',*selectors]
     if exclude:args+=['--exclude-exact']
     for compact in [False,True]:
         assert run(args+(['--selection-only'] if compact else [])+['--output-prefix',str(tmp_path/str(compact))])==0
@@ -115,7 +115,7 @@ def test_repeated_source_observations_do_not_expand_all_labels_before_reduction(
         assert scores.shape[0]<=64 and scores.shape[1]<=4
         return original(scores,exact,*layout)
     monkeypatch.setattr(kernel,'_compact_kernel_selection',bounded)
-    assert run(['annotate',str(sample),'--vdjdb',str(reference),'--locus','TRB',
+    assert run(['evidence',str(sample),'--vdjdb',str(reference),'--locus','TRB',
         '--selection-only','--output-prefix',str(tmp_path/'out')])==0
     assert seen and max(seen)<=4
     out=pl.read_csv(str(tmp_path/'out')+'.selection.tsv',separator='\t')
@@ -152,7 +152,7 @@ def test_assayed_missing_peptide_or_mhc_retains_detailed_dispositions(tmp_path):
         pl.when(pl.col('_i')==1).then(None).otherwise(pl.col('mhc_a')).alias('mhc_a'),
         pl.when(pl.col('_i')==2).then(None).otherwise(pl.col('mhc_b')).alias('mhc_b')).drop('_i')
     raw.write_csv(sample,separator='\t')
-    args=['annotate',str(sample),'--vdjdb',str(reference),'--locus','TRB','--targets-from-sample']
+    args=['evidence',str(sample),'--vdjdb',str(reference),'--locus','TRB','--targets-from-sample']
     for compact in [False,True]:
         assert run(args+(['--selection-only'] if compact else [])+['--output-prefix',str(tmp_path/str(compact))])==0
     for name in ['queries','selection']:

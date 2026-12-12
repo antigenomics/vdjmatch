@@ -1,12 +1,14 @@
 """Cohort annotation through existing native population batches and shared ingestion."""
 from __future__ import annotations
 
-import argparse
 import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import time
+
+from ..config import EVIDENCE_DEFAULTS
+from ..reference import VDJDB_SPECIES
 
 
 def _input_rows(inputs, metadata):
@@ -98,14 +100,6 @@ def _sample_name(path):
     return path.stem
 
 
-def _core_defaults(reference, prefix):
-    from ..cli import neighbours
-    parser = argparse.ArgumentParser()
-    neighbours.register(parser.add_subparsers(dest="command"), name="annotate")
-    return parser.parse_args(["annotate", "unused", "--vdjdb", str(reference),
-                              "--locus", "TRB", "--output-prefix", str(prefix)])
-
-
 def _pair_mapping(raw, first_id):
     import polars as pl
     identity = [c for c in raw.columns if c not in {"query_id", "clone_id", "pair_id", "_population"}]
@@ -157,21 +151,22 @@ def _score_population(sample, part, reference, context, threads, reference_popul
                       distance_options):
     """Score one receptor population and keep its service row axis."""
     import polars as pl
-    from ..cli.neighbours import _paired_input
-    from ..cli.score import (CHAINS, _all_valid, _collect_neighborhood, _neighborhood_blocks,
+    from .paired_input import _paired_input
+    from ..reference import mark_valid_junctions as _all_valid
+    from .scoring import (CHAINS, _collect_neighborhood, _neighborhood_blocks,
                              _reference_catalogue, _score_binding, _target_axis)
     from ..config import DEFAULT_NEIGHBORHOOD
     from ..db.vdjdb import _select_reference
     from ..evalue.equal_tail import _eligible, _prepare
 
     species = context["species"]
-    organism = {"human": "HomoSapiens", "mouse": "MusMusculus"}[species]
+    organism = VDJDB_SPECIES[species]
     chains = CHAINS[locus]
     reference = _select_reference(reference, species=organism)
     if reference_population == "all-valid":
         reference = _all_valid(reference)
-    fixed, targets, groups, backgrounds, sources, shared = _reference_catalogue(
-        reference, context["model"], species=species, locus=locus, allow_empty=True)
+    fixed, targets, groups, backgrounds, _, shared = _reference_catalogue(
+        reference, context["model"], species=species, locus=locus, allow_empty=True, source_counts=False)
     if locus == "paired":
         pairs, _ = _paired_input(sample, part, context["model"], species, resolved_v_nearest=True)
         queries = _prepare(pairs.with_columns(pl.col("v_call_alpha").alias("va"),
@@ -244,8 +239,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
 
     Source rows are read once through shared ingestion. Query IDs are global numeric
     offsets; source IDs, metadata and sample-scoped pairing remain available in the
-    returned tables. Defaults and advanced scorer options come from the existing
-    targeted annotation parser. No per-file search pool or computed cache is used.
+    returned tables. Scoring options use the shared annotation and evidence defaults. No per-file search pool or computed cache is used.
     ``threads=0`` uses all allocated physical cores; positive counts may use allocated logical CPUs.
     Outputs are ``<prefix>.queries.tsv``, ``.selection.tsv``, optional detail tables,
     and ``.manifest.json``. The result contains frames, manifest and output paths.
@@ -270,18 +264,22 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
         raise ValueError("initialized Polars pool exceeds threads; set POLARS_MAX_THREADS before import or start a new process")
     from .. import db, io
     from .. import provenance as _provenance
-    from ..cli import neighbours
     from ..db.cache import sha256
 
     started = time.perf_counter()
-    defaults = _core_defaults(reference or "unused", output_prefix)
-    original_defaults = vars(defaults).copy()
-    unknown = set(options) - set(vars(defaults))
-    if unknown:
-        raise ValueError(f"unknown scorer options: {sorted(unknown)}")
     if set(options) & {"sample", "vdjdb", "output_prefix", "func", "command"}:
         raise ValueError("input/reference/output options use the public runner arguments")
-    reference_population = options.get("reference_population", defaults.reference_population)
+    score_options = {"score_matrix", "score_regions", "score_position_weighting"}
+    unknown = options.keys() - EVIDENCE_DEFAULTS.keys() - score_options
+    if unknown:
+        raise ValueError(f"unknown scorer options: {sorted(unknown)}")
+    if options.pop("selection_only", True) is not True:
+        raise ValueError("VDJmatch scoring requires ordinary annotation options")
+    neutral_options = options.keys() - score_options - {"reference_population", "exclude_exact", "verbose"}
+    if any(options[name] != EVIDENCE_DEFAULTS[name] for name in neutral_options):
+        raise ValueError("VDJmatch scoring requires ordinary annotation options")
+    reference_population = options.get("reference_population", EVIDENCE_DEFAULTS["reference_population"])
+    exclude_exact = options.get("exclude_exact", EVIDENCE_DEFAULTS["exclude_exact"])
     if reference_population not in {"curated-benchmark", "all-valid"}:
         raise ValueError("reference_population must be curated-benchmark or all-valid")
     rows = _input_rows(inputs, metadata)
@@ -344,17 +342,6 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     paired_rows=cohort.filter(pl.col('_population')=='paired')
     from ..evalue.control import _organism
     organism = _organism(species)
-    # Annotation always exports the selection; the neighbour default is the opposite, so
-    # this one option is settled here rather than left to trip the comparison below.
-    if options.pop("selection_only", True) is not True:
-        raise ValueError("VDJmatch scoring requires ordinary annotation options")
-    score_profile = all(value == original_defaults[name] for name, value in options.items()
-                                        if name not in {"reference_population", "exclude_exact", "verbose",
-                                                        "score_matrix", "score_regions"})
-    # The VDJmatch score is the annotation. A configuration it cannot express is refused
-    # rather than quietly answered by a different scorer.
-    if not score_profile:
-        raise ValueError("VDJmatch scoring requires ordinary annotation options")
     banks = {}
     if score_null_dir is not None:
         active_lanes = ([locus] if locus != "auto" else
@@ -364,8 +351,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
         if not archive.is_file() or archive.suffix != ".zip":
             raise ValueError("VDJmatch null calibration requires the same VDJdb release ZIP used to score the null")
         reference_digest = sha256(archive)
-        exclude_exact = options.get("exclude_exact", defaults.exclude_exact)
-        from ..cli.blast import _calibrate, _source
+        from .calibration import _calibrate, _source
         directories = [score_null_dir] if isinstance(score_null_dir, (str, os.PathLike)) else score_null_dir
         for directory in directories:
             null_directory = Path(directory).expanduser()
@@ -402,10 +388,10 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     # before: annotation named the table and nothing else, so its distances reached the
     # reducer in native cost units -- hundreds -- and were added to an enrichment in bits
     # with a coefficient of one, which made the enrichment term numerically invisible.
-    from ..cli.score import resolve_scoring_rule
-    from ..cli.rule_options import DEFAULT_RULE
+    from .scoring import resolve_scoring_rule
+    from ..config import DEFAULT_RULE
 
-    rule = {name: options.get(option, getattr(defaults, option, None))
+    rule = {name: options.get(option)
             for name, option in (("matrix", "score_matrix"), ("regions", "score_regions"),
                                  ("weighting", "score_position_weighting"))}
     v_loop_distances, score_distance_options, _, _ = resolve_scoring_rule(
@@ -430,7 +416,6 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
             if not service_part.height:
                 continue
             sample = Path(temporary) / (population + ".tsv")
-            local_prefix = Path(temporary) / population
             # Original wide sequence columns remain in identity/output metadata;
             # the scorer receives only the already-normalized long sequence axis.
             wide_sequences = [c for c in service_part.columns if c.lower() in {
@@ -445,7 +430,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
                 scoring_part.write_csv(sample, separator="\t")
             query, selection, binding, axis = _score_population(
                 sample, scoring_part, reference_loader(), v_loop_distances, threads,
-                reference_population, options.get("exclude_exact", defaults.exclude_exact), population,
+                reference_population, exclude_exact, population,
                 score_tie_policy if population == "paired" else "abstain",
                 score_distance_options)
             score_service_calls += 1
@@ -496,7 +481,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
                               "software": _provenance.stack(),
                               "reference": db.provenance(reference),
                               "reference_population": reference_population,
-                              "exact_hits_excluded": options.get("exclude_exact", defaults.exclude_exact),
+                              "exact_hits_excluded": exclude_exact,
                               "queries": query.height, **calibration})
             batches.append({"locus": population, "query_chain_rows": part.height,
                             "sample_count": part["sample_id"].n_unique()})

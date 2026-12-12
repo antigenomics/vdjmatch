@@ -59,8 +59,6 @@ def main(a):
     import polars as pl
 
     from ..match.rearrangement import STANDARD, karlin_altschul_scale
-    from ..match.scoring import load_vdjam
-    from ..match.geometry import REARRANGEMENT_PREFIX
 
     frame = pl.read_csv(a.junctions, separator="\t", infer_schema_length=0)
     if a.junction_column not in frame.columns:

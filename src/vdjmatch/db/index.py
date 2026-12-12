@@ -6,10 +6,9 @@ import json
 import os
 from pathlib import Path
 
-import polars as pl
 from seqtree import Index
 
-from .cache import locked, publish, sha256, staging, valid
+from .cache import locked, publish, sha256, staging
 
 
 def _identity(source, *, asset, species, filters):
@@ -17,7 +16,7 @@ def _identity(source, *, asset, species, filters):
     from importlib.metadata import version
     import seqtree._core as native
     from ..aggregate import fast_profiles, structure, profile_noise
-    from ..cli import epitope
+    from ..aggregate import epitope
     from ..match import engine
     from ..evalue import epitope_rules
     from . import schema, vdjdb
@@ -43,57 +42,8 @@ def _identity(source, *, asset, species, filters):
             capabilities=['Index.build', 'Index.save', 'Index.load']))
 
 
-def _restore(directory, identity):
-    from ..match.engine import VdjdbIndex
-
-    manifest_path = directory/'manifest.json'
-    try:
-        if not valid(manifest_path):
-            return None
-        manifest = json.loads(manifest_path.read_text())
-        genes = manifest['genes']
-        if (manifest['identity'] != identity or genes != sorted(set(genes)) or
-                not set(genes) <= {'TRA', 'TRB'} or manifest['artifact_path'] != str(directory)):
-            return None
-        expected = {'normalized-reference.parquet', 'profiles.parquet', 'profiles.tsv', 'joint-profiles.tsv'} | {
-            gene+suffix for gene in genes for suffix in ('.seqtree', '.keys.parquet')}
-        if set(manifest['files']) != expected or not all(
-                valid(directory/name, manifest['files'][name]['sha256']) for name in expected):
-            return None
-        reference = pl.read_parquet(directory/'normalized-reference.parquet')
-        profiles = pl.read_parquet(directory/'profiles.parquet')
-        records = reference.filter(pl.col('reference_valid'))
-        if 'record_id' not in records.columns:
-            records = records.with_row_index('record_id').with_columns(pl.col('record_id').cast(pl.String))
-        if sorted(records['gene'].drop_nulls().unique().to_list()) != genes:
-            return None
-        by_gene = {}
-        for gene in genes:
-            part = records.filter(pl.col('gene') == gene)
-            keys = pl.read_parquet(directory/(gene+'.keys.parquet'))
-            expected_keys = part.select('cdr3').unique(maintain_order=True).with_row_index('ref_id')
-            native = Index.load(str(directory/(gene+'.seqtree')))
-            if not keys.equals(expected_keys) or len(native) != keys.height:
-                return None
-            by_gene[gene] = native, keys, part
-        if reference.height != manifest['reference_rows'] or profiles.height != manifest['profile_rows']:
-            return None
-        return VdjdbIndex(by_gene, reference), profiles, manifest
-    except Exception:
-        # Native format and parquet readers use different exception classes for
-        # incomplete/corrupt assets; all failed loads rebuild from the raw source.
-        return None
-
-
-def load_or_build_index(source, *, asset='default', species=None, threads=0, **filters):
-    """Return ``(VdjdbIndex, flat_profiles, manifest)`` from a verified prepared bundle.
-
-    Bundles live beside the source, including directory sources, so a bundle
-    never enters its own source identity. Every input file is content-hashed;
-    unchanged assets bypass ingestion, native building and classification.
-    Observation identities, pairing and conflicting labels remain intact.
-    ``filters`` are forwarded unchanged to :func:`vdjmatch.db.load`.
-    """
+def load_or_build_index(source, *, asset='default', species=None, threads=0, export=True, **filters):
+    """Build the index and profiles from source. Explicit preparation also exports a bundle."""
     from .. import db
     from ..aggregate.fast_profiles import reference_profiles, joint_reference_profiles
     from ..match.engine import VdjdbIndex
@@ -104,23 +54,25 @@ def load_or_build_index(source, *, asset='default', species=None, threads=0, **f
     if not source.exists():
         raise FileNotFoundError(source)
     identity = _identity(source, asset=asset, species=species, filters=filters)
+    reference = db.load(source, asset=asset, species=species, **filters)
+    index = VdjdbIndex.build(reference)
+    reference = index.reference
+    profiles = reference_profiles(reference, threads=threads)
+    manifest = dict(identity=identity, fresh=True, artifact_path=None, genes=index.genes,
+                    reference_rows=reference.height, profile_rows=profiles.height, threads=threads)
+    if _identity(source, asset=asset, species=species, filters=filters) != identity:
+        raise ValueError('reference source or implementation changed during preparation')
+    if not export:
+        return index, profiles, manifest
+
     encoded = json.dumps(identity, sort_keys=True, separators=(',', ':'))
     digest = hashlib.sha256(encoded.encode()).hexdigest()
     root = source.with_name(source.name+'.vdjmatch')
     root.mkdir(parents=True, exist_ok=True)
     directory = root/digest
     with locked(directory):
-        if _identity(source, asset=asset, species=species, filters=filters) != identity:
-            raise ValueError('reference source or implementation changed while waiting for its lock')
-        restored = _restore(directory, identity)
-        if restored is not None:
-            return restored
         directory.mkdir(exist_ok=True)
         (directory/'manifest.json').unlink(missing_ok=True)
-        reference = db.load(source, asset=asset, species=species, **filters)
-        index = VdjdbIndex.build(reference)
-        reference = index.reference
-        profiles = reference_profiles(reference, threads=threads)
         files = {}
         def write(name, writer):
             target = directory/name
@@ -137,9 +89,7 @@ def load_or_build_index(source, *, asset='default', species=None, threads=0, **f
             write(gene+'.keys.parquet', keys.write_parquet)
         if _identity(source, asset=asset, species=species, filters=filters) != identity:
             raise ValueError('reference source or implementation changed during preparation; bundle not committed')
-        manifest = dict(identity=identity, artifact_path=str(directory), files=files,
-            genes=index.genes, reference_rows=reference.height, profile_rows=profiles.height,
-            threads=threads)
+        manifest.update(artifact_path=str(directory), files=files)
         with staging(directory/'manifest.json') as temporary:
             temporary.write_text(json.dumps(manifest, indent=2)+'\n')
             publish(temporary, directory/'manifest.json')

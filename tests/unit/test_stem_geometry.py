@@ -48,7 +48,6 @@ def test_a_level_breaks_when_either_end_differs():
 
 def test_combines_as_maximum_not_sum():
     """Breaking both residues of one level costs no more than the worse of the two."""
-    costs = _substitution_costs()
     both = stem_penalty(A, ["WASSIVGGNEQFW"], depth=1, weight=1.0)[0, 0]
     nterm = stem_penalty(A, ["WASSIVGGNEQFF"], depth=1, weight=1.0)[0, 0]
     cterm = stem_penalty(A, ["CASSIVGGNEQFW"], depth=1, weight=1.0)[0, 0]
@@ -112,13 +111,13 @@ def test_cli_exposes_the_stem_options():
     parser = argparse.ArgumentParser()
     register(parser.add_subparsers(dest="cmd"))
     args = parser.parse_args(
-        ["neighbours", "s.tsv", "--vdjdb", "db.tsv", "--locus", "TRB", "--output-prefix", "o",
+        ["evidence", "s.tsv", "--vdjdb", "db.tsv", "--locus", "TRB", "--output-prefix", "o",
          "--stem-depth", "4"])
     assert args.stem_depth == 4
     assert args.stem_weight == 1.0
 
 
-def test_cli_stem_defaults_to_geometry3():
+def test_evidence_defaults_to_stem4():
     import argparse
 
     from vdjmatch.cli.neighbours import register
@@ -126,8 +125,8 @@ def test_cli_stem_defaults_to_geometry3():
     parser = argparse.ArgumentParser()
     register(parser.add_subparsers(dest="cmd"))
     args = parser.parse_args(
-        ["neighbours", "s.tsv", "--vdjdb", "db.tsv", "--locus", "TRB", "--output-prefix", "o"])
-    assert args.stem_depth == 0
+        ["evidence", "s.tsv", "--vdjdb", "db.tsv", "--locus", "TRB", "--output-prefix", "o"])
+    assert args.stem_depth == 4
 
 
 # --- paired: the priority view, and where stem4's largest margin is measured ---
@@ -176,7 +175,7 @@ def _args(*extra):
     parser = argparse.ArgumentParser()
     register(parser.add_subparsers(dest="cmd"))
     return parser.parse_args(
-        ["neighbours", "s.tsv", "--vdjdb", "db.tsv", "--locus", "TRB",
+        ["evidence", "s.tsv", "--vdjdb", "db.tsv", "--locus", "TRB",
          "--output-prefix", "o", *extra])
 
 

@@ -12,12 +12,7 @@ def fixed_target_scores(native, correction, exact, target=None, proximity=None):
     own score and which query is supported at all stay on ``native``, so an alternate
     geometry is measured against a fixed reference rather than against itself.
 
-    The score is the nearest eligible distance, negated. The twelve fitted lane constants
-    that used to shape it -- a competition margin, its penalty slope, a second-hit gap
-    weight, a background rank and a source bonus -- are gone with the competitive route
-    they belonged to: measured on TCRvdb, that route scored 0.5837 mean AUROC over 24
-    (view, epitope) cells against 0.8027 for the neighbourhood rule that carries no
-    fitted constant at all.
+    The score is the negative distance to the nearest eligible reference.
     """
     if not native.shape[1]:
         return tuple(np.full(len(native), -np.inf) for _ in range(2))
@@ -64,7 +59,7 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
     which is a different operation from reweighting the ones it does, and the two were
     measured to behave differently.
     """
-    from ..cli.score import _regional_corrections
+    from ..runner.scoring import _regional_corrections
     from ..match.geometry import (distance_matrix, paired_distance_matrix,
                                   precompute_v_loop_distances)
     from ..match.score_rule import (block_extras, deployed_scale, junction_shaping,
@@ -89,7 +84,8 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
     shaped = junction_shaping(position_weighting, species, loci)
     reference_profiles = [profiles_or_flat(shaped[c], reference[c], reference_v[c], loci[c])
                           for c in range(len(chains))]
-    regions = [_regional_corrections(candidate, locus) for locus in loci]
+    # Native geometry has already applied the measured column weights.
+    regions = [] if contact_partner else [_regional_corrections(candidate, locus) for locus in loci]
     step = max(1, 4_000_000 // len(cols))
     for start in range(0, len(rows), step):
         block_rows = rows[start:start + step]

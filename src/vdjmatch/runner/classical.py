@@ -96,7 +96,7 @@ def classical_scores(queries, reference, *, species='human', paired=False,
     preserve source multiplicities separately. Unknown genes remain unscored;
     they are not replaced by fabricated gene annotations or average offsets.
     """
-    from ..cli.historical import assayed_targets
+    from ..aggregate.assayed_targets import assayed_targets
     from ..evalue.control import _organism
 
     if isinstance(threads, bool) or not isinstance(threads, int) or threads < 1:

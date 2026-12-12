@@ -26,10 +26,10 @@ building and searching reject an existing pool wider than the CPU allocation.
 Saved reference assets
 ----------------------
 
-``Annotator.from_path(path, threads=4)`` prepares or reopens an adjacent native
-reference bundle. ``reference_profiles`` exposes its flat pooled-epitope/full-pMHC
-class table; ``reference_index_manifest`` records the bundle path and identity.
-Source/filter changes invalidate reuse. ``Annotator.latest`` uses the same path.
+``Annotator.from_path(path, threads=4)`` builds the index in memory from the raw
+reference. ``reference_profiles`` exposes the pooled-epitope/full-pMHC class table.
+``reference_index_manifest`` records the source identity and row counts.
+``Annotator.latest`` follows the same procedure after fetching the verified source.
 ``Annotator.from_frame`` keeps anonymous references in memory.
 See :doc:`cli` for the descriptive decision rules and the ``vdjmatch index`` command.
 
@@ -85,7 +85,7 @@ Bounded native dependency
 
 Candidate-only single-chain reduction requires the native
 ``seqtree.Index.search_batch_consume`` method, supplied by the declared
-``seqtree>=1.3.2`` dependency. The API also checks the installed native method
+``seqtree>=1.5.2`` dependency. The API also checks the installed native method
 and raises an explicit error when it is absent. Requests that retain full hit
 tables continue to use the existing batch API.
 
@@ -211,6 +211,18 @@ With ``include_identity=True``, a hit is the three-tuple
 distinct junction pairs at the nearest paired radius; pass a distinct-pair target
 size ``N``. When selecting an epitope, compute ``N`` for that epitope's reference
 set. Mixing two-tuple and three-tuple hits is rejected.
+
+The default estimate is ``E = N * n_control_joint / (Ma * Mb)``. At the first
+observed radius, count the accepted alpha and beta control hits and multiply
+the counts under the independent-chain background model. With
+``exclude_exact=True``, subtract exact/exact pairs from that product. Use the
+same exclusion policy in the scan and reduction. The denominator contains
+every control pair. Zero observed joint hits yield an empirical estimate of
+zero. An unmatched query has no radius or estimate. The returned
+``p_enrichment`` is ``None`` because the query selects the radius.
+This reduction uses the supplied marginal hit lists directly. Historical
+rule-of-three counts and the descriptive Poisson tail are available with
+``legacy=True``.
 
 .. automodule:: vdjmatch.evalue.paired
    :members: build_paired_ref, paired_scan, pvalue

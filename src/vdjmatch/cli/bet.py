@@ -5,6 +5,8 @@ from ..config import GRADED_FAMILIES
 
 from . import cpu_budget
 
+from ..reference import VDJDB_SPECIES
+
 def _single_v(frame,column,*,species='human',locus='TRB',impute=True):
     """Pool alleles and impute unresolved V without changing source rows/counts."""
     import polars as pl
@@ -33,7 +35,7 @@ def register(subparsers):
     p=subparsers.add_parser('bet',help=__doc__)
     p.add_argument('metadata',help='TSV with unique sample_id,path; paths relative to this file')
     p.add_argument('--vdjdb',required=True);p.add_argument('--control',required=True)
-    p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=None,help='0 exact sequence or1 inclusive Hamming ball; prepared and fresh probabilities must agree. Use 1 unless you have a reason not to, and match the class to the radius the search accepts')
+    p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=1,help='0 exact sequence or1 inclusive Hamming ball; prepared and fresh probabilities must agree. Use 1 unless you have a reason not to, and match the class to the radius the search accepts')
     p.add_argument('--pgen-features',help='validated durable control Pgen bank; missing query masses are freshly calculated')
     p.add_argument('--model-source',choices=['isalgo','olga-legacy'],help='Reference-null Pgen model family; recorded and checked against prepared assets')
     p.add_argument('--species',choices=['human','mouse'],default='human')
@@ -80,7 +82,6 @@ def main(a):
             from ..match.scope import graded_family_params
             graded_family_params(matcher,a.mismatches,factor)
         elif factor is not None:raise ValueError('radius factor requires a BLOSUM matcher')
-    if a.pgen_mismatches is None:a.pgen_mismatches = 0 if a.null == 'reference' else 1
     if a.reference_population is None:a.reference_population = 'curated-benchmark' if a.null == 'reference' else 'all-valid'
     if a.null == 'reference':
         from .repertoire_reference import main as reference_main
@@ -98,7 +99,7 @@ def main(a):
     from .. import db,io
     from ..aggregate.candidates import PMHC
     from ..aggregate.bet import matched_enrichment
-    from ..db.cache import sha256
+    from ..db.cache import file_digests, sha256
     from ..evalue.mock_reference import control_events,compute_pgen,load_pgen_features,_pgen_model_identity,EVENT_SAMPLER
     from ..io.airr import _read_table
     from ..io.columns import _resolve
@@ -123,8 +124,7 @@ def main(a):
     if any(Path(str(prefix)+'.'+s).exists() for s in suffixes):raise FileExistsError('fresh output files must not exist')
     def identities():return {str(p):db.provenance(p) if p.is_dir() else sha256(p) for p in inputs}
     source_files=[*Path(__file__).resolve().parents[1].rglob('*.py'),Path(search_native.__file__),Path(pgen_native.__file__),Path(converter.__file__),*Path(model_io.__file__).parent.rglob('*.py')]
-    def freeze():return {str(p):sha256(p) for p in source_files}
-    before,source_before=identities(),freeze();model_before=_pgen_model_identity(a.species,a.locus)
+    before,source_before=identities(),file_digests(source_files);model_before=_pgen_model_identity(a.species,a.locus)
     raw_control=_read_table(inputs[1]);v_column=_resolve(raw_control).get('v')
     if v_column:raw_control=_single_v(raw_control,v_column,impute=False)
     controls=_single_v(control_events(raw_control,species=a.species,locus=a.locus),'v',impute=False);del raw_control
@@ -140,7 +140,7 @@ def main(a):
     stages['control_pgen_seconds']=time.monotonic()-t
     print('control Pgen bins ready',flush=True)
     t=time.monotonic()
-    reference=db.load(inputs[2],species={'human':'HomoSapiens','mouse':'MusMusculus'}[a.species],gene=a.locus)
+    reference=db.load(inputs[2],species=VDJDB_SPECIES[a.species],gene=a.locus)
     valid=pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
     reference=reference.filter(valid & (pl.col('reference_valid') if a.reference_population=='curated-benchmark' else pl.lit(True))).with_columns(pl.lit(True).alias('reference_valid'))
     inventory=reference.select(PMHC).unique().sort(PMHC,nulls_last=True)
@@ -192,7 +192,7 @@ def main(a):
         stages[f'sample_{sample_number+1}_seconds']=time.monotonic()-t
         del observations,measure
     summary=pl.concat(summaries);mocks=pl.concat(mock_tables);audit=pl.concat(audits)
-    after,source_after=identities(),freeze()
+    after,source_after=identities(),file_digests(source_files)
     if before!=after or source_before!=source_after or model_before!=_pgen_model_identity(a.species,a.locus):
         raise ValueError('raw, model or source/native changed during fresh repertoire enrichment')
     prefix.parent.mkdir(parents=True,exist_ok=True);tables={}

@@ -2,14 +2,18 @@
 from pathlib import Path
 
 
+from ..config import STEM4_GEOMETRY
 from . import cpu_budget
+
+from ..reference import VDJDB_SPECIES
 
 def register(subparsers):
     p = subparsers.add_parser('reference-calls', help='benchmark full-reference winning labels or peptide-withheld nulls')
     p.add_argument('--vdjdb', required=True)
     p.add_argument('--species', default='HomoSapiens')
     p.add_argument('--locus', choices=['TRA', 'TRB', 'paired'], required=True)
-    p.add_argument('--scorer', choices=['original', 'stem4'], default='original')
+    p.add_argument('--scorer', choices=['original', 'stem4'], default='original',
+                   help='original uses VDJAM; the historical stem4 kernel uses BLOSUM62')
     p.add_argument('--reference-population', choices=['all-valid', 'curated-benchmark'], default='curated-benchmark')
     p.add_argument('--kernel-scorer', choices=['v-bounded', 'count-enrichment'], default='v-bounded')
     p.add_argument('--control', help='matching raw repertoire; human TRB has a bundled input')
@@ -54,7 +58,7 @@ def main(args):
         if args.scope != '1,0,0,1':
             raise ValueError('stem4 uses fixed recorded geometry; nondefault --scope is incompatible')
         from ..evalue.control import _organism
-        args.species = {'human': 'HomoSapiens', 'mouse': 'MusMusculus'}[_organism(args.species)]
+        args.species = VDJDB_SPECIES[_organism(args.species)]
     if args.locus=='paired' and (args.scorer!='stem4' or not args.leave_epitope_out):
         raise ValueError('paired reference-calls requires --scorer stem4 --leave-epitope-out')
     reference = db.load(args.vdjdb, species=args.species, gene=None if args.locus=='paired' else args.locus)
@@ -141,7 +145,7 @@ def _stem4(args, reference, valid, support, eligible, benchmark, raw, keys, star
     species = {'HomoSapiens': 'human', 'MusMusculus': 'mouse'}.get(args.species)
     if species is None:
         raise ValueError('stem4 requires HomoSapiens or MusMusculus germline models')
-    context = precompute_v_loop_distances(species=species, matrix='blosum62')
+    context = precompute_v_loop_distances(species=species, matrix=STEM4_GEOMETRY['matrix'])
     matrix_scale = context['distance_units'][0]
     radius = 22.5 * matrix_scale
     model = context['model']
@@ -164,10 +168,8 @@ def _stem4(args, reference, valid, support, eligible, benchmark, raw, keys, star
         query_keys.append(withheld)
     r = prepare(valid).unique([*search_keys, *PMHC], maintain_order=True)
     groups = [(dict(zip(PMHC, task)), q, part) for task, part in r.group_by(PMHC, maintain_order=True)]
-    geometry = dict(species=species, threads=args.threads, ctrim=3, v_loop_weight=1,
-        alphabet='full', stem_depth=4, stem_weight=1.0, matrix='blosum62',
-        exclude_exact=getattr(args, 'exact_policy', 'exclude') == 'exclude',
-        v_regions='cdr12plus', position_weighting='uniform')
+    geometry = dict(STEM4_GEOMETRY, species=species, threads=args.threads,
+                    exclude_exact=getattr(args, 'exact_policy', 'exclude') == 'exclude')
     state, hit_ids = grouped_kernel_selection(q, r, groups, query_keys=query_keys,
         search_keys=search_keys, paired=False, cutoffs=ladder_cutoffs(matrix_scale),
         radius=radius, kernel_scale=radius, scorer=args.kernel_scorer, withheld_column=withheld,
@@ -261,14 +263,13 @@ def _stem4_paired(args,reference,valid,started):
     raw=benchmark.select(keys).unique().sort(keys).with_row_index('query_id')
     truth=raw.join(benchmark,on=keys,nulls_equal=True,validate='1:m').select('query_id','complex_id',*PMHC).unique()
     species={'HomoSapiens':'human','MusMusculus':'mouse'}[args.species]
-    context=precompute_v_loop_distances(species=species,matrix='blosum62');model=context['model']
+    context=precompute_v_loop_distances(species=species,matrix=STEM4_GEOMETRY['matrix']);model=context['model']
     for name, locus in [('alpha', 'TRA'), ('beta', 'TRB')]:
         raw=raw.with_columns(impute_reference_v_alleles(raw['v_'+name], model, locus=locus)[1].alias('v_geometry_imputed_'+name))
     matrix_scale=context['distance_units'][0]
     radius=22.5*matrix_scale
-    geometry=dict(species=species,threads=args.threads,ctrim=3,v_loop_weight=1,alphabet='full',
-        stem_depth=4,stem_weight=1.,matrix='blosum62',exclude_exact=args.exact_policy=='exclude',
-        v_regions='cdr12plus',position_weighting='uniform')
+    geometry = dict(STEM4_GEOMETRY, species=species, threads=args.threads,
+                    exclude_exact=args.exact_policy == 'exclude')
     def resolve(frame,seq,v,locus,allele):
         alleles, imputed = impute_reference_v_alleles(frame[v], model, locus=locus)
         flag = 'v_geometry_imputed_'+('alpha' if locus=='TRA' else 'beta')

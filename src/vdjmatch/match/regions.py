@@ -162,17 +162,16 @@ def significance_pssm(length: int, base: str = "blosum62", scale: int = 100):
 
 
 def vdjam_penalties(path=None) -> dict[tuple[str, str], float]:
-    """Squared-distance penalty ``pen(a,b)=s_aa+s_bb-2*s_ab`` from the VDJAM similarity table
-    (seqtree's ``from_similarity`` convention), computed in Python for region-aware rescoring."""
-    src = path or (resources.files("vdjmatch.resources") / "vdjam.txt")
-    sim: dict[tuple[str, str], float] = {}
-    with open(src) as fh:
-        next(fh)
-        for line in fh:
-            a, b, s = line.split()
-            sim[(a, b)] = float(s)
-    aas = sorted({a for a, _ in sim})
-    return {(a, b): sim[(a, a)] + sim[(b, b)] - 2 * sim[(a, b)] for a in aas for b in aas}
+    """Region rescoring uses canonical cysteine-aware costs in unscaled similarity units."""
+    from .scoring import _read_vdjam, _empirical_costs
+
+    sim = _read_vdjam(path)
+    if not sim:
+        return {}
+    residues = sorted({a for a, _ in sim})
+    costs = _empirical_costs(sim, residues, 1)
+    return {(a, b): float(costs[i, j]) for i, a in enumerate(residues)
+            for j, b in enumerate(residues)}
 
 
 def substitution_score(qseq: str, rseq: str, v: str | None, j: str | None, chain: str,

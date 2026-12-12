@@ -1,10 +1,9 @@
 """Fresh all-label policy routing equals the frozen selector, including tail defaults."""
 import json
-import numpy as np
 import polars as pl
 from polars.testing import assert_frame_equal
 import pytest
-from vdjmatch.cli.score_policy import FAST_ROUTES,apply_reference_policy
+from vdjmatch.evalue.score_policy import FAST_ROUTES,apply_reference_policy
 from vdjmatch.evalue import reference_rule_bank as bank
 
 

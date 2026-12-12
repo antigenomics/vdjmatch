@@ -23,3 +23,14 @@ def native_per_input_geometry():
         # not what this probe answers.
         return True
     return True
+
+
+def maxima_table(query_ids, scores, labels, null_source):
+    """Run one complete score block through the production maxima collector."""
+    import numpy as np
+    import polars as pl
+    from vdjmatch.cli.score import _collect_neighborhood
+
+    queries = pl.DataFrame({"query_id": query_ids})
+    blocks = [(np.arange(queries.height), scores)]
+    return _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=True)[1]

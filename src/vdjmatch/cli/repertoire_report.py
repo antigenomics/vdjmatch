@@ -77,3 +77,4 @@ def main(args):
     import matplotlib
     matplotlib.use('Agg')
     render(pl.read_csv(args.counts, separator='\t'), pl.read_csv(args.summary, separator='\t'), args.metric, args.output_prefix)
+    return 0

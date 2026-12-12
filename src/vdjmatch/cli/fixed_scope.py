@@ -1,26 +1,7 @@
 """Naive unit-edit fixed-scope comparison, without gene or background weighting."""
 from pathlib import Path
 
-
-from . import cpu_budget
-
-def register(subparsers, *, trained=False):
-    name = 'trained-score' if trained else 'fixed-scope'
-    description='frozen manuscript same-antigen model and hit informativeness' if trained else __doc__
-    p=subparsers.add_parser(name,help=description,description=description)
-    p.add_argument('sample',help='raw junction table with declared assayed full-pMHC columns')
-    p.add_argument('--vdjdb',required=True)
-    p.add_argument('--species',default='human')
-    p.add_argument('--paired',action='store_true',help=('retain declared pairing and trained marginal scores; no trained joint model' if trained else 'use declared pair_id; retain incomplete pairs and both marginals'))
-    p.add_argument('--scope',default='4,2,2,6' if trained else '1,0,0,1',
-        help='substitution,insertion,deletion,total operation caps')
-    if trained:
-        p.add_argument('--max-indels',type=int,default=2,help='aggregate insertion plus deletion budget (default: 2)')
-    p.add_argument('--exclude-exact',action='store_true')
-    p.add_argument('--reference-population',choices=['all-valid','curated-benchmark'],default='all-valid')
-    p.add_argument('--threads',type=cpu_budget, default="0")
-    p.add_argument('--output-prefix',required=True)
-    p.set_defaults(func=main,score_model='trained' if trained else 'naive')
+from ..reference import VDJDB_SPECIES
 
 
 def main(a):
@@ -59,7 +40,7 @@ def main(a):
     queries=base.join(queries,on='query_id',how='left',validate='1:1',maintain_order='left').with_columns(
         *[pl.coalesce(c,'_raw_'+c).alias(c) for c in ('v','j','pair_id')],
         pl.coalesce('locus',pl.col('_raw_locus').str.to_uppercase(),pl.col('_raw_v').str.slice(0,3).str.to_uppercase()).alias('locus')).drop(*['_raw_'+c for c in ('v','j','locus','pair_id')])
-    reference=db.load(a.vdjdb,species={'human':'HomoSapiens','mouse':'MusMusculus'}[organism])
+    reference=db.load(a.vdjdb,species=VDJDB_SPECIES[organism])
     valid=pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
     reference=reference.filter(pl.col('reference_valid') if a.reference_population=='curated-benchmark' else valid)
     # Pair validation uses the chosen population, including ordinary valid exacts.

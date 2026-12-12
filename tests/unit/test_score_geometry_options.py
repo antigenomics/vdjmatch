@@ -44,12 +44,9 @@ def test_an_unset_score_option_leaves_the_deployed_geometry_alone(option, argume
 
 
 def test_the_annotate_parser_offers_both_options_unset():
-    import argparse
+    from vdjmatch.cli.__main__ import build_parser
 
-    from vdjmatch.cli import neighbours
-
-    parser = argparse.ArgumentParser()
-    neighbours.register(parser.add_subparsers(dest="command"), name="annotate")
+    parser = build_parser()
     args = parser.parse_args(["annotate", "q.tsv", "--vdjdb", "r.zip",
                               "--locus", "TRB", "--output-prefix", "out"])
     assert args.score_matrix is None and args.score_regions is None
@@ -116,19 +113,41 @@ def test_no_distance_block_is_opened_without_the_rule():
     import ast
     from pathlib import Path
 
-    import vdjmatch.cli.score as score
+    import vdjmatch.runner.scoring as score
 
     tree = ast.parse(Path(score.__file__).read_text())
     bare = []
+    calls = []
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                and node.func.id == "_distance_blocks"):
+                and node.func.id in {"_distance_blocks", "distance_blocks"}):
             continue
+        calls.append(node.lineno)
         passes_rule = any(k.arg is None for k in node.keywords) or any(
             k.arg in {"scoring_geometry", "position_weighting", "cost_table_scale"}
             for k in node.keywords)
         if not passes_rule:
             bare.append(node.lineno)
+    assert calls, "the scorer contains no distance-block calls"
     assert not bare, (
         f"_distance_blocks opened without the declared rule at line(s) {bare}; "
         "pass **(distance_options or {}) so the caller's --score-* options apply")
+
+
+@pytest.mark.parametrize("selection,expected", [
+    ("cdr12", (1, 0, 0)), ("cdr12plus", (1, 1, 0)), ("double-cdr12", (2, 1, 0)),
+    ("cdr12-fmu", (1, 0, 1)), ("cdr12plus-mhc", (1, 1, 1)),
+])
+def test_region_receipt_agrees_with_direct_and_prepared_distances(selection, expected):
+    from vdjmatch.cli.score import _score_binding
+    from vdjmatch.match.geometry import distance_matrix
+
+    context = precompute_v_loop_distances(species="human", v_regions=selection)
+    args = (["CASSIRSSYEQYF"], ["CASSIRSSYEQYF"], ["TRBV19*01"], ["TRBV7-9*01"])
+    direct = distance_matrix(*args, v_regions=selection)
+    prepared = distance_matrix(*args, v_regions=selection, v_loop_distances=context)
+    assert direct.item() == prepared.item()
+    receipt = _score_binding(1, False, context=context, species="human", locus="TRB")
+    weights = receipt["region_weights"]
+    assert weights["cdr1"] == weights["cdr2"]
+    assert (weights["cdr1"], weights["cdr25"], weights.get("framework_mhc", 0)) == expected

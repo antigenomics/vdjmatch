@@ -15,7 +15,6 @@ GIANA is beta-only (uses human TRBV scoring), so only TRB is run. TRA/paired are
 """
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 from pathlib import Path
