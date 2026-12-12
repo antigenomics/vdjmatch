@@ -270,7 +270,6 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
         raise ValueError("initialized Polars pool exceeds threads; set POLARS_MAX_THREADS before import or start a new process")
     from .. import db, io
     from .. import provenance as _provenance
-    from ..cli import neighbours
     from ..db.cache import sha256
 
     started = time.perf_counter()
@@ -430,7 +429,6 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
             if not service_part.height:
                 continue
             sample = Path(temporary) / (population + ".tsv")
-            local_prefix = Path(temporary) / population
             # Original wide sequence columns remain in identity/output metadata;
             # the scorer receives only the already-normalized long sequence axis.
             wide_sequences = [c for c in service_part.columns if c.lower() in {

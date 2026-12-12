@@ -1,13 +1,5 @@
 """Select assay targets and their compatible reference records."""
 
-def _take_prepared(prepared, queries, reference, counts):
-    if counts is None or not queries.height or not reference.height:
-        return None
-    if not prepared:
-        raise ValueError('missing prepared density neighbour population')
-    return prepared.popleft()
-
-
 def assayed_targets(queries, raw, reference, species):
     """Yield declared target, aligned query rows and compatible reference union.
 

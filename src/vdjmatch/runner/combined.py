@@ -413,6 +413,8 @@ def combine_components(components, normalizer_components, reference, queries, *,
                        threads=1, exclude_exact=False, hamming_edges=None, _consume=None):
     """Normalize matching components, graph-weight each axis, then select its max.
 
+    Query selection and exact-hit filtering happen when the component tables are built.
+    The queries and exclude_exact arguments are retained for existing callers.
     The normalizer is an independent internally drawn bank, scored on the SAME
     reference/model/exclusion policy. Optional ``pgen_bin`` on both component
     frames conditions normalization on a declared single or paired stratum.

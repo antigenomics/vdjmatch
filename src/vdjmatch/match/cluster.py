@@ -111,7 +111,7 @@ def core_distances(distances: list[np.ndarray], k: int) -> np.ndarray:
     return np.array([row[k - 1] if row.size >= k else np.inf for row in distances])
 
 
-def _resorted(distances, neighbours, transformed):
+def _resorted(neighbours, transformed):
     """Re-sort each point's neighbours ascending under a transformed distance."""
     out_d, out_n = [], []
     for values, ids in zip(transformed, neighbours):
@@ -150,7 +150,7 @@ def length_normalised(distances: list[np.ndarray], neighbours: list[np.ndarray],
         raise ValueError("every receptor needs a positive compared length")
     scaled = [values / ((lengths[point] + lengths[ids]) / 2)
               for point, (values, ids) in enumerate(zip(distances, neighbours))]
-    return _resorted(distances, neighbours, scaled)
+    return _resorted(neighbours, scaled)
 
 
 def mutual_reachability(distances: list[np.ndarray], neighbours: list[np.ndarray],
@@ -177,7 +177,7 @@ def mutual_reachability(distances: list[np.ndarray], neighbours: list[np.ndarray
     core = core_distances(distances, k)
     raised = [np.maximum(np.maximum(core[point], core[ids]), values)
               for point, (values, ids) in enumerate(zip(distances, neighbours))]
-    return _resorted(distances, neighbours, raised)
+    return _resorted(neighbours, raised)
 
 
 def censored_fraction(curve: np.ndarray) -> float:

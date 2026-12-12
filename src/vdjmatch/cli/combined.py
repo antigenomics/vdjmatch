@@ -4,7 +4,6 @@ This module held the control-calibrated combined annotation command, which was t
 kernel annotation route under another name; `vdjmatch annotate` is the VDJmatch score
 alone. What remains is the raw-control reader its siblings still use.
 """
-from pathlib import Path
 
 
 def _raw_control(path, *, retain_missing_genes=False):

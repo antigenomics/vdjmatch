@@ -294,8 +294,8 @@ def validate_options(a):
     if a.geometry == 'sw' and a.scope != '1,1,1,1':
         raise ValueError('--scope applies only to Levenshtein geometry')
     try:
-        import igraph
-        import leidenalg
+        import igraph  # noqa: F401 -- check both compiled dependencies before scoring
+        import leidenalg  # noqa: F401
     except ImportError as exc:
         raise ValueError('Leiden requires vdjmatch[diagnostics]') from exc
     import math

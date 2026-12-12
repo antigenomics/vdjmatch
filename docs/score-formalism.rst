@@ -1083,28 +1083,21 @@ neighborhood arm and score-source digests. A supported query's empirical
 E-value uses the inclusive tail of the complete winning scores. Null ties
 and unsupported queries stay in the denominator.
 
-Use ``scored-fixed-target RECTANGLE.npz --locus TRA|TRB|paired --output-prefix OUT``
-to rank one declared target from native comparator distances. The NPZ stores
-``native`` on the ``query_id`` by ``reference_key`` axes, and the aligned
+Use ``score-targets RECTANGLE.npz --locus TRA|TRB|paired --output-prefix OUT``
+to rank one declared target from comparator distances. Supply the numeric matrix
+``native`` on the ``query_id`` by ``reference_key`` axes. The Unicode arrays
 ``query_junction``, ``reference_junction``, ``query_v`` and ``reference_v``
-arrays as Unicode strings with one column per chain (TRA then TRB for pairs).
-Supply one pre-reduced native ``background`` distance per query and one
-``source_log2`` value per reference key. A reference key's source value is
-the base-two logarithm of its distinct reference IDs, with a minimum count
-of one. Use zero for keys without source adjustment. The command computes the
-frozen region correction from the receptor arrays and retains native-only
-distance on unsupported geometry coordinates. With ``--exclude-exact``,
-matching junctions are masked on the hit list while the background stays fixed.
+have one column per chain (TRA then TRB for pairs). Older rectangles can contain
+``background`` and ``source_log2``; the score uses neither. The command ranks
+by negative nearest distance after the V-region adjustment. Unresolved coordinates
+keep the supplied distance. With ``--exclude-exact``, matching junctions are masked
+on the hit list.
 
-Use ``repertoire-exact --matcher scored`` with one pooled human TRB epitope and
-``--discovery-curve`` to replay frozen VDJmatch on observed and mock panels.
-Supply the fixed competing VDJdb archive with ``--competitors``, the
-competitor restriction with ``--competitor-mhc MHC_A MHC_B CLASS``, and
-the frozen full human TRB operating point with ``--cutoff-summary``.
-The competitor pool includes compatible other-peptide keys. Each observed
-panel key uses its distinct source IDs and each mock key has unit support.
-The null bank cutoff sets receptor membership. The existing repertoire
-procedure uses matched mock panels to test library-level enrichment.
+Use ``repertoire-exact --matcher vdjmatch`` with one pooled human TRB epitope,
+``--discovery-curve`` and ``--cutoff-summary`` to score observed and mock panels.
+A receptor counts towards a panel when its negative nearest distance is at least
+the cutoff recorded for the complete human TRB control. The repertoire test
+compares counts and abundances between the observed panel and its matched mocks.
 
 The benchmark alignment and rank weights
 ----------------------------------------

@@ -24,7 +24,7 @@ _VDJDB_MAP = {
     "reference_id": ("reference.id", "reactivity_refs"),
     "vdjdb_score": ("vdjdb.score",),
 }
-CANONICAL = tuple(_VDJDB_MAP)
+
 
 
 def normalize_mhc_class(expr: pl.Expr) -> pl.Expr:

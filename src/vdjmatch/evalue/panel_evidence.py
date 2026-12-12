@@ -34,8 +34,6 @@ ALPHA = 0.5
 TRIM = (3, 2)
 #: Positions each end of the trimmed junction contributes.
 SPAN = 8
-#: Queries scored per evidence block, so a long lane does not materialise one array.
-QUERY_BLOCK = 2048
 
 _CODE = {a: i for i, a in enumerate(AMINO_ACIDS)}
 
@@ -80,11 +78,11 @@ class PanelProfiles:
     """Per-target category counts over a flat ``slot x category`` cell space."""
 
     def __init__(self, cells, rows, groups, references, *, slots, categories):
-        self.slots, self.categories = slots, categories
+        self.categories = categories
         self.width = slots * categories
         order = np.argsort(rows, kind="stable")
-        self.cells, self.rows = cells[order], rows[order]
-        self.starts = _row_spans(self.rows, references)
+        self.cells = cells[order]
+        self.starts = _row_spans(rows[order], references)
         sizes = [len(members) for members in groups]
         owner = np.repeat(np.arange(len(groups), dtype=np.int64), sizes)
         member = np.concatenate([np.asarray(m, dtype=np.int64) for m in groups]) if groups \
@@ -172,8 +170,7 @@ def categorical_cells(values, vocabulary):
 
 
 def panel_evidence(query_junctions, reference_junctions, groups, *,
-                   query_values=None, reference_values=None, span=SPAN, trim=TRIM,
-                   block=QUERY_BLOCK):
+                   query_values=None, reference_values=None, span=SPAN, trim=TRIM):
     """Summed one-versus-many bits for every query against every declared target.
 
     ``query_values`` / ``reference_values`` add one categorical channel -- the V gene in

@@ -6,7 +6,6 @@ from vdjmatch.runner.fixed_scope import fixed_scope_scores
 CONTEXT=dict(epitope='E',mhc_a='HLA-A*02',mhc_b='B2M',mhc_class='MHCI')
 
 def test_naive_counts_pool_compatible_restrictions_and_preserve_nohits(monkeypatch):
-    from vdjmatch.runner import fixed_scope
     queries=pl.DataFrame([dict(query_id=str(i),cdr3=s,v='TRBV1',j='TRBJ1-1',locus='TRB',**CONTEXT)
         for i,s in enumerate(['CASSF','CWWWF',None])])
     reference=pl.DataFrame([dict(cdr3=s,v=v,j='TRBJ1-1',gene='TRB',complex_id='0',species='HomoSapiens',

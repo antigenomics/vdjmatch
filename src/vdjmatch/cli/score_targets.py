@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from ..config import V_REGION_COPIES
+
 CANONICAL = frozenset("ACDEFGHIKLMNPQRSTVWY")
 
 #: Substitution tables an alternate-geometry arm may be run with. The rearrangement tables
@@ -15,7 +17,7 @@ TARGET_MATRICES = ("vdjam",
 
 def register(subparsers):
     parser = subparsers.add_parser("score-targets", help=__doc__)
-    parser.add_argument("rectangle", type=Path, help="Aligned native distances, receptor axes and background in NPZ")
+    parser.add_argument("rectangle", type=Path, help="Native distance matrix and aligned receptor identifiers, junctions and V genes in NPZ")
     parser.add_argument("--locus", required=True, choices=("TRA", "TRB", "paired"))
     parser.add_argument("--species", default="human", choices=("human", "mouse"))
     parser.add_argument("--exclude-exact", action="store_true",
@@ -30,10 +32,9 @@ def register(subparsers):
     parser.add_argument("--target-matrix", choices=TARGET_MATRICES,
                         help="Recompute the target side of the rectangle with this substitution "
                              "table and our own junction and V-loop geometry, in place of the "
-                             "supplied comparator distances. The comparator score, query support "
-                             "and competing background stay on the supplied rectangle, and the "
-                             "recomputed distance is rescaled to the deployed table's unit so "
-                             "radii and margins are read unchanged. Coordinates whose V call or "
+                             "supplied comparator distances. The comparator score and query support "
+                             "stay on the supplied rectangle. Candidate distances use the "
+                             "four-unit maximal-substitution scale. Coordinates whose V call or "
                              "junction the model cannot resolve keep the supplied distance.")
     parser.add_argument("--target-position-weighting", default="uniform",
                         choices=("uniform", "ndn", "auto"),
@@ -45,8 +46,7 @@ def register(subparsers):
                              "junction therefore carries two independent non-templated "
                              "inserts rather than one. Requires --target-matrix.")
     parser.add_argument("--target-v-regions", default="cdr12plus",
-                        choices=("cdr12plus", "cdr12", "double-cdr12", "cdr12plus-mhc",
-                                 "cdr12-fmu"),
+                        choices=tuple(V_REGION_COPIES),
                         help="Aligned germline regions the target side scores. "
                              "'cdr12-fmu' is the IMGT decomposition with no CDR2.5 "
                              "pseudo-loop: CDR1 and CDR2, plus F_mu, the MHC-contacting "
@@ -59,15 +59,7 @@ def register(subparsers):
                         help="Weight of the measured alpha-beta contact term, in the same "
                              "units as the aligned-loop term. The term is a property of the "
                              "two chains together, so it applies to a paired rectangle only "
-                             "and is absent, not approximated, on a single chain. "
                              "Zero, the default, omits it. Requires --target-matrix.")
-    parser.add_argument("--second-hit-gap-weight", type=float, default=None,
-                        help="Override the lane's frozen second-hit gap weight. The deployed "
-                             "rule carries three hand-set values with the sign flipping on "
-                             "TRB (-1/10, -1/10, +1/160), which the audit grades as tuned and "
-                             "cherry-picked. Zero deletes the term, which is the measurement "
-                             "that says whether the three constants buy anything. Unset, the "
-                             "frozen value applies and the score is bitwise the deployed one.")
     parser.add_argument("--output-prefix", type=Path, required=True)
     parser.set_defaults(func=main)
 
@@ -82,6 +74,14 @@ def main(args):
     from ..match.geometry import precompute_v_loop_distances, resolve_v_alleles
     from ..runner.annotation import _validate_output_paths
 
+    if args.target_interface_weight and args.locus != "paired":
+        raise ValueError("--target-interface-weight requires a paired rectangle")
+    if not args.target_matrix and (args.target_v_regions != "cdr12plus" or
+                                   args.target_position_weighting != "uniform" or args.target_interface_weight):
+        raise ValueError("target geometry options require --target-matrix")
+    if args.contact_statistic != "prevalence" and not args.contact_partner:
+        raise ValueError("--contact-statistic requires --contact-partner")
+
     inputs = args.rectangle.resolve()
     prefix = _validate_output_paths(args.output_prefix, [inputs], suffixes=(".scores.tsv", ".manifest.json"))
     scores_path = Path(str(prefix) + ".scores.tsv")
@@ -91,10 +91,10 @@ def main(args):
     digest = sha256(inputs)
     with np.load(inputs, allow_pickle=False) as data:
         fields = ("query_id", "reference_key", "native", "query_junction", "reference_junction",
-                  "query_v", "reference_v", "background", "source_log2")
-        if set(data.files) != set(fields):
+                  "query_v", "reference_v")
+        if set(fields) - set(data.files) or set(data.files) - set(fields) - {"background", "source_log2"}:
             raise ValueError("rectangle requires " + ", ".join(fields))
-        ids, keys, native, q_seq, r_seq, q_v, r_v, background, source = (data[name] for name in fields)
+        ids, keys, native, q_seq, r_seq, q_v, r_v = (data[name] for name in fields)
 
     if native.ndim != 2:
         raise ValueError("native distances must be a matrix")
@@ -102,16 +102,13 @@ def main(args):
     chains = CHAINS[args.locus]
     receptor_axes = ((q_seq, queries), (r_seq, references), (q_v, queries), (r_v, references))
     if (ids.shape != (queries,) or keys.shape != (references,) or
-            any(axis.shape != (size, len(chains)) or axis.dtype.kind != "U" for axis, size in receptor_axes) or
-            background.shape != (queries,) or source.shape != (references,)):
+            any(axis.shape != (size, len(chains)) or axis.dtype.kind != "U" for axis, size in receptor_axes)):
         raise ValueError("query, reference and distance rectangle axes must agree")
     if any(axis.dtype.kind != "U" or np.any(axis == "") or len(np.unique(axis)) != len(axis)
            for axis in (ids, keys)):
         raise ValueError("query and reference identifiers must be nonempty unique Unicode strings")
-    if (native.dtype.kind not in "fiu" or background.dtype.kind not in "fiu" or source.dtype.kind not in "fiu" or
-            np.isnan(native).any() or np.isnan(background).any() or not np.isfinite(source).all() or
-            np.any(native < 0) or np.any(background < 0) or np.any(source < 0)):
-        raise ValueError("invalid native distances, background or source support")
+    if native.dtype.kind not in "fiu" or np.isnan(native).any() or np.any(native < 0):
+        raise ValueError("native distances must be nonnegative and may not contain NaN")
 
     context = precompute_v_loop_distances(species=args.species,
                                           contact_partner=args.contact_partner,

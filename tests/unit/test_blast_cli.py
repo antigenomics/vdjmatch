@@ -273,7 +273,6 @@ def test_neighborhood_cost_table_changes_scores_and_binds_calibration(tmp_path, 
     from zipfile import ZipFile
 
     import numpy as np
-    from seqtree import SubstitutionMatrix
 
     from vdjmatch.cli.__main__ import main as cli
     from vdjmatch.db.cache import sha256

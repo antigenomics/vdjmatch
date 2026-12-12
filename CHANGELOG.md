@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Fixed-target distances apply measured contact weights once. Selecting CDR1 and CDR2
+  excludes the separate CDR2.5 adjustment, including when MHC-contact framework
+  positions are scored. Score manifests record the selected region weights.
+- `score-targets` accepts rectangles without the obsolete `background` and
+  `source_log2` arrays. Older rectangles still work. Remove `--second-hit-gap-weight`
+  from commands that used it.
+- `repertoire-exact --matcher vdjmatch` uses each observed or mock panel and the
+  supplied cutoff. Remove `--competitors` and `--competitor-mhc` from older commands.
+
+
+## Unreleased
+
 - **A catalogue search no longer recomputes what the query does not change.** Three
   pieces of the search depend only on the reference and were being derived again for
   every query block or every declared target: the reference side's trimmed per-residue

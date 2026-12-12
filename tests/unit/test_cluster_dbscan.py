@@ -164,7 +164,6 @@ def test_cluster_cli_runs_and_scales_the_knee(tmp_path):
     with no coverage at all -- a missing import in it passed the whole suite.
     """
     import subprocess, sys
-    import numpy as np
 
     # two tight groups far apart, so the clustering is unambiguous at any sane eps
     rows = []

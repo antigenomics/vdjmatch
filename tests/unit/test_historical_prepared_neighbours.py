@@ -88,18 +88,6 @@ def test_prepared_unit_only_evidence_is_not_discarded():
 
 
 
-def test_empty_queries_do_not_consume_next_prepared_target():
-    from collections import deque
-    from vdjmatch.cli.historical import _take_prepared
-    q=pl.DataFrame({'cdr3':['CASSF']});r=q.clone();prepared=deque(['next-population'])
-    assert _take_prepared(prepared,q.head(0),r,{'counts':1}) is None
-    assert _take_prepared(prepared,q,r.head(0),{'counts':1}) is None
-    assert len(prepared)==1
-    assert _take_prepared(prepared,q,r,{'counts':1})=='next-population'
-    with pytest.raises(ValueError,match='missing prepared'):
-        _take_prepared(prepared,q,r,{'counts':1})
-
-
 def test_empty_internal_multi_target_queries():
     q=pl.DataFrame(schema={'query_id':pl.String,'cdr3':pl.String,'v':pl.String,'j':pl.String})
     r=pl.DataFrame(dict(cdr3=['CASSF','CASSF'],v=['TRBV19']*2,j=['TRBJ1-1']*2,

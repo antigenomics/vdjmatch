@@ -3,22 +3,10 @@ from pathlib import Path
 
 from . import cpu_budget
 from .rule_options import DEFAULT_RULE, add_rule_options, resolve_matrix
-from ..config import NEIGHBORHOOD_ARMS
+from ..config import NEIGHBORHOOD_ARMS, V_REGION_COPIES
 
 
 REGION_WEIGHTS = {"cdr1": 1 + 1 / 256, "cdr2": 3 / 4 + 1 / 256, "cdr25": 3 / 2 + 1 / 256}
-
-#: One maximal substitution in the deployed VDJAM table. A graded table such as
-#: ``vdjam`` puts the same substitution at 1,453, so a constant written as a bare number
-#: here means something different under a different table.
-DEPLOYED_UNIT = 4
-
-#: The lane constants that carry distance, in *maximal substitutions* rather than in raw
-#: units, so the scoring rule means the same thing whatever substitution table the
-#: geometry uses. ``margin_per_chain`` is a distance; ``source_bonus`` multiplies a count
-#: in bits and is subtracted from a distance, so it is a distance per bit. The other three
-#: are dimensionless (a ratio, a ratio, a rank) and do not scale.
-DISTANCE_SCALED = ("margin_per_chain", "source_bonus")
 
 from ..config import (BACKGROUND_SEED, MAX_BACKGROUND_PROBES, MIN_BACKGROUND_PROBES,
                       DEFAULT_NEIGHBORHOOD, MIN_TAIL_SAMPLES,
@@ -187,14 +175,11 @@ def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
     shared = None if background_memberships else (pool_keys, pool_of, dropped_positions)
     return fixed, declared.select(PMHC), groups, backgrounds, sources, shared
 def _regional_corrections(context, locus):
-    """How much the scored V-loop term differs from the native unit-weighted sum.
+    """Adjust a comparator's V-loop distances for the fixed-target rectangle.
 
-    The native engine sums every aligned V-loop column at unit weight; this is the
-    correction laid on top of it. Deployed, that correction is the three hand-set
-    ``REGION_WEIGHTS``. When the context was built with a ``contact_partner`` it is instead
-    the measured per-IMGT-position contact table, as one difference over all three loops --
-    so the measured arm can move weight *between* CDR1, CDR2 and CDR2.5 as the region
-    weights do, and not only within each.
+    The rectangle uses per-loop coefficients or, for a unit-weighted comparator,
+    the difference introduced by measured contact weights. Ordinary catalogue
+    searches use the selected native V-region table directly.
     """
     from ..match.geometry import _v_loop_groups
 
@@ -211,6 +196,8 @@ def _regional_corrections(context, locus):
         return alleles, difference[indices[:, None], indices]
     correction = 0
     for region, weight in REGION_WEIGHTS.items():
+        if region == "cdr25" and not V_REGION_COPIES[context["v_regions"]][1]:
+            continue
         partial = {gene: {name: entry[name] if name == region else "" for name in REGION_WEIGHTS}
                    for gene, entry in context["model"].items()}
         distance, indices = _v_loop_groups(alleles.tolist(), partial, context["costs"])
@@ -330,7 +317,7 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     if "matrix" in context:
         native_options["matrix"] = context["matrix"]
     eligible = queries.with_row_index("_i").filter(_eligible(chains, "native", 5))
-    tables = [] if native_only else [
+    tables = [] if native_only or context.get("contact_partner") else [
         _regional_corrections(context, "TRA" if chain == "a" else "TRB") for chain in chains
     ]
     refs = [fixed["cdr3" + chain].to_list() for chain in chains]
@@ -362,7 +349,7 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
         if bound > np.iinfo(np.int32).max:
             raise ValueError("cost table and junction lengths exceed the native integer distance range")
     exact_codes = [_junction_codes(chain_refs) for chain_refs in refs] if exclude_exact else None
-    ri = [] if native_only else [
+    ri = [] if not tables else [
         np.searchsorted(axis, values) for (axis, _), values in zip(tables, ref_alleles, strict=True)
     ]
     for part in eligible.iter_slices(max(1, 4_000_000 // columns)):
@@ -400,48 +387,12 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
                 native /= cost_table_scale
             yield part["_i"].to_numpy(), native, native
             continue
-        correction = np.zeros(native.shape)
-        for (axis, table), values, j in zip(tables, alleles, ri, strict=True):
-            correction += table[np.ix_(np.searchsorted(axis, values), j)]
+        correction = 0.0
+        for i, (axis, table) in enumerate(tables):
+            correction = correction + table[np.ix_(np.searchsorted(axis, alleles[i]), ri[i])]
         yield part["_i"].to_numpy(), native, native + correction
 
 
-def _competitor(distances, rank):
-    import numpy as np
-
-    width = distances.shape[1]
-    if not width:
-        return np.full(len(distances), np.inf)
-    if rank == 1:
-        return distances.min(axis=1)
-    index = min(rank, width) - 1
-    return np.partition(distances, index, axis=1)[:, index]
-
-
-def _native_shortlist(native):
-    import numpy as np
-
-    width = min(64, native.shape[1])
-    if not width:
-        return None
-    indices = np.argpartition(native, width - 1, axis=1)[:, :width].copy()
-    return indices, np.take_along_axis(native, indices, axis=1)
-
-
-def _shortlisted_competitor(native, rows, background, rank, shortlist):
-    """Find the requested rank from a sorted catalogue's native top keys when possible."""
-    import numpy as np
-
-    if shortlist is None or not isinstance(background, np.ndarray) or len(background) < rank:
-        return _competitor(native[np.ix_(rows, background)], rank)
-    indices, distances = (values[rows] for values in shortlist)
-    positions = np.searchsorted(background, indices)
-    present = (positions < len(background)) & (background[np.minimum(positions, len(background) - 1)] == indices)
-    enough = np.count_nonzero(present, axis=1) >= rank
-    result = _competitor(np.where(present, distances, np.inf), rank)
-    if not enough.all():
-        result[~enough] = _competitor(native[np.ix_(rows[~enough], background)], rank)
-    return result
 def _source_exact_masks(raw, model, fixed, targets, groups, backgrounds, *, species, locus, source):
     """Compare membership provenance on the fixed target axis."""
     import numpy as np
@@ -1059,7 +1010,10 @@ def _score_sources():
     from ..evalue import neighborhood as reducer
     from ..match import geometry
 
-    return (reducer, geometry, _core)
+    from .. import config
+    from ..match import contacts, score_rule
+
+    return (reducer, geometry, config, contacts, score_rule, _core)
 
 
 def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", locus="paired",
@@ -1102,6 +1056,14 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
             "scale": {lane: prior.scale for lane, prior in context["junction_priors"].items()},
         }
 
+    copies, hv4, framework = V_REGION_COPIES[context["v_regions"]]
+    weights = {"cdr1": copies, "cdr2": copies, "cdr25": hv4}
+    if framework:
+        weights["framework_mhc"] = framework
+    if geometry["distance"] != "affine-cdr3":
+        weights["cdr3"] = 3
+    if geometry["distance"] in ("hamming", "levenshtein"):
+        weights = {}
     return {
         "species": species, "locus": locus, "reference_population": reference_population,
         "tie_policy": tie_policy,
@@ -1110,7 +1072,7 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
         "software": {package: version(package) for package in ("vdjmatch", "seqtree", "vdjtools")},
         "v_loop_model_sha256": sha256(Path(str(files("vdjmatch.resources") / "vloops" / f"{species}_v_loops.tsv"))),
         "source_sha256": sha256(Path(__file__)),
-        "region_weights": {"cdr1": 1, "cdr2": 1, "cdr25": 0, "cdr3": 3},
+        "region_weights": weights,
         # Historical key name, kept because recorded receipts assert on it.
         "competitive_rule": {"neighborhood": neighborhood, "distance_unit": 1,
                              "junction_trim": [3, 2]},
@@ -1349,7 +1311,6 @@ def main(args):
         binding["score_sources_sha256"][alignment.__name__] = sha256(Path(alignment.__file__))
         binding["competitive_rule"]["distance"] = distance_options
         if distance_rule in ("hamming", "levenshtein"):
-            binding["region_weights"] = {}
             binding["competitive_rule"].pop("junction_trim")
     if reference_balanced:
         from ..evalue import reference_balance

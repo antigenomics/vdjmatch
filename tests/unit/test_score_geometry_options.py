@@ -132,3 +132,22 @@ def test_no_distance_block_is_opened_without_the_rule():
     assert not bare, (
         f"_distance_blocks opened without the declared rule at line(s) {bare}; "
         "pass **(distance_options or {}) so the caller's --score-* options apply")
+
+
+@pytest.mark.parametrize("selection,expected", [
+    ("cdr12", (1, 0, 0)), ("cdr12plus", (1, 1, 0)), ("double-cdr12", (2, 1, 0)),
+    ("cdr12-fmu", (1, 0, 1)), ("cdr12plus-mhc", (1, 1, 1)),
+])
+def test_region_receipt_agrees_with_direct_and_prepared_distances(selection, expected):
+    from vdjmatch.cli.score import _score_binding
+    from vdjmatch.match.geometry import distance_matrix
+
+    context = precompute_v_loop_distances(species="human", v_regions=selection)
+    args = (["CASSIRSSYEQYF"], ["CASSIRSSYEQYF"], ["TRBV19*01"], ["TRBV7-9*01"])
+    direct = distance_matrix(*args, v_regions=selection)
+    prepared = distance_matrix(*args, v_regions=selection, v_loop_distances=context)
+    assert direct.item() == prepared.item()
+    receipt = _score_binding(1, False, context=context, species="human", locus="TRB")
+    weights = receipt["region_weights"]
+    assert weights["cdr1"] == weights["cdr2"]
+    assert (weights["cdr1"], weights["cdr25"], weights.get("framework_mhc", 0)) == expected

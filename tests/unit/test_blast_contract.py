@@ -106,12 +106,12 @@ def test_the_manifest_says_whether_the_cutoff_was_fitted_on_these_same_queries(t
 
 def test_outfmt_six_is_headerless_and_seven_records_the_run(tmp_path):
     queries, nulls = _pair(tmp_path)
-    six = _blast(tmp_path, queries, nulls, "--outfmt", "6", name="six")
+    _blast(tmp_path, queries, nulls, "--outfmt", "6", name="six")
     body = (tmp_path / "six.calls.tsv").read_text()
     assert not body.startswith("qseqid") and body.count("\n") == 3
     assert len(body.splitlines()[0].split("\t")) == 4
 
-    seven = _blast(tmp_path, queries, nulls, "--outfmt", "7", name="seven")
+    _blast(tmp_path, queries, nulls, "--outfmt", "7", name="seven")
     text = (tmp_path / "seven.calls.tsv").read_text()
     assert text.startswith("# vdjmatch blast")
     assert "# Fields: qseqid, sseqid, score, evalue" in text

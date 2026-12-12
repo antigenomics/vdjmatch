@@ -271,20 +271,6 @@ def interface_distance(species, query_alpha_v, query_beta_v, reference_alpha_v,
     return weight * scale * out
 
 
-#: The two contact-defined framework regions, named so a formula can refer to them.
-#:
-#: ``F_mu`` (:math:`F_\mu`) is the **MHC-contacting framework region**: the IMGT framework
-#: positions measured in contact with MHC. ``F_pi`` (:math:`F_\pi`) is the **pairing
-#: framework region**: the framework positions measured in contact with the opposite
-#: receptor chain, which is a set of position *pairs* rather than positions and is scored by
-#: :func:`interface_distance`.
-#:
-#: Neither is an IMGT region. They are measured subsets of FR1--FR4 defined by what a
-#: residue touches, which is the point: FR enters the score because structures put it at an
-#: interface, not because a numbering scheme names it.
-F_MU, F_PI = "F_mu", "F_pi"
-
-
 def framework_contact_positions(species, locus, partner, widths,
                                 *, min_structures=MIN_INTERFACE_STRUCTURES, mhc_class=None):
     r"""Contact-defined framework positions and their weights, at mean one.

@@ -1,7 +1,6 @@
 """Puncture target/control zero-edit matches consistently before candidate reduction."""
 
 import polars as pl
-import pytest
 from seqtree import Index
 
 from vdjmatch import Annotator
@@ -72,7 +71,6 @@ def test_runner_forwards_exact_exclusion_and_preserves_typed_empty_hits(tmp_path
 
 
 def test_paired_runner_forwards_joint_puncture(tmp_path):
-    from vdjmatch.match import search_params
     ref = pl.DataFrame({"gene": ["TRA", "TRB", "TRA", "TRB"],
                         "cdr3": ["CAVVF", "CASSF", "CAVAF", "CASSF"],
                         "epitope": ["PEP"] * 4, "complex_id": [1,1,2,2]})

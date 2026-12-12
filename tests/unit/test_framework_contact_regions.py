@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from vdjmatch.match.contacts import (
-    F_MU, F_PI, framework_contact_positions, interface_pairs, loop_columns,
+    framework_contact_positions, interface_pairs, loop_columns,
 )
 from vdjmatch.match.geometry import precompute_v_loop_distances
 
@@ -23,10 +23,6 @@ from vdjmatch.match.geometry import precompute_v_loop_distances
 CDR12 = {"cdr1": 12, "cdr2": 10, "cdr25": 0}
 WITH_CDR25 = {"cdr1": 12, "cdr2": 10, "cdr25": 6}
 STRATA = [(s, l) for s in ("human", "mouse") for l in ("TRA", "TRB")]
-
-
-def test_the_regions_are_named_so_a_formula_can_refer_to_them():
-    assert (F_MU, F_PI) == ("F_mu", "F_pi")
 
 
 @pytest.mark.parametrize("species,locus", STRATA)

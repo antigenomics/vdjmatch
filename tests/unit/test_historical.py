@@ -1,7 +1,6 @@
 """PSSM density reproduces the original formula without collapsing query identity."""
 import math
 import pytest
-from pathlib import Path
 import polars as pl
 from seqtree import Index
 from vdjmatch.api import Annotator, _prepare

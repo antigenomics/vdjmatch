@@ -1213,4 +1213,4 @@ def bet(observations, reference, controls, **options):
 
 
 # Fixed-background reference filtering is shared across samples in a fresh cohort.
-from .aggregate.repertoire_tcrnet import TcrnetMatcher
+from .aggregate.repertoire_tcrnet import TcrnetMatcher as TcrnetMatcher

@@ -35,6 +35,8 @@ def historical_pssm_extension(queries, reference, control, *, species='human', t
     """
     from .regions import significance_weights
     from .vgene import precompute_v_similarities
+    if v_similarities is None and str(species).lower().replace(" ", "") not in {"human", "homosapiens"}:
+        raise ValueError("the bundled historical V similarity table is human; supply v_similarities for another species")
     require_historical_pssm_kernel()
     if not isinstance(matched_background,bool):
         raise ValueError('matched_background must be boolean')

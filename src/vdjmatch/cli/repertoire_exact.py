@@ -31,9 +31,6 @@ def register(sub):
     p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=0,help='0 exact junction probability; 1 inclusive Hamming-1 mass in the selected Pgen mode. Use 1 unless you have a reason not to: an exact-junction histogram puts much of a panel in strata no observed repertoire can populate')
     p.add_argument('--allow-missing-model-genes',action='store_true',help='Retain absent model genes with zero joint mass and the existing add-one V/J-count smoothing; original calls are unchanged')
     p.add_argument('--matcher',choices=['exact','hamming','stem4','vdjmatch','blosum62','positional-blosum62',*GRADED_FAMILIES],default='exact')
-    p.add_argument('--competitors',help='Fixed VDJdb competitor catalogue for VDJmatch mock-panel membership')
-    p.add_argument('--competitor-mhc',nargs=3,metavar=('MHC_A','MHC_B','CLASS'),
-                   help='Compatibility restriction for the fixed VDJmatch competitor pool')
     p.add_argument('--cutoff-summary',help='Frozen generated-TRB cutoff summary JSON')
     p.add_argument('--min-score',type=float,help='Explicit dimensionless stem4 score threshold; fixed geometry')
     p.add_argument('--radius-factor',type=float,help='Normalized distance bound for BLOSUM or graded family matching')
@@ -183,14 +180,13 @@ def main(a):
     hill_rarefaction=getattr(a,'abundance_metrics',False)
     abundance_metrics=hill_rarefaction or getattr(a,'discovery_curve',False)
     chao1=getattr(a,'chao1',False) or abundance_metrics
-    matcher_options = (a.competitors, a.competitor_mhc, a.cutoff_summary)
     panel_matcher = None
     if a.matcher == 'vdjmatch':
-        if (not all(matcher_options) or not a.pool_mhc or not a.epitope or len(a.epitope) != 1
+        if (not a.cutoff_summary or not a.pool_mhc or not a.epitope or len(a.epitope) != 1
                 or a.species != 'human' or a.locus != 'TRB' or not abundance_metrics or a.legacy):
-            raise ValueError('VDJmatch mock panels require one pooled human TRB epitope, discovery metrics, and all three VDJmatch options')
-    elif any(matcher_options):
-        raise ValueError('competitor and cutoff options require --matcher vdjmatch')
+            raise ValueError('VDJmatch mock panels require one pooled human TRB epitope, discovery metrics, and --cutoff-summary')
+    elif a.cutoff_summary:
+        raise ValueError('--cutoff-summary requires --matcher vdjmatch')
     if chao1 and a.matcher=='stem4':raise ValueError('--chao1 requires a membership-count matcher')
     if a.mock_replicates<2 or a.seed<0 or a.threads<1:raise ValueError('at least two mocks, nonnegative seed and positive threads required')
     if not 0<=a.mismatches<=3:raise ValueError('zero to three mismatches required')
@@ -230,7 +226,7 @@ def main(a):
         raise ValueError('--model-vj-counts is required without a selection profile')
     inputs=[meta_path,Path(a.vdjdb).expanduser().resolve(),Path(a.control).expanduser().resolve(),*paths]
     if a.matcher == 'vdjmatch':
-        inputs.extend(Path(path).expanduser().resolve() for path in (a.competitors, a.cutoff_summary))
+        inputs.append(Path(a.cutoff_summary).expanduser().resolve())
     if a.model_vj_counts:
         inputs.append(Path(a.model_vj_counts).expanduser().resolve())
     if model_probabilities:
@@ -260,7 +256,7 @@ def main(a):
                 or recipe.get('action') != 'apply_cutoff' or recipe.get('comparison') != '>='
                 or not isinstance(cutoff, (float, int)) or isinstance(cutoff, bool) or not math.isfinite(cutoff)):
             raise ValueError('VDJmatch requires an inclusive finite cutoff from the full human TRB null')
-        panel_matcher = VxMockPanels(inputs[1], a.competitors, a.epitope[0], *a.competitor_mhc, cutoff)
+        panel_matcher = VxMockPanels(cutoff)
     import seqtree._core as search_native
     import vdjtools._core as native_core
     import vdjtools.model.io as model_io
@@ -526,8 +522,7 @@ def main(a):
         manifest['counting'] = 'source rows and reads; frozen VDJmatch TRB membership'
         manifest['matching_model'] = {
             'score_cutoff': panel_matcher.cutoff,
-            'target_source_weights': 'distinct observed-panel reference IDs; unit support for mock keys',
-            'competitor_reference_sha256': before[str(Path(a.competitors).expanduser().resolve())],
+            'membership': 'negative nearest panel distance >= score cutoff',
             'control_cutoff_summary_sha256': before[str(Path(a.cutoff_summary).expanduser().resolve())],
         }
     if shape is not None:

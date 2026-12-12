@@ -2,11 +2,9 @@
 import bisect
 import math
 from collections import Counter, defaultdict
-from pathlib import Path
 
 import numpy as np
 import polars as pl
-import pytest
 from seqtree import Index, SearchParams
 from vdjmatch.evalue import first_hit
 from vdjmatch.match import vgene

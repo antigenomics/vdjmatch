@@ -48,7 +48,6 @@ def test_a_level_breaks_when_either_end_differs():
 
 def test_combines_as_maximum_not_sum():
     """Breaking both residues of one level costs no more than the worse of the two."""
-    costs = _substitution_costs()
     both = stem_penalty(A, ["WASSIVGGNEQFW"], depth=1, weight=1.0)[0, 0]
     nterm = stem_penalty(A, ["WASSIVGGNEQFF"], depth=1, weight=1.0)[0, 0]
     cterm = stem_penalty(A, ["CASSIVGGNEQFW"], depth=1, weight=1.0)[0, 0]

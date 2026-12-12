@@ -13,6 +13,15 @@ import json
 from pathlib import Path
 
 
+# Number of copies of CDR1/CDR2, CDR2.5 and the MHC-contact framework block.
+V_REGION_COPIES = {
+    "cdr12plus": (1, 1, 0),
+    "cdr12": (1, 0, 0),
+    "double-cdr12": (2, 1, 0),
+    "cdr12plus-mhc": (1, 1, 1),
+    "cdr12-fmu": (1, 0, 1),
+}
+
 GRADED_FAMILIES = ('unit', 'v-unit', 'weighted', 'v-weighted')
 #: ``knn-density`` fixes the neighbourhood size and lets the radius move, so two targets
 #: of very different reference counts are asked the same question; every other arm fixes
@@ -20,13 +29,6 @@ GRADED_FAMILIES = ('unit', 'v-unit', 'weighted', 'v-weighted')
 #: The one scoring route. Ordinary annotation and every benchmark replay score through
 #: this rule; there is no second route to fall back to.
 DEFAULT_NEIGHBORHOOD = "inverse-rank"
-
-#: The V regions the one route scores. This used to be chosen by which route a run took --
-#: ``cdr12`` for the neighbourhood score, ``cdr12plus`` for the competitive one -- so
-#: ordinary annotation and every benchmark were reading different parts of the receptor.
-#: The benchmark replays name their region set explicitly (``cdr12-fmu``); this is what a
-#: run gets when it names none.
-DEFAULT_V_REGIONS = "cdr12"
 
 NEIGHBORHOOD_ARMS = ("hard", "early", "inverse-rank", "inverse-rank-distinct", "inverse-rank-shell", "inverse-rank-taper", "knn-density", "order-statistic")
 

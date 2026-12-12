@@ -197,7 +197,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
     from ..io.airr import _read_table
     from ..db.cache import sha256
     from seqtree import _core,gapblock
-    from ..match.geometry import distance_matrix,paired_distance_matrix,load_v_loops,impute_reference_v_alleles,distance_units,distance_cutoff,_substitution_costs
+    from ..match.geometry import distance_matrix,paired_distance_matrix,impute_reference_v_alleles,distance_units,distance_cutoff,_substitution_costs
     from ..evalue.control import _organism
     start=time.perf_counter()
     j_geometry=False
