@@ -142,8 +142,13 @@ def _pool_index(pool):
     """
     import numpy as np
 
-    keys = pool["reference_key"].to_numpy()
-    epitopes = pool["epitope"].to_numpy()
+    return _indexed_pool(pool["reference_key"].to_numpy(), pool["epitope"].to_numpy())
+
+
+def _indexed_pool(keys, epitopes):
+    """:func:`_pool_index` over the pool's two columns already in hand."""
+    import numpy as np
+
     distinct, epitope_codes = np.unique(epitopes, return_inverse=True)
     code_of = {epitope: code for code, epitope in enumerate(distinct.tolist())}
     unique_keys, key_codes = np.unique(keys, return_inverse=True)
@@ -162,13 +167,30 @@ def _pool_index(pool):
     return keys, epitopes, epitope_codes, unique_keys, sole, code_of, dropped
 
 
+def _label_match(labels, value):
+    """Which of ``labels`` intersect ``value`` at the declared field resolution.
+
+    The elementwise form of :func:`vdjmatch.db.schema.mhc_compatible`, over labels the
+    comparison convention has already been applied to. An empty label is a missing
+    restriction, and a missing restriction never implies compatibility.
+    """
+    import numpy as np
+
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("MHC compatibility requires a nonempty restriction")
+    selected = value.strip().upper().removeprefix("HLA-")
+    allowed = {selected, *(selected[:i] for i, character in enumerate(selected) if character == ":")}
+    prefix = selected + ":"
+    return np.array([label in allowed or label.startswith(prefix) for label in labels.tolist()],
+                    dtype=bool)
+
+
 def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
                allow_empty=False, target_filter=None, declared_axis=None):
     import numpy as np
     import polars as pl
     from .historical import assayed_targets
     from ..aggregate.candidates import PMHC
-    from ..db.schema import mhc_compatible
 
     if declared_axis is None:
         declared_axis = _declared_targets(rows)
@@ -182,10 +204,29 @@ def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
         "mhc_class", as_dict=True, maintain_order=True,
     )
     pools = {}
+    # Each restriction used to re-evaluate the MHC comparison convention -- strip,
+    # upper-case, drop an optional ``HLA-`` -- over every row of its class partition, and
+    # a human TRB catalogue declares a couple of hundred restrictions over tens of
+    # thousands of rows. The convention is a property of the column, so it is applied
+    # once per class; a restriction then compares only the DISTINCT labels it left, and
+    # the rows it keeps are gathered by index.
+    prepared = {}
+
+    def class_tables(cls):
+        if cls not in prepared:
+            part = background_rows.get((cls,), rows.head(0))
+            prepared[cls] = (
+                part["reference_key"].to_numpy(), part["epitope"].to_numpy(),
+                *(np.unique(part[column].str.strip_chars().str.to_uppercase()
+                            .str.replace(r"^HLA-", "").fill_null("").to_numpy(),
+                            return_inverse=True)
+                  for column in ("mhc_a", "mhc_b")))
+        return prepared[cls]
+
     for a, b, cls in declared.select(restrictions).unique().iter_rows():
-        pools[a, b, cls] = _pool_index(background_rows.get((cls,), rows.head(0)).filter(
-            mhc_compatible("mhc_a", a) & mhc_compatible("mhc_b", b)
-        ).select("reference_key", "epitope"))
+        keys, epitopes, (labels_a, codes_a), (labels_b, codes_b) = class_tables(cls)
+        kept = _label_match(labels_a, a)[codes_a] & _label_match(labels_b, b)[codes_b]
+        pools[a, b, cls] = _indexed_pool(keys[kept], epitopes[kept])
     groups, backgrounds = [], []
     # The pools a target's background is drawn from, so that a caller scoring several
     # targets against the same restriction can scan that pool once instead of once each.

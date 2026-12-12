@@ -164,3 +164,34 @@ def test_a_search_scores_the_same_whether_the_pools_are_shared():
     assert len(separate) == len(together)
     for one, other in zip(separate, together, strict=True):
         assert np.array_equal(one, other, equal_nan=True)
+
+
+def test_label_match_agrees_with_the_expression_it_replaces():
+    """Building a restriction pool compares distinct labels, not rows.
+
+    ``_catalogue`` used to evaluate ``mhc_compatible`` -- strip, upper-case, drop an
+    optional ``HLA-``, then test the family relation -- once per declared restriction
+    over every row of its MHC class. The convention belongs to the column, so it is now
+    applied once and each restriction tests the labels it leaves. The two must select
+    the same rows, including for a missing restriction, which is never compatible.
+    """
+    from vdjmatch.cli.score import _label_match
+
+    pool = pl.DataFrame({"mhc_a": ["HLA-A*02:01", "hla-a*02", " A*02:01 ", "A*02:05",
+                                   "A", "B*07:02", None, "HLA-A*02:01:01"]})
+    normalised = (pool["mhc_a"].str.strip_chars().str.to_uppercase()
+                  .str.replace(r"^HLA-", "").fill_null("").to_numpy())
+    labels, codes = np.unique(normalised, return_inverse=True)
+    for value in ("A*02:01", "HLA-A*02", "a*02:05", "A", "B*07:02", "A*02:01:01", "C*07:01"):
+        expected = pool.filter(mhc_compatible("mhc_a", value))["mhc_a"].to_list()
+        kept = _label_match(labels, value)[codes]
+        assert pool.filter(pl.Series(kept))["mhc_a"].to_list() == expected, value
+    with pytest.raises(ValueError):
+        _label_match(labels, "  ")
+
+
+def test_label_match_handles_an_empty_class_partition():
+    from vdjmatch.cli.score import _label_match
+
+    labels, codes = np.unique(np.array([], dtype=object), return_inverse=True)
+    assert _label_match(labels, "A*02:01")[codes].size == 0
