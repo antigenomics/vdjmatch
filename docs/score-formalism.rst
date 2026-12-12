@@ -54,7 +54,9 @@ context-specific loss at each endpoint. The tagged 1.5.2 release rounds
 similarities to integer centi-units before forming substitution costs.
 Its exact wheel reproduces the published static baseline.
 
-One deliberately fixed scale determines the gap charge: the largest
+The six archived functional-assay matrices used a gap scale of 1,885 native
+units with floating-point endpoint costs. In the current implementation the
+gap scale is the largest
 substitution penalty in the table, :math:`G=1453.2629253072748` native
 units between two real residues (every cysteine exchange, under the
 cysteine rule). The neighbourhood reducer and ``dist`` report deployed
@@ -65,8 +67,10 @@ integer centi-units. The neighborhood score records its geometry in the
 calibration manifest and requires a seqtree build providing the float64
 endpoint kernel.
 
-A second, user-selectable table is the codon-derived ``rearrangement``
-model (VDJAMr in the historical retrieval comparison). For distinct
+The current codon-derived alternative, ``rearrangement-<species>-<locus>``,
+uses the locus-specific insertion model described in :doc:`scoring`. The
+historical retrieval comparison used a different, single-codon-step table.
+For that comparator and distinct
 residues :math:`a,b`, let :math:`n_a,n_b` count
 their synonymous codons and :math:`e_{ab}` count codon pairs that differ at
 one base and encode the two residues. Each codon has nine possible base
@@ -976,6 +980,19 @@ zero eligible ranks abstains. The library function
 ``inverse_rank_neighborhood`` also reports the similarity and enrichment
 averages separately. This replay uses the neighborhood score directly.
 The archived contact and motif fusion uses it as one component.
+
+For example, the three target distances in the manuscript workflow are 1.5,
+4.2 and 24. Of 23 other-peptide references, one lies at 0.8, one at 6.1 and
+the rest beyond both scored radii. The returned score ranks stronger evidence
+higher. To reproduce the two-rank calculation:
+
+.. code-block:: python
+
+   from vdjmatch.evalue.neighborhood import inverse_rank_neighborhood
+
+   result = inverse_rank_neighborhood([[1.5, 4.2, 24.0]], [[0.8, 6.1] + [25.0] * 21])
+   assert result["used_ranks"][0] == 2
+   assert round(result["score"][0], 3) == 0.881
 
 The human ``--reference-balanced`` replay uses native inverse-rank
 geometry with a supplied ``--neighborhood-cost-table``. For single

@@ -38,8 +38,8 @@ def load_vdjam_penalties(path=None) -> np.ndarray:
     """Canonical float64 VDJAM penalties in STANDARD_RESIDUES order and native centi-units.
 
     Apply the Gram formula to the original empirical similarities, then convert
-    to the units used by the alignment. The published integer scorer separately
-    rounds each similarity before applying the same formula.
+    to the units used by the alignment. The indexed scorer rounds the resulting
+    penalties after applying the cysteine ceiling.
     """
     sim = _read_vdjam(path)
     return _empirical_costs(sim, STANDARD_RESIDUES, DEFAULT_SCALE)

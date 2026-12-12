@@ -1,11 +1,11 @@
 # Code review package — 12 December 2026
 
 Read-only audit of snapshot `ca4deef` (and live tree parity for CLI wiring).
-Implementation work should follow **HANDOFF.md**; do not treat this folder as runtime input.
+The original plan is in HANDOFF.md. FIXES.md records the checked disposition of each finding.
 
 | File | Contents |
 |---|---|
-| [FIXES.md](FIXES.md) | Fix dispositions, evidence and outstanding work for all 48 IDs |
+| [FIXES.md](FIXES.md) | Dispositions and verification for all 48 findings |
 | [ISSUES.md](ISSUES.md) | Ranked defects (code + docs + unreachable CLI) |
 | [SUGGESTIONS.md](SUGGESTIONS.md) | Structure / flow optimizations |
 | [HANDOFF.md](HANDOFF.md) | Phased fix-session plan |

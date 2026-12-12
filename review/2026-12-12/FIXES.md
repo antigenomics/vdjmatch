@@ -6,7 +6,7 @@ changes and which findings still need work.
 | ID | Disposition | Evidence |
 |---|---|---|
 | U1 | Removed retired registration | Fixed-scope Python handlers remain available to replay callers. |
-| U2 | Removed retired registration | Reference profiling calls the motif-depth calculation directly. |
+| U2 | Removed retired registration | The registered reference-profiles command uses aggregate.fast_profiles.motif_discovery. The unregistered CLI implementation had no caller in the software, analysis recipes or manuscript and was removed. |
 | U3 | Removed retired registration | The motif calculation and its direct callers remain. |
 | U4 | Removed retired registration | Reference policy lives in `evalue.score_policy`. Historical Python imports and the directly callable handler remain supported. |
 | U5 | Fixed | Removed the help branch for an unregistered alias. |
