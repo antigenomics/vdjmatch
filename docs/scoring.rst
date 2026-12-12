@@ -103,11 +103,15 @@ For a calibrated search across the database, see :doc:`explanation`.
 Choosing a fuzzy-matching comparison
 ------------------------------------
 
-Preserve the one-mismatch baseline and start from BLOSUM62 and its established end-anchored
-positional weighting. The data-derived VDJAM matrix underperformed BLOSUM62;
-VDJAMr is a different, genetic-code substitution-accessibility comparator.
-Neither availability of a matrix nor a chemical interpretation establishes
-better specificity recognition.
+Preserve the one-mismatch baseline. The deployed VDJmatch score uses the
+empirical VDJAM substitution table, the default since 1.5.0 and the rule every
+benchmark lane reports; it admits a Karlin–Altschul scale. BLOSUM62 and its
+established end-anchored positional weighting remain the legacy comparators,
+and ``rearrangement-<species>-<locus>`` (VDJAMr) is the codon-derived,
+user-selectable alternative — on the co-staining panel the two measured
+equivalent operating points (vdjam 725 correct / macro recall 0.5372, vdjamr
+714 / 0.5379). Neither availability of a matrix nor a chemical interpretation
+establishes better specificity recognition.
 
 Reuse ``match.regions.significance_weights`` and ``significance_pssm`` for the
 existing positional recipe; ``match.historical`` owns its fixed-scope search.
