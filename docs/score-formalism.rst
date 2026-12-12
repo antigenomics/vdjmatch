@@ -1119,17 +1119,20 @@ compares counts and abundances between the observed panel and its matched mocks.
 The benchmark alignment and rank weights
 ----------------------------------------
 
-The measured TCRvdb, NLV and three-target assignment recipe uses
+The archived TCRvdb, NLV and three-target assay matrices can be reproduced
+with VDJmatch 1.5.3 and seqtree 1.5.1. The score options are
 ``--neighborhood inverse-rank --score-matrix vdjam --score-regions cdr12-fmu
---score-position-weighting auto --junction-prior DIRECTORY``. The three
-species/locus count files in that directory define the conditional model.
+--score-position-weighting auto --junction-prior DIRECTORY
+--junction-projection pair-relative-loss``. The three fitted count files
+in that directory define the conditional model.
 For original empirical similarities :math:`S_{ab}`, the source penalty is
 :math:`M_{ab}=100(S_{aa}+S_{bb}-2S_{ab})`. An endpoint in context :math:`h`
 contributes :math:`C_h(a,b)=M_{ab}E_h(a,b)/E_*(a,b)`, where :math:`E_h`
 and :math:`E_*` are the conditional and pooled expected empirical losses
-derived below. The scale :math:`G=\max_{a\neq b}M_{ab}=1453`, the largest penalty
-between two residues, sets gap and reporting units, so a CDR3 gap block costs
-exactly one maximal substitution at an aligned position and never more.
+derived below. The archived matrices used :math:`G=1885` native units per
+gapped residue. The current cysteine-ceiling implementation uses
+:math:`G=1453.2629253072748`. A gap of length :math:`g` costs :math:`Gg`
+before weighting, or :math:`12g` in the reported chain distance.
 
 Trim three residues from the start and two from the end of each junction.
 For a shorter core of length :math:`l` and a longer core of length
