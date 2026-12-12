@@ -247,8 +247,8 @@ def cost_table(model, *, scale=HALF_BITS, mutations=1.0):
     """Integer substitution costs over ``STANDARD``, zero on the diagonal.
 
     The cost of exchanging two distinct residues is how far below the most interchangeable
-    distinct pair the log-odds places them, in units of ``1/scale`` bits. No cost is
-    uncapped, so no pair sits at a ceiling.
+    distinct pair the log-odds places them, in units of ``1/scale`` bits. Cysteine exchanges take the largest non-cysteine penalty
+    before the costs are rounded to integers.
     """
     from .scoring import cysteine_ceiling
 

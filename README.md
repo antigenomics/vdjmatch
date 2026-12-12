@@ -84,8 +84,8 @@ sample is called when its match to the real panel exceeds its own mock panels.
 Allow one mismatch when estimating that probability: the exact-junction
 probability of one amino-acid junction is small enough that at realistic depth
 the sequence is never expected to recur, so an exact histogram puts much of a
-panel in strata no observed repertoire can populate. The inclusive class is the
-expensive one, so prepare it once with `--pgen-features` and reuse it.
+panel in strata no observed repertoire can populate. If the control already has
+scored Hamming-one features, pass the feature file with `--pgen-features`.
 [Matching, nulls and count units](https://docs.isalgo.dev/vdjmatch/repertoire-method.html)
 
 ## Choose a reference

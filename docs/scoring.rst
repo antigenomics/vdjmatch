@@ -203,49 +203,34 @@ reference pair and other-peptide linked pairs as its joint population. It does
 not multiply independently selected chain matches. Real/generated joint controls
 and paired confidence calibration remain undefined.
 
-The additive geometry uses the VDJAM substitution costs, explicit
-positional weights, a linear gap charge and aligned V loops:
+The empirical VDJAM table assigns the substitution cost
 
 .. math::
 
-   c(a,b)=\begin{cases}0,&a=b,\\
-        \big\lfloor 2\,(S^\star-S(a,b))\big\rceil,&a\ne b,\end{cases}
+   M_{ab}=100(S_{aa}+S_{bb}-2S_{ab}),
 
-   d(q,r)=d_V(q,r)+\min_A\left[
-       w_J\sum_{(i,j)\in A}w_{L,\max(i,j)}\,c(q_i,r_j)
-       + w_J c_{\max}\,h\right].
-
-Here :math:`S` is the VDJAM log-odds score and :math:`S^\star` its largest value
-between distinct residues, so a substitution costs how far below the most
-interchangeable distinct pair the table places it, in half-bits. No clamp is
-applied: no tied group holds more than
-2.5 % of the ordered off-diagonal pairs. :math:`q,r` are full junctions,
-:math:`d_V` sums aligned CDR1/CDR2/CDR2.5 costs, :math:`A` is an allowed
-single-block alignment, :math:`h` is the length difference, :math:`L` the longer
-length and :math:`w` the positional weight. The junction carries :math:`w_J=3`
-times the weight of a germline loop, and one gap residue costs
-:math:`w_J c_{\max}` — one maximal substitution, not an independent constant.
-Junction weight, gap charge, radius factors and distance bins all derive from
-``distance_units`` and follow the table's own scale. The geometry uses unit
-interior weights with three N-terminal and two C-terminal residues excluded.
-The CLI's opt-in ``evidence --junction-ends trim3`` excludes
-three residues at each end. Exact exclusion still compares full junctions.
-The existing empirical flank/core profile supplies a separate weighting
-alternative; it is not an exact gene-specific NDN boundary annotation.
+where :math:`S` contains the published residue similarities. Identity costs
+zero. An exchange involving cysteine costs the largest off-diagonal penalty
+among the other nineteen residues. The resulting ceiling is 1,453.2629
+centiunits. Indexed searches round each penalty to the nearest integer and
+assign the ceiling to unequal pairs involving an ambiguity or stop symbol.
+Endpoint alignment uses the original floating-point costs. With a junction
+prior it rescales each cost by the ratio of conditional to pooled expected
+substitution loss. See :doc:`score-formalism` for alignment, gap placement and
+reporting units. Exact exclusion compares full junctions.
 
 The substitution table
 ~~~~~~~~~~~~~~~~~~~~~~
 
-VDJAM is the substitution table. It is derived from observed CDR3 substitution
-counts and is the table every shipped lane resolves to; there is no table to
-choose. ``blosum62``, ``pam250``, ``mj`` and ``rearrangement-<species>-<locus>``
-are ablation comparators, used to isolate the table's contribution in a
-measurement, never offered as settings to pick between.
+VDJAM, the default, estimates substitution similarities from junctions grouped
+by antigen. The alternative VDJAMr derives its table from a rearrangement
+model for the selected species and chain. BLOSUM62, PAM250 and the
+Miyazawa--Jernigan table serve as historical comparators.
 
-An explicit cost table may be supplied as a three-column ``aa.1 aa.2 cost`` file.
-The padding symbols ``B``, ``Z``, ``X`` and ``*`` are reconstructed from BLOSUM62
-rather than inferred from the file, so a partial table cannot silently change the
-alphabet.
+An explicit three-column ``aa.1 aa.2 cost`` file supplies integer costs for
+all 190 distinct pairs of standard residues. For this input format the
+loader fills nonstandard entries from BLOSUM62 penalties rescaled to the
+supplied range.
 
 ``rearrangement-<species>-<locus>`` is a log-odds table read off the bundled
 recombination model rather than off an alignment. Writing :math:`\pi(c)` for the
@@ -265,7 +250,7 @@ the codons of residue :math:`a`,
    c(a,b)=\big\lfloor 2\,(S^\star-S(a,b))\big\rceil ,\quad c(a,a)=0,
 
 with :math:`S^\star` the largest score between distinct residues, so the cost is
-in half-bits and is formed by the same map as VDJAM's. :math:`\pi` comes from
+in half-bits before applying the cysteine ceiling and rounding. :math:`\pi` comes from
 the model's own initial nucleotide distribution, dinucleotide transition matrix
 and insertion-length distribution, and :math:`T` is a Felsenstein 1981 process
 whose equilibrium is that insertion's base composition, run for one expected

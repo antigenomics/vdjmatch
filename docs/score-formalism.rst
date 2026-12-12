@@ -54,7 +54,9 @@ context-specific loss at each endpoint. The tagged 1.5.2 release rounds
 similarities to integer centi-units before forming substitution costs.
 Its exact wheel reproduces the published static baseline.
 
-One deliberately fixed scale determines the gap charge: the largest
+The six archived functional-assay matrices used a gap scale of 1,885 native
+units with floating-point endpoint costs. In the current implementation the
+gap scale is the largest
 substitution penalty in the table, :math:`G=1453.2629253072748` native
 units between two real residues (every cysteine exchange, under the
 cysteine rule). The neighbourhood reducer and ``dist`` report deployed
@@ -65,8 +67,10 @@ integer centi-units. The neighborhood score records its geometry in the
 calibration manifest and requires a seqtree build providing the float64
 endpoint kernel.
 
-A second, user-selectable table is the codon-derived ``rearrangement``
-model (VDJAMr in the historical retrieval comparison). For distinct
+The current codon-derived alternative, ``rearrangement-<species>-<locus>``,
+uses the locus-specific insertion model described in :doc:`scoring`. The
+historical retrieval comparison used a different, single-codon-step table.
+For that comparator and distinct
 residues :math:`a,b`, let :math:`n_a,n_b` count
 their synonymous codons and :math:`e_{ab}` count codon pairs that differ at
 one base and encode the two residues. Each codon has nine possible base
@@ -977,6 +981,19 @@ zero eligible ranks abstains. The library function
 averages separately. This replay uses the neighborhood score directly.
 The archived contact and motif fusion uses it as one component.
 
+For example, the three target distances in the manuscript workflow are 1.5,
+4.2 and 24. Of 23 other-peptide references, one lies at 0.8, one at 6.1 and
+the rest beyond both scored radii. The returned score ranks stronger evidence
+higher. To reproduce the two-rank calculation:
+
+.. code-block:: python
+
+   from vdjmatch.evalue.neighborhood import inverse_rank_neighborhood
+
+   result = inverse_rank_neighborhood([[1.5, 4.2, 24.0]], [[0.8, 6.1] + [25.0] * 21])
+   assert result["used_ranks"][0] == 2
+   assert round(result["score"][0], 3) == 0.881
+
 The human ``--reference-balanced`` replay uses native inverse-rank
 geometry with a supplied ``--neighborhood-cost-table``. For single
 chains, each reference source contributes unit total mass to the keys
@@ -1102,17 +1119,20 @@ compares counts and abundances between the observed panel and its matched mocks.
 The benchmark alignment and rank weights
 ----------------------------------------
 
-The measured TCRvdb, NLV and three-target assignment recipe uses
+The archived TCRvdb, NLV and three-target assay matrices can be reproduced
+with VDJmatch 1.5.3 and seqtree 1.5.1. The score options are
 ``--neighborhood inverse-rank --score-matrix vdjam --score-regions cdr12-fmu
---score-position-weighting auto --junction-prior DIRECTORY``. The three
-species/locus count files in that directory define the conditional model.
+--score-position-weighting auto --junction-prior DIRECTORY
+--junction-projection pair-relative-loss``. The three fitted count files
+in that directory define the conditional model.
 For original empirical similarities :math:`S_{ab}`, the source penalty is
 :math:`M_{ab}=100(S_{aa}+S_{bb}-2S_{ab})`. An endpoint in context :math:`h`
 contributes :math:`C_h(a,b)=M_{ab}E_h(a,b)/E_*(a,b)`, where :math:`E_h`
 and :math:`E_*` are the conditional and pooled expected empirical losses
-derived below. The scale :math:`G=\max_{a\neq b}M_{ab}=1453`, the largest penalty
-between two residues, sets gap and reporting units, so a CDR3 gap block costs
-exactly one maximal substitution at an aligned position and never more.
+derived below. The archived matrices used :math:`G=1885` native units per
+gapped residue. The current cysteine-ceiling implementation uses
+:math:`G=1453.2629253072748`. A gap of length :math:`g` costs :math:`Gg`
+before weighting, or :math:`12g` in the reported chain distance.
 
 Trim three residues from the start and two from the end of each junction.
 For a shorter core of length :math:`l` and a longer core of length
