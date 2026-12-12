@@ -1,5 +1,7 @@
 # Handoff — fix session from reconciled review
 
+This is the original implementation plan. The [disposition and verification record](FIXES.md) covers all 48 findings. [PR #91](https://github.com/antigenomics/vdjmatch/pull/91) integrated the fixes on master. [PR #92](https://github.com/antigenomics/vdjmatch/pull/92) reconciled the scoring and reproduction documentation, and [PR #93](https://github.com/antigenomics/vdjmatch/pull/93) corrected the distance command's supported matrix choices.
+
 **Read first:** [ISSUES.md](ISSUES.md), [CLI_REACHABILITY.md](CLI_REACHABILITY.md), [SUGGESTIONS.md](SUGGESTIONS.md).  
 **Work tree:** live `~/vcs/code/vdjmatch` (this package lives under `review/2026-12-12/`).  
 **Do not** edit `/Users/mikesh/vdjmatch-review-snapshot`.
