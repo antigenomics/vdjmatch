@@ -1196,8 +1196,8 @@ ordering of equal-cost keys. The local distance discount is exponential,
 neighbourhoods and the distance factor penalizes distant templates within
 each neighbourhood.
 
-Junction-conditioned research score
------------------------------------
+Junction-conditioned scoring
+----------------------------
 
 Native VDJAM scoring uses the pair-relative loss projection by default.
 Use ``score --junction-prior DIRECTORY`` to replace the bundled counts. It requires the native endpoint-penalty
@@ -1233,33 +1233,16 @@ At each codon position redraw the nucleotide conditional on the other two
 bases under :math:`\pi`. Scale this reversible continuous-time process
 to one expected base change at stationarity. This defines a coupling of
 alternative codons. The assay does not estimate its time parameter.
-Sum the resulting joint probabilities over synonymous codons, and average
-over unknown contexts before taking logarithms. For the resulting joint
-:math:`J`, the endpoint penalty for residues :math:`a,b` is
+Sum over synonymous codons and mix over compatible contexts before
+computing the loss. This gives a joint amino-acid distribution :math:`J`.
+The pair-relative projection rescales the selected base table. The
+insertion-derived base table used in the rearrangement ablation has its
+own log-odds construction in :doc:`scoring`.
 
-.. math::
-
-   D(a,b)=\log_2\frac{J_{aa}J_{bb}}{J_{ab}^2}.
-
-One factor per species and locus matches the pooled mean penalty for the
-190 distinct canonical substitutions to the frozen VDJAM mean. Each aligned
-substitution uses the mean of its two endpoint penalties. Position weighting
-can multiply that mean by the existing N/NDN positional weight before gap
-placement. With ``--score-position-weighting uniform`` only the conditional
-substitution cost varies. With ``--score-position-weighting ndn`` both
-chains use the positional weight. Target ranks, hit-list masking and the
-neighbourhood score use the same rules as the frozen comparison.
-
-The research path carries float64 endpoint costs through position weighting,
-gap minimization, neighbour selection and target scoring. It normalizes each
-trimmed position profile to mean one before applying the existing minimum
-weight of 0.01. Exact identities cost zero. Distinct substitutions retain
-distinct fitted costs whenever their float64 estimates differ. Whole alignments
-can still have equal total costs. The released comparator retains its published
-VDJAM scale and integer geometry.
-
-The pair-relative loss is the projection of the fitted junction prior -- there is
-no projection to select.
+For an aligned residue pair, average the two endpoint costs and multiply
+by the larger of the two position weights. The default uses uniform TRA
+weights and a mean-normalized NDN profile on TRB. Costs remain float64
+through gap minimization, neighbour selection and target scoring.
 
 Its ingredient is the expected VDJAM loss between two endpoint laws. Normalize
 row :math:`a` of :math:`J` to obtain :math:`p`, and row :math:`b` to obtain
