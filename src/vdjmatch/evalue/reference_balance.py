@@ -3,6 +3,56 @@
 import numpy as np
 
 
+def _indexed_pool(keys, epitopes):
+    """Index reference keys and the positions lost when a target peptide is excluded."""
+    distinct, epitope_codes = np.unique(epitopes, return_inverse=True)
+    code_of = {epitope: code for code, epitope in enumerate(distinct.tolist())}
+    unique_keys, key_codes = np.unique(keys, return_inverse=True)
+    sole = np.full(unique_keys.size, -1, dtype=np.int64)
+    if unique_keys.size:
+        pairs = np.unique(np.stack([key_codes, epitope_codes]), axis=1)
+        carried = np.bincount(pairs[0], minlength=unique_keys.size)
+        only = carried[pairs[0]] == 1
+        sole[pairs[0][only]] = pairs[1][only]
+    # Which positions each epitope would remove, grouped once rather than re-derived per
+    # target: the native reducer wants the exclusion as positions inside the shared pool.
+    order = np.argsort(sole, kind="stable")
+    bounds = np.searchsorted(sole[order], np.arange(-1, distinct.size + 1))
+    dropped = {code: order[bounds[code + 1]:bounds[code + 2]].astype(np.uint32)
+               for code in range(distinct.size)}
+    return keys, epitopes, epitope_codes, unique_keys, sole, code_of, dropped
+
+
+def restriction_pools(rows, restrictions):
+    """Index the reference keys and peptide memberships for each compatible MHC pool."""
+    from ..aggregate.candidates import PMHC
+    from ..db.schema import compatible_mhc_labels, normalize_mhc_label
+
+    background_rows = rows.select("reference_key", *PMHC).partition_by(
+        "mhc_class", as_dict=True, maintain_order=True,
+    )
+    pools = {}
+    # Compare each distinct allele once per class and map the result back to its rows.
+    prepared = {}
+
+    def class_tables(cls):
+        if cls not in prepared:
+            part = background_rows.get((cls,), rows.head(0))
+            prepared[cls] = (
+                part["reference_key"].to_numpy(), part["epitope"].to_numpy(),
+                *(np.unique(normalize_mhc_label(part[column]).fill_null("").to_numpy(),
+                            return_inverse=True)
+                  for column in ("mhc_a", "mhc_b")))
+        return prepared[cls]
+
+    for a, b, cls in restrictions.iter_rows():
+        keys, epitopes, (labels_a, codes_a), (labels_b, codes_b) = class_tables(cls)
+        kept = (np.asarray(compatible_mhc_labels(labels_a.tolist(), a), dtype=bool)[codes_a]
+                & np.asarray(compatible_mhc_labels(labels_b.tolist(), b), dtype=bool)[codes_b])
+        pools[a, b, cls] = _indexed_pool(keys[kept], epitopes[kept])
+    return pools
+
+
 def _source_mass(keys, ids, pool):
     """Allocate equal total mass per source from unique, key-sorted memberships."""
     if not len(keys):

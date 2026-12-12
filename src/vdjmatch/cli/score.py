@@ -1,4 +1,4 @@
-"""Replay the frozen VDJmatch receptor score from a VDJdb snapshot."""
+"""Score receptor sequences against peptide–MHC targets in a reference catalogue."""
 from pathlib import Path
 
 from . import cpu_budget
@@ -138,67 +138,13 @@ def _reference_catalogue(raw, model, *, species="mouse", locus="paired", backgro
                       declared_axis=declared_axis)
 
 
-def _pool_index(pool):
-    """A background pool, indexed so that excluding one epitope costs one pass.
-
-    A target's background is its restriction pool minus the rows carrying the target's
-    own epitope, and one pool serves every target that shares its restriction. Filtering
-    the pool once per target re-scanned the same rows a few thousand times on a human TRB
-    catalogue, which was the largest single cost of building one. A reference key
-    survives the exclusion unless the excluded epitope is the only one it carries, so the
-    whole relation is two arrays over the pool's distinct keys.
-    """
-    import numpy as np
-
-    return _indexed_pool(pool["reference_key"].to_numpy(), pool["epitope"].to_numpy())
-
-
-def _indexed_pool(keys, epitopes):
-    """:func:`_pool_index` over the pool's two columns already in hand."""
-    import numpy as np
-
-    distinct, epitope_codes = np.unique(epitopes, return_inverse=True)
-    code_of = {epitope: code for code, epitope in enumerate(distinct.tolist())}
-    unique_keys, key_codes = np.unique(keys, return_inverse=True)
-    sole = np.full(unique_keys.size, -1, dtype=np.int64)
-    if unique_keys.size:
-        pairs = np.unique(np.stack([key_codes, epitope_codes]), axis=1)
-        carried = np.bincount(pairs[0], minlength=unique_keys.size)
-        only = carried[pairs[0]] == 1
-        sole[pairs[0][only]] = pairs[1][only]
-    # Which positions each epitope would remove, grouped once rather than re-derived per
-    # target: the native reducer wants the exclusion as positions inside the shared pool.
-    order = np.argsort(sole, kind="stable")
-    bounds = np.searchsorted(sole[order], np.arange(-1, distinct.size + 1))
-    dropped = {code: order[bounds[code + 1]:bounds[code + 2]].astype(np.uint32)
-               for code in range(distinct.size)}
-    return keys, epitopes, epitope_codes, unique_keys, sole, code_of, dropped
-
-
-def _label_match(labels, value):
-    """Which of ``labels`` intersect ``value`` at the declared field resolution.
-
-    The elementwise form of :func:`vdjmatch.db.schema.mhc_compatible`, over labels the
-    comparison convention has already been applied to. An empty label is a missing
-    restriction, and a missing restriction never implies compatibility.
-    """
-    import numpy as np
-
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError("MHC compatibility requires a nonempty restriction")
-    selected = value.strip().upper().removeprefix("HLA-")
-    allowed = {selected, *(selected[:i] for i, character in enumerate(selected) if character == ":")}
-    prefix = selected + ":"
-    return np.array([label in allowed or label.startswith(prefix) for label in labels.tolist()],
-                    dtype=bool)
-
-
 def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
                allow_empty=False, target_filter=None, declared_axis=None):
     import numpy as np
     import polars as pl
     from .historical import assayed_targets
     from ..aggregate.candidates import PMHC
+    from ..evalue.reference_balance import restriction_pools
 
     if declared_axis is None:
         declared_axis = _declared_targets(rows)
@@ -208,33 +154,7 @@ def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
     if declared.is_empty() and not allow_empty:
         raise ValueError(f"{species} reference has no eligible {locus} pMHC targets")
     restrictions = ["mhc_a", "mhc_b", "mhc_class"]
-    background_rows = rows.select("reference_key", *PMHC).partition_by(
-        "mhc_class", as_dict=True, maintain_order=True,
-    )
-    pools = {}
-    # Each restriction used to re-evaluate the MHC comparison convention -- strip,
-    # upper-case, drop an optional ``HLA-`` -- over every row of its class partition, and
-    # a human TRB catalogue declares a couple of hundred restrictions over tens of
-    # thousands of rows. The convention is a property of the column, so it is applied
-    # once per class; a restriction then compares only the DISTINCT labels it left, and
-    # the rows it keeps are gathered by index.
-    prepared = {}
-
-    def class_tables(cls):
-        if cls not in prepared:
-            part = background_rows.get((cls,), rows.head(0))
-            prepared[cls] = (
-                part["reference_key"].to_numpy(), part["epitope"].to_numpy(),
-                *(np.unique(part[column].str.strip_chars().str.to_uppercase()
-                            .str.replace(r"^HLA-", "").fill_null("").to_numpy(),
-                            return_inverse=True)
-                  for column in ("mhc_a", "mhc_b")))
-        return prepared[cls]
-
-    for a, b, cls in declared.select(restrictions).unique().iter_rows():
-        keys, epitopes, (labels_a, codes_a), (labels_b, codes_b) = class_tables(cls)
-        kept = _label_match(labels_a, a)[codes_a] & _label_match(labels_b, b)[codes_b]
-        pools[a, b, cls] = _indexed_pool(keys[kept], epitopes[kept])
+    pools = restriction_pools(rows, declared.select(restrictions).unique())
     groups, backgrounds = [], []
     # The pools a target's background is drawn from, so that a caller scoring several
     # targets against the same restriction can scan that pool once instead of once each.
@@ -1068,49 +988,8 @@ def _paired_neighborhood_blocks(queries, catalogues, context, *, arm, threads, e
             yield rows, combined, median_offset(combined, contribution)
         else:
             yield rows, combined
-def _parsed_target(label):
-    """The pMHC tuple a target label encodes, or the label itself when it is not one."""
-    import json
-
-    try:
-        return json.loads(label)
-    except (TypeError, ValueError):
-        return label
-
-
-def _most_specific(order, labels):
-    """Choose the unique normalized pMHC that refines every tied label.
-
-    One peptide deposited under `HLA-B*07` and under `HLA-B*07:02` is one restriction
-    written at two field resolutions, not two candidate answers, and a score that is a
-    function of the reference pool is bound to return the same number for both. Resolving
-    it here is what keeps a tie meaning "two different pMHCs", which is the only kind of
-    tie a reader should ever see.
-    """
-    candidates = {}
-    for index in order:
-        parsed = _parsed_target(labels[index])
-        if not (isinstance(parsed, list) and len(parsed) == 4
-                and all(isinstance(field, str) for field in parsed)):
-            # A label axis that is not a pMHC tuple -- a mini-database of plain peptide
-            # names, say -- carries no field resolution to refine, so there is nothing
-            # here to resolve and the tie stands.
-            return None
-        candidates.setdefault(tuple(parsed), index)
-    qualified = [index for (peptide, a, b, cls), index in candidates.items() if all(
-        peptide == other_peptide and cls == other_class
-        and (a == other_a or a.startswith(other_a + ":"))
-        and (b == other_b or b.startswith(other_b + ":"))
-        for other_peptide, other_a, other_b, other_class in candidates
-    )]
-    return qualified[0] if len(qualified) == 1 else None
 def _winning_scores(base):
-    """The maximum, the index that holds it, whether more than one does, and which.
-
-    The last return value is the whole point of a tie: an end user asked a database what
-    this receptor sees, and "several of these" is an answer, while silence is not. It is
-    built only for the rows that actually tie, so it costs nothing on the ordinary ones.
-    """
+    """Return row maxima, first winners, tie flags and all tied indices."""
     import numpy as np
 
     maximum = base.max(axis=1, initial=-np.inf)
@@ -1130,11 +1009,13 @@ def _call_table(query_ids, maximum, winners, tied, equals, labels, null_source):
     import numpy as np
     import polars as pl
 
+    from ..db.schema import most_specific_pmhc
+
     labels = np.asarray(labels, dtype=object)
     # A pMHC written at two field resolutions is one answer. Resolve those before anything
     # reads `tied`, so the flag means two genuinely different peptide-MHC hypotheses.
     for row, columns in list(equals.items()):
-        refined = _most_specific(columns, labels)
+        refined = most_specific_pmhc(columns, labels)
         if refined is not None:
             winners[row] = refined
             tied[row] = False
@@ -1142,11 +1023,7 @@ def _call_table(query_ids, maximum, winners, tied, equals, labels, null_source):
     finite = np.isfinite(maximum)
     supported = finite & ~tied
     target = labels[winners] if len(labels) else None
-    # Every target holding the maximum, not just the one `argmax` happened to reach. A
-    # reader filtering by peptide, by HLA or by reference depth needs all of them; which
-    # one they want is not ours to decide. Semicolon-separated because each element is
-    # exactly a `target` value, so the column splits and joins without being re-parsed,
-    # and no pMHC field can contain a semicolon.
+    # Preserve every tied label in the exported match list.
     matches = [None] * len(query_ids)
     if len(labels):
         for row in range(len(query_ids)):
