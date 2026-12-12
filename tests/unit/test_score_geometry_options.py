@@ -113,19 +113,22 @@ def test_no_distance_block_is_opened_without_the_rule():
     import ast
     from pathlib import Path
 
-    import vdjmatch.cli.score as score
+    import vdjmatch.runner.scoring as score
 
     tree = ast.parse(Path(score.__file__).read_text())
     bare = []
+    calls = []
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                and node.func.id == "_distance_blocks"):
+                and node.func.id in {"_distance_blocks", "distance_blocks"}):
             continue
+        calls.append(node.lineno)
         passes_rule = any(k.arg is None for k in node.keywords) or any(
             k.arg in {"scoring_geometry", "position_weighting", "cost_table_scale"}
             for k in node.keywords)
         if not passes_rule:
             bare.append(node.lineno)
+    assert calls, "the scorer contains no distance-block calls"
     assert not bare, (
         f"_distance_blocks opened without the declared rule at line(s) {bare}; "
         "pass **(distance_options or {}) so the caller's --score-* options apply")

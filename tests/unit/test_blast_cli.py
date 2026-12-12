@@ -139,6 +139,10 @@ def test_neighborhood_cli_binds_the_rule_for_complete_query_calibration(tmp_path
     assert full["score"].to_list() == pytest.approx([np.log2(3)] * 2)
     assert (full["target"].str.contains("DEMO_A")).all()
     assert binding["competitive_rule"]["neighborhood"] == "hard"
+    from vdjmatch.db.cache import sha256
+    from vdjmatch.runner import scoring, paired_input
+    for module in (scoring, paired_input):
+        assert binding["score_sources_sha256"][module.__name__] == sha256(Path(module.__file__))
     assert "vdjmatch.evalue.neighborhood" in binding["score_sources_sha256"]
     calibrated = ["blast", str(tmp_path / "query"), "--target-fpr", ".5", "--confidence", ".75",
                   "--output-prefix", str(tmp_path / "calibrated"), "--null-dir"]

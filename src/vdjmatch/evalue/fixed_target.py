@@ -59,7 +59,7 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
     which is a different operation from reweighting the ones it does, and the two were
     measured to behave differently.
     """
-    from ..cli.score import _regional_corrections
+    from ..runner.scoring import _regional_corrections
     from ..match.geometry import (distance_matrix, paired_distance_matrix,
                                   precompute_v_loop_distances)
     from ..match.score_rule import (block_extras, deployed_scale, junction_shaping,

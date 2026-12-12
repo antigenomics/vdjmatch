@@ -68,7 +68,7 @@ def main(args):
     import numpy as np
     import polars as pl
 
-    from .score import CHAINS, _regional_corrections
+    from ..runner.scoring import CHAINS, _regional_corrections
     from ..db.cache import sha256
     from ..evalue.fixed_target import fixed_target_scores, recomputed_target
     from ..match.geometry import precompute_v_loop_distances, resolve_v_alleles

@@ -6,7 +6,7 @@ reaches for, lands in the same place in every run receipt, and is resolved by th
 pass it to each command unchanged, which is what keeps a pipeline's stages comparable.
 """
 
-from ..config import V_REGION_COPIES
+from ..config import DEFAULT_RULE, V_REGION_COPIES, resolve_matrix as resolve_matrix
 
 #: ``rearrangement`` is not a file. It is resolved per run to the log-odds table of the
 #: recombination model that actually generated the receptors being compared --
@@ -15,16 +15,6 @@ from ..config import V_REGION_COPIES
 #: value depends on ``--species`` and ``--locus``; every other name is a fixed table.
 TABLES = ("vdjam", "rearrangement")
 WEIGHTINGS = ("uniform", "ndn", "auto")
-
-#: The benchmark alignment rule, the default for score and dist since 1.5.0.
-#: `vdjam` is the 2018 empirical log-odds table for substitutions in same-antigen CDR3
-#: groups. Its raw similarity scores admit a Karlin-Altschul scale on the pinned
-#: reference. `cdr12-fmu` is the IMGT decomposition with the framework
-#: positions the contact atlas measures against MHC and no CDR2.5 pseudo-loop; `auto`
-#: shapes the junction term by the non-templated share where the recombination model says
-#: the locus carries a D segment, and leaves it flat where it does not.
-DEFAULT_RULE = {"matrix": "vdjam", "regions": "cdr12-fmu", "weighting": "auto"}
-
 
 def add_rule_options(parser, *, default_regions=None):
     """Attach the scoring-rule group to one subcommand's parser."""
@@ -54,23 +44,3 @@ def add_rule_options(parser, *, default_regions=None):
                             "two chains together, so it is absent on a single chain rather "
                             "than approximated there.")
     return group
-
-
-def resolve_matrix(matrix, species, locus):
-    """``rearrangement`` -> the table of this run's own model; every other name unchanged.
-
-    The pair is a property of the receptors being compared -- which recombination model
-    produced them -- and never of an epitope, a benchmark or an outcome, so this is the
-    routing the 30 November preset rule allows and not a selection. A locus the bundled
-    models do not cover raises here rather than silently scoring mouse with a human prior.
-    """
-    if matrix != "rearrangement":
-        return matrix
-    from ..match.geometry import REARRANGEMENT_MODELS
-    if (species, locus) not in REARRANGEMENT_MODELS:
-        known = ", ".join(f"{s} {l}" for s, l in sorted(REARRANGEMENT_MODELS))
-        raise ValueError(
-            f"--score-matrix rearrangement reads the recombination model of the receptors "
-            f"being compared, and none is bundled for {species} {locus}; bundled: {known}. "
-            f"For paired receptors resolve it per chain, or name a fixed table instead")
-    return f"rearrangement-{species}-{locus}"

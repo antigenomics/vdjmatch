@@ -1,6 +1,7 @@
 """Native junction/V-loop single-chain/linked-pair distance neighbourhoods."""
 from pathlib import Path
-from ..config import STEM4_GEOMETRY
+from ..config import EVIDENCE_DEFAULTS
+from ..runner.paired_input import _paired_input
 
 
 
@@ -24,12 +25,11 @@ def register(subparsers):
     p.add_argument('--locus',choices=['TRA','TRB','paired'],required=True)
     p.add_argument('--species',default='HomoSapiens')
     p.add_argument('--reference-population',choices=['all-valid','curated-benchmark'],
-                   default='curated-benchmark',
                    help='reference population (default: curated-benchmark); all-valid reproduces the accepted uncurated baseline')
     p.add_argument('--epitope',action='append')
     p.add_argument('--mhc-a')
     p.add_argument('--mhc-b')
-    p.add_argument('--mhc-match',choices=['exact','compatible'],default='exact')
+    p.add_argument('--mhc-match',choices=['exact','compatible'])
     p.add_argument('--targets-from-sample',action='store_true',help='score only each row\'s declared assayed pMHC with compatible MHC resolution')
     exports=p.add_mutually_exclusive_group()
     exports.add_argument('--selection-only',action='store_true',help='kernel selection with bounded table retention; omit detailed candidate and all-label evidence tables')
@@ -40,43 +40,43 @@ def register(subparsers):
     p.add_argument('--withhold-epitope',action='append',help='hide this peptide from candidate hits at every MHC restriction; keep the full background model fixed')
     p.add_argument('--threads',type=cpu_budget, default="0",help='native threads (0 = automatic, all allocated physical cores)')
     p.add_argument('--verbose',action='store_true',help='report grouped query/reference workload and count progress')
-    p.add_argument('--distance-matrix',default='vdjam',
+    p.add_argument('--distance-matrix',
                    help='vdjam, or an explicit aa.1/aa.2/cost TSV')
-    p.add_argument('--alphabet',choices=['full','imgt'],default='full',
+    p.add_argument('--alphabet',choices=['full','imgt'],
                    help='experimental ordered IMGT-class geometry; same projected matrix for CDR3/V loops, raw identities retained')
-    p.add_argument('--junction-ends',choices=['trim32','trim3'],default='trim32',
+    p.add_argument('--junction-ends',choices=['trim32','trim3'],
                    help='the VDJAM geometry trims 3 N/2 C residues; trim3 tests 3 residues at both ends')
-    p.add_argument('--v-loop-weight',type=int,choices=[0,1],default=1,
+    p.add_argument('--v-loop-weight',type=int,choices=[0,1],
                    help='fixed experimental CDR3-only(0) versus CDR3+V(1); identical V eligibility')
-    p.add_argument('--v-regions',choices=['cdr12plus','cdr12'],default='cdr12plus',
+    p.add_argument('--v-regions',choices=['cdr12plus','cdr12'],
                    help='aligned V regions: cdr12plus includes CDR2.5; cdr12 omits it')
-    p.add_argument('--stem-depth',type=int,default=0,
+    p.add_argument('--stem-depth',type=int,
                    help='joint V-J hairpin stem levels added to the junction distance. '
                         'The CDR3 loop pairs position i with position L-1-i; a level counts '
                         'as matched only when both residues match. 0 reproduces '
                         'the VDJAM geometry exactly; 4 uses four stem levels. '
                         'Default: 4.')
-    p.add_argument('--stem-weight',type=float,default=1.0,
+    p.add_argument('--stem-weight',type=float,
                    help='weight of the joint stem term, in shared substitution-matrix cost '
                         'units; 1.0 is the measured arm and spans the same range as one '
                         'aligned residue')
     p.add_argument('--background',choices=['real','generative','vdjdb-other'],
                    help='experimental assayed-target ball enrichment; no P-value')
     p.add_argument('--control',help='raw junction/V control table for real or generative background')
-    p.add_argument('--position-weighting',choices=['uniform','significance','significance-trimmed','ndn','retention'],default='uniform',
+    p.add_argument('--position-weighting',choices=['uniform','significance','significance-trimmed','ndn','retention'],
                    help='enrichment geometry; ndn uses fixed0.1V/J flanks and1NDN with verified ARDA boundaries; retention weights each position by its non-templated share times its informativeness')
-    p.add_argument('--neighbour-weighting',choices=['ball','linear','local-rank','kernel'],default='ball',
+    p.add_argument('--neighbour-weighting',choices=['ball','linear','local-rank','kernel'],
                    help='ball/linear enrichment or experimental background-local rank evidence')
     p.add_argument('--kernel-scorer', choices=['v-bounded','all-bounded','vonly-bounded',
-                   'v-rare','all-rare','vonly-rare','count-enrichment'], default='v-bounded',
+                   'v-rare','all-rare','vonly-rare','count-enrichment'],
                    help='advanced ladder alternative; v-bounded is the targeted default')
-    p.add_argument('--rank-signal-prior',type=float,default=.5,
+    p.add_argument('--rank-signal-prior',type=float,
                    help='prior for the local-rank model only; not biological specificity prevalence')
     radius=p.add_mutually_exclusive_group()
     radius.add_argument('--radius',type=int,help='absolute maximum distance for historical reproduction; paired uses the linked alpha+beta sum')
     radius.add_argument('--radius-factor',type=float,help='radius / maximum effective matrix substitution cost; default22.5')
     p.add_argument('--reference-radius',action='store_true',help='reference-only Kneedle radius per compatible target; uniform nearest-rank mode')
-    p.add_argument('--knee-floor-factor',type=float,default=.5,help='positive-knee median floor within this species/locus/geometry')
+    p.add_argument('--knee-floor-factor',type=float,help='positive-knee median floor within this species/locus/geometry')
     p.add_argument('--exclude-exact',action='store_true',
                    help='opt-in evaluation/record-reliability mode; ordinary queries retain exact hits')
     p.add_argument('--unbounded-nearest',action='store_true',help='exhaustive nearest reference for each sample-declared target; neighbour counts retain the radius')
@@ -84,81 +84,12 @@ def register(subparsers):
     p.add_argument('--epitope-rules',action='store_true',help='experimental joint V usage with V-conditioned CDR3/motif kernels; ranking only')
     p.add_argument('--rules-only',action='store_true',help='declared-target unbounded rule evidence and query statuses; omit ordinary counts and candidate distances')
     p.add_argument('--chemistry',action='store_true',help='experimental V-conditioned local KF4 mixture; requires the diagnostics extra; ranking only')
-    p.add_argument('--chemistry-bandwidth-factor',type=float,default=1.0,help='Gaussian bandwidth / amino-acid-table KF4 standard deviation')
+    p.add_argument('--chemistry-bandwidth-factor',type=float,help='Gaussian bandwidth / amino-acid-table KF4 standard deviation')
     p.add_argument('--nearest-rank',action='store_true',help='experimental background rank at the exhaustive nearest target distance; uniform geometry only')
     p.add_argument('--shortlist-audit',action='store_true',help='audit actual CDR3-only radius retrieval and unchanged V costs; uniform single-chain only')
     p.add_argument('--output-prefix',required=True)
-    p.set_defaults(func=main,stem_depth=STEM4_GEOMETRY['stem_depth'],
-                   distance_matrix=STEM4_GEOMETRY['matrix'],junction_ends='trim3',
-                   neighbour_weighting='kernel',background='vdjdb-other')
+    p.set_defaults(func=main, **EVIDENCE_DEFAULTS)
     return p
-
-
-def _paired_input(path, raw, model, organism, *, resolved_v_nearest=False):
-    """Preserve raw pair/chain identities, including rows dropped during ingestion."""
-    import polars as pl
-    from .. import io
-    from ..match.geometry import impute_reference_v_alleles
-    from ..aggregate.candidates import PMHC
-    if 'clone_id' not in raw.columns:
-        raise ValueError('paired AIRR input requires clone_id linkage')
-    locus=pl.col('locus').str.to_uppercase() if 'locus' in raw.columns else pl.col('v_call').str.slice(0,3).str.to_uppercase()
-    raw=raw.with_columns(pl.col('clone_id').cast(pl.String).alias('pair_id'),locus.alias('_locus'))
-    if raw.filter(pl.col('pair_id').is_null() | (pl.col('pair_id')=='')).height:
-        raise ValueError('every paired row requires nonempty clone_id linkage')
-    if raw.filter(~pl.col('_locus').is_in(['TRA','TRB']).fill_null(False)).height:
-        raise ValueError('paired rows require explicit TRA/TRB roles when V calls do not establish locus')
-    if raw.group_by('pair_id','_locus').len().filter(pl.col('len')>1).height:
-        raise ValueError('ambiguous paired input: multiple rows for one clone/locus')
-    metadata=[c for c in ['species',*PMHC] if c in raw.columns]
-    if 'species' in metadata:
-        raw=raw.with_columns(pl.col('species').str.strip_chars().str.to_lowercase().replace(
-            {'human':'human','homosapiens':'human','homo sapiens':'human',
-             'mouse':'mouse','musmusculus':'mouse','mus musculus':'mouse'}).alias('_species'))
-    shared=['_species' if c=='species' else c for c in metadata]
-    if shared and raw.group_by('pair_id').agg(*(pl.col(c).n_unique().alias(c) for c in shared)).filter(
-            pl.any_horizontal(*(pl.col(c)>1 for c in shared))).height:
-        raise ValueError('paired query has conflicting species or peptide/MHC annotations')
-    v_column=io.columns._resolve(raw).get('v')
-    pairs=raw.group_by('pair_id',maintain_order=True).agg(
-        pl.col('clone_id').first(),*(pl.col(c).first() for c in metadata),
-        *[pl.col(c).filter(pl.col('_locus')==locus).first().alias(c+suffix)
-          for locus,suffix in [('TRA','a'),('TRB','b')]
-          for c in ['query_id',*(['sequence_id'] if 'sequence_id' in raw.columns else [])]],
-        *[(pl.col(v_column).filter(pl.col('_locus')==locus).first() if v_column else
-           pl.lit(None,dtype=pl.String)).alias('v_call_'+name)
-          for locus,name in [('TRA','alpha'),('TRB','beta')]])
-    pairs=pairs.with_row_index('query_id')
-    cells,ingestion=io.read_cell(path,link='clone_id',source='airr',valid_aa=False,return_report=True)
-    # Chain IDs and V calls come from raw rows, including missing/invalid sequences.
-    cells=cells.drop([c for c in cells.columns if c.startswith('query_id') or c.startswith('sequence_id')])
-    pairs=pairs.join(cells,on='pair_id',how='left',validate='1:1',maintain_order='left')
-    sequence_pattern = r'^[ACDEFGHIKLMNPQRSTVWY]{5,}$' if resolved_v_nearest else r'^[ACDEFGHIKLMNPQRSTVWY]{8,}$'
-    for suffix,locus,name in [('a','TRA','alpha'),('b','TRB','beta')]:
-        allele='_allele'+suffix
-        alleles, imputed = impute_reference_v_alleles(pairs['v_call_'+name], model, locus=locus, impute=not resolved_v_nearest)
-        pairs=pairs.with_columns(alleles.alias(allele), imputed.alias('v_geometry_imputed_'+name)).with_columns(
-            pl.when(pl.col('v_geometry_imputed_'+name)).then(pl.struct(pl.col('v_call_'+name).alias('v')).struct.json_encode())
-                .otherwise(pl.col(allele)).alias('_v_key'+suffix))
-        allowed=[v for v,m in model.items() if m['locus']==locus]
-        pairs=pairs.with_columns(
-            pl.col('cdr3'+suffix).str.contains(sequence_pattern).fill_null(False).alias('_sequence_valid'+suffix),
-            pl.col(allele).is_in(allowed).fill_null(False).alias('_gene_valid'+suffix))
-        pairs=pairs.with_columns((pl.col('_sequence_valid'+suffix)&pl.col('_gene_valid'+suffix)).alias('_valid'+suffix))
-    species_ok=(pl.col('species').str.strip_chars().str.to_lowercase().is_in(
-        ['human','homosapiens','homo sapiens'] if organism=='human' else ['mouse','musmusculus','mus musculus'])
-        if 'species' in pairs.columns else pl.lit(True))
-    pairs=pairs.with_columns(
-        (pl.col('_valida') & pl.col('_validb') & species_ok.fill_null(False)).alias('available'),
-        pl.when(~species_ok.fill_null(False)).then(pl.lit('unselected_species'))
-        .when(pl.col('query_ida').is_null()).then(pl.lit('missing_alpha'))
-        .when(pl.col('query_idb').is_null()).then(pl.lit('missing_beta'))
-        .when(~pl.col('_sequence_valida')).then(pl.lit('invalid_alpha_query'))
-        .when(~pl.col('_sequence_validb')).then(pl.lit('invalid_beta_query'))
-        .when(~pl.col('_gene_valida')).then(pl.lit('unknown_alpha_gene'))
-        .when(~pl.col('_gene_validb')).then(pl.lit('unknown_beta_gene'))
-        .otherwise(pl.lit('searched')).alias('status'))
-    return pairs,ingestion
 
 
 def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=None):

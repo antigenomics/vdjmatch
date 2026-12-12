@@ -28,11 +28,11 @@ changes and which findings still need work.
 | F1 | Open, native dependency | Native VDJAM still returns 655 for A/C. The float geometry applies the cysteine ceiling of 1453.263 centiunits. Seqtree's current constructor derives costs from integer similarities. An independent native penalty table is needed to preserve similarities. |
 | F2 | Fixed | Regional penalties and floating-point geometry use the same Gram transform and cysteine ceiling. Regional costs retain their original units. `test_matrix_extras` checks the scaling. |
 | F3 | Fixed | Fresh Pgen calculations default to inclusive Hamming one. Existing scored control inputs keep their declared class. Pgen CLI and repertoire tests cover native default and exact replay. |
-| F4 | Open, scientific decision | Legacy paired first-hit substitutes three for each zero marginal count before multiplying. The reported radius depends on the query and hits. The bound used by fixed-radius exclusion has no corresponding adaptive-radius guarantee. The historical estimator still runs. |
+| F4 | Open, scientific decision | Legacy paired first-hit substitutes three for each zero marginal count before multiplying. The reported radius depends on the query and hits. The bound used by fixed-radius exclusion has no corresponding adaptive-radius guarantee. The API guide now labels the historical tail as a descriptive heuristic. |
 | F5 | Fixed | First-hit reduction accepts two- and three-field scan records and still supports label filtering. |
 | F6 | Resolved by naming the scorer | Stem4 uses its historical BLOSUM62 geometry. Its shared preset, help and kernel tests distinguish it from the deployed VDJAM scorer. |
 | F7 | Fixed | Ordinary matching rebuilds the reference from source. Explicit index exports rebuild, hash and publish the requested bundle. The index and API tests cover repeat invocations. |
-| F8 | Partially fixed | Reference ingestion, epitope pooling, assayed targets and reference policy live outside the CLI. Annotation, panel and fixed-target callers still import scoring/calibration helpers from CLI modules. A follow-up move needs to update the calibrated producer's source-digest bindings and preserve direct replay imports. |
+| F8 | Fixed | Shared calculations and paired ingestion live in library modules. A public annotation subprocess completes without importing any CLI module. Score manifests bind the moved implementation files. Historical replay can still intercept the CLI distance blocks. |
 | F9 | Fixed | The germline model uses fixed population counts for both exact-hit policies. Weighted and unweighted prior regressions cover the invariant. |
 | F10 | Fixed | The score CLI defaults to human receptors. Explicit species selections still select the corresponding model. |
 | F11 | Fixed | The E-value CLI resolves its thread budget through the standard allocator, including automatic allocation at zero. |
@@ -53,6 +53,15 @@ changes and which findings still need work.
 | R4 | Fixed | Annotation and evidence register their supported arguments without cloning and rewriting argparse actions. |
 | R5 | Already resolved | The deployed score-rule unit has one definition in `match.score_rule`. |
 | R6 | Already resolved | Seven documentation notebooks link to the examples. The separately authored precursor tutorial has its own content. |
+
+## Verification of the library move
+
+Compared the CLI before and after the move using the bundled synthetic single-chain and
+paired inputs. Fixed-target scoring, null-score calculation, calibrated calls, calibrated
+single-chain annotation and paired annotation produced 17 byte-identical TSVs and the
+same full score matrix. Producer hashes changed to identify the new source files.
+The manifest regression checks their bytes, and the junction-prior test now exercises
+the reported projection through the score binding.
 
 ## Benchmark scope
 

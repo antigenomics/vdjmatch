@@ -170,16 +170,14 @@ def test_the_pair_relative_loss_is_the_only_projection(prior, tmp_path):
     assert jp.PROJECTION == "pair-relative-loss"
 
 
-def test_the_score_manifest_reports_the_projection_constant():
-    """Regression: the manifest read a per-instance attribute that no longer exists,
-    and no test exercised the --junction-prior CLI path, so it failed only at runtime."""
-    import inspect
+def test_the_score_manifest_reports_the_projection_constant(prior, tmp_path):
+    from vdjmatch.runner.scoring import _score_binding, resolve_scoring_rule
 
-    from vdjmatch.cli import score
-
-    source = inspect.getsource(score)
-    assert '"projection": junction_prior.PROJECTION,' in source
-    assert ".projection," not in source
+    context, options, _, _ = resolve_scoring_rule(
+        species="human", locus="TRB", chains="b", junction_prior=tmp_path)
+    binding = _score_binding(2, False, context=context, species="human", locus="TRB",
+                             distance_options=options)
+    assert binding["score_geometry"]["junction_prior"]["projection"] == jp.PROJECTION
 
 
 def test_pair_relative_loss_recovers_each_pooled_penalty(prior, tmp_path):

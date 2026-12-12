@@ -117,3 +117,51 @@ class Params:
 STEM4_GEOMETRY = dict(matrix="blosum62", ctrim=3, stem_depth=4, stem_weight=1.0,
                       v_loop_weight=1, v_regions="cdr12plus", alphabet="full",
                       position_weighting="uniform")
+
+
+# Older Python annotation callers can pass an evidence option at its neutral value.
+# These defaults therefore belong to both the parser and the library contract.
+EVIDENCE_DEFAULTS = {
+    "reference_population": "curated-benchmark", "epitope": None, "mhc_a": None, "mhc_b": None,
+    "mhc_match": "exact", "targets_from_sample": False, "selection_only": False,
+    "evidence_only": False, "stream_evidence": False, "gzip_evidence": False,
+    "all_targets": False, "withhold_epitope": None, "verbose": False,
+    "distance_matrix": STEM4_GEOMETRY["matrix"], "alphabet": STEM4_GEOMETRY["alphabet"], "junction_ends": "trim3",
+    "v_loop_weight": STEM4_GEOMETRY["v_loop_weight"], "v_regions": STEM4_GEOMETRY["v_regions"], "stem_depth": STEM4_GEOMETRY["stem_depth"],
+    "stem_weight": STEM4_GEOMETRY["stem_weight"], "background": "vdjdb-other", "control": None,
+    "position_weighting": STEM4_GEOMETRY["position_weighting"], "neighbour_weighting": "kernel", "kernel_scorer": "v-bounded",
+    "rank_signal_prior": 0.5, "radius": None, "radius_factor": None, "reference_radius": False,
+    "knee_floor_factor": 0.5, "exclude_exact": False, "unbounded_nearest": False,
+    "conditional_j": False, "epitope_rules": False, "rules_only": False, "chemistry": False,
+    "chemistry_bandwidth_factor": 1.0, "nearest_rank": False, "shortlist_audit": False,
+}
+
+
+#: The benchmark alignment rule, the default for score and dist since 1.5.0.
+#: `vdjam` is the 2018 empirical log-odds table for substitutions in same-antigen CDR3
+#: groups. Its raw similarity scores admit a Karlin-Altschul scale on the pinned
+#: reference. `cdr12-fmu` is the IMGT decomposition with the framework
+#: positions the contact atlas measures against MHC and no CDR2.5 pseudo-loop; `auto`
+#: shapes the junction term by the non-templated share where the recombination model says
+#: the locus carries a D segment, and leaves it flat where it does not.
+DEFAULT_RULE = {"matrix": "vdjam", "regions": "cdr12-fmu", "weighting": "auto"}
+
+
+def resolve_matrix(matrix, species, locus):
+    """``rearrangement`` -> the table of this run's own model; every other name unchanged.
+
+    The pair is a property of the receptors being compared -- which recombination model
+    produced them -- and never of an epitope, a benchmark or an outcome, so this is the
+    routing the 30 November preset rule allows and not a selection. A locus the bundled
+    models do not cover raises here rather than silently scoring mouse with a human prior.
+    """
+    if matrix != "rearrangement":
+        return matrix
+    from .match.geometry import REARRANGEMENT_MODELS
+    if (species, locus) not in REARRANGEMENT_MODELS:
+        known = ", ".join(f"{s} {l}" for s, l in sorted(REARRANGEMENT_MODELS))
+        raise ValueError(
+            f"--score-matrix rearrangement reads the recombination model of the receptors "
+            f"being compared, and none is bundled for {species} {locus}; bundled: {known}. "
+            f"For paired receptors resolve it per chain, or name a fixed table instead")
+    return f"rearrangement-{species}-{locus}"

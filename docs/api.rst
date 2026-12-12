@@ -212,6 +212,13 @@ distinct junction pairs at the nearest paired radius; pass a distinct-pair targe
 size ``N``. When selecting an epitope, compute ``N`` for that epitope's reference
 set. Mixing two-tuple and three-tuple hits is rejected.
 
+At this query-selected radius, the historical estimator replaces a zero
+control count by up to three observations in that chain. It multiplies the two
+marginal frequencies under an independent-chain model to obtain the expected
+count and reports a Poisson tail. Treat this tail as a descriptive heuristic.
+The finite-control guarantee for a radius fixed before the search does not
+cover the adaptive first-hit calculation.
+
 .. automodule:: vdjmatch.evalue.paired
    :members: build_paired_ref, paired_scan, pvalue
    :undoc-members:
