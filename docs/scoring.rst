@@ -214,8 +214,8 @@ positional weights, a linear gap charge and aligned V loops:
 Here :math:`S` is the VDJAM log-odds score and :math:`S^\star` its largest value
 between distinct residues, so a substitution costs how far below the most
 interchangeable distinct pair the table places it, in half-bits. No clamp is
-applied: the table separates 193 distinct costs, with no tied group holding more
-than 2.2 % of the 552 ordered off-diagonal pairs. :math:`q,r` are full junctions,
+applied: no tied group holds more than
+2.5 % of the ordered off-diagonal pairs. :math:`q,r` are full junctions,
 :math:`d_V` sums aligned CDR1/CDR2/CDR2.5 costs, :math:`A` is an allowed
 single-block alignment, :math:`h` is the length difference, :math:`L` the longer
 length and :math:`w` the positional weight. The junction carries :math:`w_J=3`

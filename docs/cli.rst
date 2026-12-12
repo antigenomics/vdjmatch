@@ -22,8 +22,8 @@ release an unpinned run resolves.
 .. code-block:: text
 
    $ vdjmatch --version
-   vdjmatch 1.3.3
-     seqtree 1.5.0
+   vdjmatch 1.6.1
+     seqtree 1.5.1
      vdjtools 5.9.3
      arda-mapper 2.38.8
      polars 1.41.2
@@ -2966,7 +2966,7 @@ only pairs at most that far apart, with no radius keeping the whole plane. Queri
 are streamed in blocks sized so one distance plane stays bounded whatever the
 reference size, and each block is a single native batch.
 
-Starting with 1.5.2, omitting ``--score-matrix`` uses VDJAM. To reproduce
+Starting with 1.5.0, omitting ``--score-matrix`` uses VDJAM. To reproduce
 a distance table generated with an explicit cost table, supply it as a
 three-column ``aa.1 aa.2 cost`` file to ``--score-matrix``.
 

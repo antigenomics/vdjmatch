@@ -9,6 +9,12 @@ allocation are capped. Samples run sequentially; native search batches the entir
 population, without an outer pool. Numerical helper pools are limited to one
 thread before imports in the notebooks. The measurements below retain their recorded explicit budgets and scorer.
 
+For current-version per-verb timing, ``bench/speed.py`` runs each CLI verb a
+user actually calls at two input sizes and splits wall time into the part that
+does not depend on the input and the part that does; it writes one TSV of wall
+seconds, process-tree CPU seconds, peak RSS and implied per-item cost. It uses
+synthetic or background input and recomputes no benchmark.
+
 Measured commodity laptop
 -------------------------
 

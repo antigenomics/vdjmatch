@@ -54,16 +54,20 @@ context-specific loss at each endpoint. The tagged 1.5.2 release rounds
 similarities to integer centi-units before forming substitution costs.
 Its exact wheel reproduces the published static baseline.
 
-One deliberately fixed scale of 1,885 native units determines the gap
-charge and corresponds to four deployed units. The neighbourhood reducer
-and ``dist`` report deployed units. The competitive reducer selected by
-``score`` without ``--neighborhood`` uses the 1.5.2 integer geometry and
-its matching native-unit evidence rule. The neighborhood score records
-source-precision geometry in its calibration manifest and requires a
-seqtree build providing the float64 endpoint kernel.
+One deliberately fixed scale determines the gap charge: the largest
+substitution penalty in the table, :math:`G=1453.2629253072748` native
+units between two real residues (every cysteine exchange, under the
+cysteine rule). The neighbourhood reducer and ``dist`` report deployed
+units. Since 1.5.3 the competitive reducer selected by ``score`` without
+``--neighborhood`` uses the same float64 endpoint kernel and source-precision
+geometry; the tagged 1.5.2 release is the one that rounded similarities to
+integer centi-units. The neighborhood score records its geometry in the
+calibration manifest and requires a seqtree build providing the float64
+endpoint kernel.
 
-The historical retrieval comparison used a separate genetic-code cost
-labelled VDJAMr. For distinct residues :math:`a,b`, let :math:`n_a,n_b` count
+A second, user-selectable table is the codon-derived ``rearrangement``
+model (VDJAMr in the historical retrieval comparison). For distinct
+residues :math:`a,b`, let :math:`n_a,n_b` count
 their synonymous codons and :math:`e_{ab}` count codon pairs that differ at
 one base and encode the two residues. Each codon has nine possible base
 changes, including those leading to a stop. The similarity is the average
@@ -72,9 +76,9 @@ of the two directional probabilities,
 mismatch is :math:`\max_{x\ne y}s_{xy}-s_{ab}=2/9-s_{ab}`, with the
 identity cost fixed to zero. Thus 115 of the 190 distinct unordered residue pairs have
 zero one-step probability and share the maximum mismatch cost of 2/9.
-The released ``vdjam`` table gives 172 distinct integer penalties across
-the same 190 pairs. For example, D/E costs zero in the retrieval comparison
-and 326 native penalty units in ``vdjam``.
+The released ``vdjam`` table gives a distinct penalty for most of the
+same 190 pairs. For example, D/E costs zero in the retrieval comparison
+and about 326 native penalty units in ``vdjam``.
 The original implementations are available in the
 `legacy VDJAM resource <https://github.com/antigenomics/vdjmatch/blob/f42fc54d15f2e27439ad6981d086cdf8de629408/src/main/resources/vdjam.txt>`_
 and the `codon-step comparator <https://github.com/antigenomics/vdjmatch/blob/2299423eb52a5a873843e06566f082edb9684f0b/bench/loo_vdjam.py>`_.

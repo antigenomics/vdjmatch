@@ -28,17 +28,23 @@ assessment/record reliability, never an ordinary-query default. See
 Read [the scoring evidence and definitions](https://docs.isalgo.dev/vdjmatch/scoring.html) before
 choosing a fuzzy mode.
 Preserve one-mismatch matching; prioritize BLOSUM62 and the established
-end-anchored positional-BLOSUM62 recipe. Data-derived VDJAM underperformed
-BLOSUM62. VDJAMr means genetic-code substitution accessibility, a different
-comparator; neither is a reason to introduce a chemistry-driven replacement.
+end-anchored positional-BLOSUM62 recipe for the legacy kernel paths.
+The deployed VDJmatch score uses the empirical VDJAM substitution table —
+the default since 1.5.0 — which admits a Karlin–Altschul scale and is the
+rule every benchmark lane reports. `rearrangement-<species>-<locus>` (VDJAMr)
+is the codon-derived, user-selectable alternative; on the co-staining panel
+it measured 714 correct / macro recall 0.5379 against vdjam's 725 / 0.5372,
+so the two are reported as equivalent operating points, not as a ranking.
 Reuse `match.regions.significance_weights/significance_pssm` and the existing
 historical matcher. Mode availability is not evidence of improved accuracy.
 
 For the **VDJmatch score**, see the
 [score and decision equations](https://docs.isalgo.dev/vdjmatch/vx-formalism.html).
-For the benchmark neighbourhood score use `score --neighborhood inverse-rank
---score-matrix vdjam --score-regions cdr12-fmu --score-position-weighting auto`.
-Ordinary `annotate` uses the competitive reduction. Record the command,
+The benchmark neighbourhood score is `score --neighborhood inverse-rank
+--score-matrix vdjam --score-regions cdr12-fmu --score-position-weighting auto`;
+those three are the shipped defaults since 1.5.0, stated explicitly only for
+a replay that wants them on the record. Ordinary `annotate` uses the
+competitive reduction and resolves the same rule. Record the command,
 reference and receptor view when comparing results.
 Evaluate TCRvdb with the final read-derived CD69 calls across all eight targets.
 Keep ambiguous assay outcomes in cohort accounting. An absent or nonfinite
