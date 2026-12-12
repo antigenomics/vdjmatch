@@ -394,8 +394,11 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     rule = {name: options.get(option)
             for name, option in (("matrix", "score_matrix"), ("regions", "score_regions"),
                                  ("weighting", "score_position_weighting"))}
+    from .scoring import CHAINS
+    lanes = set(cohort["locus"].to_list())
+    chains = "ab" if paired_rows.height or len(lanes) > 1 else CHAINS[next(iter(lanes), "TRB")]
     v_loop_distances, score_distance_options, _, _ = resolve_scoring_rule(
-        species=organism, locus="TRB", chains="b",
+        species=organism, locus=locus, chains=chains,
         matrix=rule["matrix"], regions=rule["regions"] or DEFAULT_RULE["regions"],
         weighting=rule["weighting"] or DEFAULT_RULE["weighting"])
     normalized_reference = None

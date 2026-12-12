@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Native VDJAM scoring in `score`, `annotate` and `dist` uses the bundled AIRR Control
+  junction counts by default. Recalibrate null scores before applying cutoffs from
+  earlier versions. The manifest identifies the three count tables by digest.
+
 - Native VDJAM search uses the same integer cost grid as geometry, including the cysteine
   and padding ceiling. Raw alignment similarities retain their previous values.
 - Adaptive paired first-hit estimates use observed marginal control frequencies.

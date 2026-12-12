@@ -15,3 +15,11 @@ without code changes.
 the residue-level Gram transform. This is distinct from the legacy SM2
 sequence-alignment score `S(q,r)−max(S(q,q),S(r,r))`; the two conventions must not
 be substituted when reproducing the original fitted score.
+
+## Junction context
+
+The three aggregate tables in `junction-prior/` parameterize pair-relative VDJAM
+for human and mouse TRA and TRB. They derive from the four annotated nucleotide
+pools in [AIRR Control](https://huggingface.co/datasets/isalgo/airr_control/tree/6aa39f9).
+The score manifest records the SHA-256 of each table. These parameters contain
+codon and origin counts, without individual clonotypes or generation probabilities.

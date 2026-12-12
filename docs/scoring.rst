@@ -214,8 +214,8 @@ zero. An exchange involving cysteine costs the largest off-diagonal penalty
 among the other nineteen residues. The resulting ceiling is 1,453.2629
 centiunits. Indexed searches round each penalty to the nearest integer and
 assign the ceiling to unequal pairs involving an ambiguity or stop symbol.
-Endpoint alignment uses the original floating-point costs. With a junction
-prior it rescales each cost by the ratio of conditional to pooled expected
+Endpoint alignment uses the original floating-point costs. The default
+junction prior rescales each cost by the ratio of conditional to pooled expected
 substitution loss. See :doc:`score-formalism` for alignment, gap placement and
 reporting units. Exact exclusion compares full junctions.
 

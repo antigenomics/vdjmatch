@@ -499,6 +499,8 @@ def resolve_scoring_rule(*, species, locus, chains, regions=None, matrix=None,
                                           mhc_class=mhc_class,
                                           **({"continuous_vdjam": True} if continuous_vdjam else {}),
                                           **({"matrix": table} if table is not None else {}))
+    if continuous_vdjam and junction_prior is None:
+        junction_prior = Path(__file__).resolve().parents[1] / "resources" / "junction-prior"
     if junction_prior is not None:
         from ..db.cache import sha256
         from ..match.junction_prior import JunctionPrior
@@ -962,6 +964,7 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
         if "junction_prior_sha256" not in context:
             geometry["arithmetic"] = "static source-precision VDJAM, float64"
     if "junction_prior_sha256" in context:
+        from ..match.score_rule import loci_for
         from ..match import junction_prior
         geometry["junction_prior"] = {
             "counts_sha256": context["junction_prior_sha256"],
@@ -970,7 +973,7 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
             "derivation_sha256": sha256(Path(junction_prior.__file__)),
             "evidence": "junction length, position and preceding amino acid",
             "projection": junction_prior.PROJECTION,
-            "scale": {lane: prior.scale for lane, prior in context["junction_priors"].items()},
+            "scale": {lane: context["junction_priors"][lane].scale for lane in loci_for(CHAINS[locus])},
         }
 
     copies, hv4, framework = V_REGION_COPIES[context["v_regions"]]

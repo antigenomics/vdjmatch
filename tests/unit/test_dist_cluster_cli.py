@@ -13,7 +13,7 @@ import pytest
 from vdjmatch.cli.__main__ import main
 
 
-def test_static_source_precision_reaches_dist_score_and_exact_radius(tmp_path, capsys):
+def test_contextual_source_precision_reaches_dist_score_and_exact_radius(tmp_path, capsys):
     import json
     from zipfile import ZipFile
     import numpy as np
@@ -42,7 +42,13 @@ def test_static_source_precision_reaches_dist_score_and_exact_radius(tmp_path, c
 
     unit = precompute_v_loop_distances(species="human", matrix="vdjam",
                                        continuous_vdjam=True)["distance_units"][0]
-    native = 3 * load_vdjam_penalties()[STANDARD_RESIDUES.index("A"), STANDARD_RESIDUES.index("D")]
+    from vdjmatch.match.junction_prior import JunctionPrior
+    from importlib.resources import files
+    prior = JunctionPrior.from_counts(files("vdjmatch.resources") / "junction-prior",
+                                      species="human", locus="TRB")
+    qr, rr = prior.endpoint_rows_batch([q, r])
+    native = 1.5 * (qr[4, STANDARD_RESIDUES.index("D")] + rr[4, STANDARD_RESIDUES.index("A")])
+    assert native != 3 * load_vdjam_penalties()[STANDARD_RESIDUES.index("A"), STANDARD_RESIDUES.index("D")]
     assert native != 3 * load_vdjam().penalty("A", "D")
     deployed = native / (unit / 4)
     for radius, count in [(deployed, 1), (np.nextafter(deployed, 0), 0)]:
@@ -59,7 +65,7 @@ def test_static_source_precision_reaches_dist_score_and_exact_radius(tmp_path, c
         assert np.load(out / "base.npz")["base"].item() == -deployed
         assert pl.read_csv(out / "maxima.tsv", separator="\t")["score"].item() == -deployed
         geometry = json.loads((out / "manifest.json").read_text())["score_geometry"]
-        assert geometry["arithmetic"] == "static source-precision VDJAM, float64"
+        assert geometry["junction_prior"]["projection"] == "pair-relative-loss"
         assert geometry["fixed_gap_and_v_loop_scale"] == unit
         # The integer grid rounds that exact ceiling onto itself: one table, two
         # representations, and only the float one scores.

@@ -330,7 +330,7 @@ def test_score_cli_custom_reference_preserves_exact_hit_policy(tmp_path):
     # deployed unit -- one maximal substitution is 4 -- which is what makes the two
     # addable; read in native cost units the same pair scored -976.415, a number the
     # enrichment could not move.
-    assert new["score"].to_list() == pytest.approx([-0.01694575641949503] * 2)
+    assert new["score"].to_list() == pytest.approx([-0.47744411498048045] * 2)
 
 
 def test_metadata_paths_relative_to_metadata_and_options(tmp_path, core):

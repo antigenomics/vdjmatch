@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import cpu_budget
-from .rule_options import DEFAULT_RULE, add_rule_options, resolve_matrix
+from .rule_options import add_rule_options
 
 #: A block of this many query rows keeps one distance plane inside a few hundred MiB
 #: whatever the reference size, which is what lets the command stream a large query set.
@@ -62,8 +62,8 @@ def main(args):
     import numpy as np
     import polars as pl
 
-    from ..match.geometry import (distance_matrix, paired_distance_matrix,
-                                  precompute_v_loop_distances, static_endpoint_rows)
+    from ..match.geometry import distance_matrix, paired_distance_matrix
+    from ..runner.scoring import _endpoint_penalties, resolve_scoring_rule
     from ..match.score_rule import (block_extras, deployed_scale, junction_shaping,
                                     loci_for, profiles_or_flat)
 
@@ -75,9 +75,10 @@ def main(args):
     if queries.is_empty() or reference.is_empty():
         raise ValueError("dist needs a nonempty query and reference table")
 
-    matrix = resolve_matrix(args.score_matrix or DEFAULT_RULE["matrix"], args.species, args.locus)
-    context = precompute_v_loop_distances(species=args.species, matrix=matrix, v_regions=args.score_regions,
-                                          mhc_class=args.score_mhc_class, continuous_vdjam=matrix == "vdjam")
+    context, _, matrix, _ = resolve_scoring_rule(
+        species=args.species, locus=args.locus, chains=chains, matrix=args.score_matrix,
+        regions=args.score_regions, mhc_class=args.score_mhc_class,
+        weighting=args.score_position_weighting)
     scale = deployed_scale(context)
     loci = loci_for(chains)
     shaped = junction_shaping(args.score_position_weighting, args.species, loci)
@@ -97,8 +98,8 @@ def main(args):
                    v_loop_distances=context, matrix=matrix, allow_short=True)
     if matrix == "vdjam":
         names = ("endpoint_costs",) if len(chains) == 1 else ("endpoint_costs_alpha", "endpoint_costs_beta")
-        options.update({name: (None, static_endpoint_rows(seq, context["costs"]))
-                        for name, seq in zip(names, ref_seq, strict=True)})
+        priors = [context["junction_priors"][lane] for lane in loci]
+        ref_costs = [_endpoint_penalties(prior, seq) for prior, seq in zip(priors, ref_seq, strict=True)]
     step = max(1, PLANE_CELLS // reference.height)
     parts = []
     for start in range(0, queries.height, step):
@@ -110,6 +111,9 @@ def main(args):
             query=[profiles_or_flat(shaped[c], block_query[c], block_v[c], loci[c])
                    for c in range(len(chains))],
             reference=reference_profiles)
+        if matrix == "vdjam":
+            for i, name in enumerate(names):
+                extras[name] = (_endpoint_penalties(priors[i], block_query[i]), ref_costs[i])
         plane = np.asarray(geometry(*block_query, *ref_seq, *block_v, *ref_v,
                                     **options, **extras), dtype=float)
         if matrix == "vdjam":

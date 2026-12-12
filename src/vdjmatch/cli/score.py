@@ -66,7 +66,7 @@ def register(subparsers):
                              "order-statistic are ablation comparators, not alternatives to choose "
                              "between.")
     parser.add_argument("--junction-prior", type=Path,
-                        help="Directory containing transitions.tsv, codon-origin-counts.tsv and position-origin-context.tsv for pair-relative junction substitution costs")
+                        help="Override the bundled AIRR Control counts with a directory containing transitions.tsv, codon-origin-counts.tsv and position-origin-context.tsv for pair-relative junction substitution costs")
     parser.add_argument("--neighborhood-distance", choices=("native", "hamming", "levenshtein", "edit-bridge", "affine-cdr3"),
                         help="Distance for the experimental neighborhood replay (default: native)")
     parser.add_argument("--neighborhood-cost-table", type=Path,

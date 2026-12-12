@@ -166,9 +166,8 @@ in ``queries.tsv`` and one column per pMHC in ``targets.tsv``.
 ``maxima.tsv`` records the maximum and tied winners.
 ``manifest.json`` identifies the inputs and resolved scoring rule.
 
-**Junction context.** The example uses the static empirical VDJAM table.
-The manuscript's pair-relative geometry additionally uses
-``--junction-prior DIR`` with the deposited ``transitions.tsv``,
+**Junction context.** The example uses the same pair-relative VDJAM
+geometry as the functional assays. The package includes ``transitions.tsv``,
 ``codon-origin-counts.tsv`` and ``position-origin-context.tsv``. The scorer
 uses these counts to adjust a substitution for junction length, position
 and preceding residue. ``--score-position-weighting auto`` sets the separate

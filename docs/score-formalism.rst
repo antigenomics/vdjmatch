@@ -48,15 +48,12 @@ reports the scale of any table.
 The source-precision static geometry in the development version computes
 :math:`100(S_{aa}+S_{bb}-2S_{ab})` directly from the original similarities
 in binary64. Native ``dist`` and ``score`` use these costs for each junction
-position and aligned V region. The conditional score used in the functional
-assays additionally takes ``--junction-prior`` and projects an origin- and
-context-specific loss at each endpoint. The tagged 1.5.2 release rounds
+position and aligned V region. Native VDJAM scoring projects an origin- and
+context-specific loss at each endpoint using the bundled AIRR Control counts. The tagged 1.5.2 release rounds
 similarities to integer centi-units before forming substitution costs.
 Its exact wheel reproduces the published static baseline.
 
-The six archived functional-assay matrices used a gap scale of 1,885 native
-units with floating-point endpoint costs. In the current implementation the
-gap scale is the largest
+The gap scale is the largest
 substitution penalty in the table, :math:`G=1453.2629253072748` native
 units between two real residues (every cysteine exchange, under the
 cysteine rule). The neighbourhood reducer and ``dist`` report deployed
@@ -1119,18 +1116,17 @@ compares counts and abundances between the observed panel and its matched mocks.
 The benchmark alignment and rank weights
 ----------------------------------------
 
-The archived TCRvdb, NLV and three-target assay matrices can be reproduced
-with VDJmatch 1.5.3 and seqtree 1.5.1. The score options are
-``--neighborhood inverse-rank --score-matrix vdjam --score-regions cdr12-fmu
---score-position-weighting auto --junction-prior DIRECTORY
---junction-projection pair-relative-loss``. The three fitted count files
-in that directory define the conditional model.
+The TCRvdb, NLV and three-target assays use the native defaults of
+``vdjmatch score``: inverse-rank enrichment, VDJAM, CDR1/CDR2 and
+MHC-facing framework positions, and automatic junction weighting.
+The three bundled AIRR Control count tables define the conditional model.
+The reference population and exact-hit policy are assay inputs.
 For original empirical similarities :math:`S_{ab}`, the source penalty is
 :math:`M_{ab}=100(S_{aa}+S_{bb}-2S_{ab})`. An endpoint in context :math:`h`
 contributes :math:`C_h(a,b)=M_{ab}E_h(a,b)/E_*(a,b)`, where :math:`E_h`
 and :math:`E_*` are the conditional and pooled expected empirical losses
-derived below. The archived matrices used :math:`G=1885` native units per
-gapped residue. The current cysteine-ceiling implementation uses
+derived below. Set each cysteine mismatch to the maximum penalty
+among the other nineteen residues. This gives
 :math:`G=1453.2629253072748`. A gap of length :math:`g` costs :math:`Gg`
 before weighting, or :math:`12g` in the reported chain distance.
 
@@ -1203,9 +1199,8 @@ each neighbourhood.
 Junction-conditioned research score
 -----------------------------------
 
-The measured functional assays use ``score --junction-prior DIRECTORY``
-with the pair-relative loss projection by default. This option uses nucleotide and codon
-counts from observed junctions. It requires the native endpoint-penalty
+Native VDJAM scoring uses the pair-relative loss projection by default.
+Use ``score --junction-prior DIRECTORY`` to replace the bundled counts. It requires the native endpoint-penalty
 operation in seqtree. The directory supplies ``transitions.tsv``,
 ``codon-origin-counts.tsv`` and ``position-origin-context.tsv``. The
 run manifest identifies the inputs by digest. V-loop and gap costs retain
