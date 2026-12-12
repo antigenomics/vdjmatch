@@ -1,8 +1,9 @@
 """vdjmatch command-line interface.
 
 Subcommands:
-  update     fetch/cache the latest VDJdb release
+  update     stage the pinned VDJdb release (or select a tag with --pin)
   annotate   VDJmatch peptide–MHC evidence for single and paired receptors
+  score      export query-by-pMHC scores, axes and winners for a fixed assay
   match      annotate query sample(s) against VDJdb (E-values + ranked hits + epitope summary)
   first-hit  global first-hit control calibration
   search     native sequence batch search with positional row identities
@@ -924,6 +925,13 @@ def build_parser() -> argparse.ArgumentParser:
     from .neighbours import register as register_neighbours
     evidence = register_neighbours(sub, name="evidence")
     annotation = register_neighbours(sub,name="annotate")
+    annotation.description = (
+        "Rank peptide–MHC evidence for each input receptor using its full amino-acid junction "
+        "and V call. Linked alpha and beta chains can be supplied on the same row.")
+    annotation.epilog = (
+        "Read PREFIX.selection.tsv for the selected target, score and disposition. "
+        "Use --score-null-dir for a calibrated call. For a fixed assay matrix or "
+        "junction-context count tables, see vdjmatch score --help.")
     # Reuse annotation's model without changing the calibrated scorer source.
     evidence.set_defaults(**annotation._defaults)
     evidence.description = "VDJmatch neighbourhood evidence for single or paired receptors."
@@ -935,13 +943,17 @@ def build_parser() -> argparse.ArgumentParser:
     for action in annotation._actions:
         if action.dest == "sample":
             action.nargs = "?"
-            action.help = "junction table or directory of tables"
+            action.help = "AIRR junction table or directory of tables; include conserved junction anchors"
         elif action.dest in {"vdjdb", "locus", "output_prefix"}:
             action.required = False
             action.default = {"vdjdb": None, "locus": "auto", "output_prefix": "annotation"}[action.dest]
-            if action.dest == "locus":
+            if action.dest == "vdjdb":
+                action.help = "local VDJdb release or labelled receptor table (default: pinned release)"
+            elif action.dest == "locus":
+                action.help = "score alpha, beta or linked pairs (default: route from input)"
                 action.choices = ["auto", "TRA", "TRB", "paired"]
             elif action.dest == "output_prefix":
+                action.help = "prefix for selection, query and manifest files (default: annotation)"
                 action.option_strings.append("-o")
                 annotation._option_string_actions["-o"] = action
     annotation.add_argument("--metadata", help="TSV with path and optional sample_id; paths relative to this TSV")

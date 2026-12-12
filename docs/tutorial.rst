@@ -106,7 +106,7 @@ Parameters that change the question
    * - Parameter
      - Meaning
    * - ``--vdjdb reference.tsv``
-     - Fix the reference used for all comparisons. Omit to fetch the current release.
+     - Fix the reference used for all comparisons. Omit to use the release pinned by the installed version.
    * - ``--locus TRA|TRB|paired``
      - Choose the receptor population; automatic routing is the default.
    * - ``--epitope LLWNGPMAV``
@@ -135,6 +135,68 @@ An invalid V gene in the second cohort file produces ``no_support`` rather than
 losing the row. For real data, start with these same commands and replace the
 input and reference paths. See :doc:`explanation` for significance and
 :doc:`algorithms` for the scoring steps.
+
+.. _assay-score-workflow:
+
+From receptor geometry to assay evidence
+----------------------------------------
+
+For each query, VDJmatch aligns the trimmed core of its full junction and adds
+the distance between its V-region contact residues. In a linked receptor,
+both chains are compared with the same reference pair. At successive target
+neighbours, the inverse-rank score compares the enclosed fractions of target
+and other-peptide keys, incorporates target proximity and averages over
+neighbourhood sizes. :doc:`score-formalism` defines the terms. The empirical
+E-value needs a matched null distribution of the winning score
+(:doc:`control-calibration`).
+
+To inspect every target score, run this example on the supplied synthetic
+queries and two-target reference. Use a fresh output directory.
+
+.. code-block:: sh
+
+   vdjmatch score examples/inputs/database_queries.tsv \
+     --reference examples/inputs/reference.tsv --reference-format labels \
+     --species human --locus TRB --neighborhood inverse-rank \
+     --score-matrix vdjam --score-regions cdr12-fmu --score-position-weighting auto \
+     --threads 2 --output-dir example-scores
+
+In ``example-scores/base.npz``, the array ``base`` holds one row per query
+in ``queries.tsv`` and one column per pMHC in ``targets.tsv``.
+``maxima.tsv`` records the maximum and tied winners.
+``manifest.json`` identifies the inputs and resolved scoring rule.
+
+**Junction context.** The example uses the static empirical VDJAM table.
+The manuscript's pair-relative geometry additionally uses
+``--junction-prior DIR`` with the deposited ``transitions.tsv``,
+``codon-origin-counts.tsv`` and ``position-origin-context.tsv``. The scorer
+uses these counts to adjust a substitution for junction length, position
+and preceding residue. ``--score-position-weighting auto`` sets the separate
+positional weighting. The manifest records the three count-file digests.
+
+.. list-table:: Matching the output to the experimental question
+   :header-rows: 1
+   :widths: 18 42 40
+
+   * - Assay
+     - Reference and exact-hit policy
+     - Quantity to read
+   * - TCRvdb CD69
+     - Use the release ZIP with ``--vdjdb`` and the eight full pMHCs with
+       ``--search-targets targets.tsv``. Keep exact hits in TRA, TRB and paired views.
+     - For each construct, read the matrix column of its assayed pMHC. This
+       measures evidence for the declared annotation.
+   * - NLV binding
+     - Score TRA and TRB separately against the release. Supply
+       ``--exclude-source-exact https://github.com/antigenomics/vdjdb-db/issues/252``.
+       Exact hits supported by another source remain eligible.
+     - Read the NLV target score for each receptor to rank binders and
+       nonbinders. Other target columns can win the open-set search.
+   * - ELA/LLL/LLW co-staining
+     - Supply the declared three-target reference with ``--reference-format labels``,
+       ``--locus TRB`` and ``--exclude-exact``. The hit mask preserves the fixed reference.
+     - Read the top target and tie status for each construct. Compute recall
+       within each measured class and macro recall across the three classes.
 
 Testing a repertoire for enrichment
 -----------------------------------

@@ -31,7 +31,15 @@ V_CALL_COLUMNS = {"a": "v_call_alpha", "b": "v_call_beta"}
 
 
 def register(subparsers):
-    parser = subparsers.add_parser("score", help=__doc__)
+    parser = subparsers.add_parser(
+        "score", help=__doc__,
+        description="Score each query against the requested targets in a fixed reference. "
+                    "Native distances combine junction alignment and germline contacts. "
+                    "The inverse-rank score combines target proximity and enrichment "
+                    "against other-peptide reference keys.",
+        epilog="Read base.npz (array base) with rows in queries.tsv and columns in targets.tsv. "
+               "maxima.tsv reports the strongest targets and ties. manifest.json records the rule "
+               "and reference. --maxima-only omits the matrix.")
     parser.add_argument("queries", type=Path, help="AIRR query table")
     parser.add_argument("--species", choices=("mouse", "human"), default="mouse")
     parser.add_argument("--locus", choices=tuple(CHAINS), default="paired")
@@ -58,7 +66,7 @@ def register(subparsers):
                              "order-statistic are ablation comparators, not alternatives to choose "
                              "between.")
     parser.add_argument("--junction-prior", type=Path,
-                        help="Directory of observed junction counts for context-dependent CDR3 substitution costs")
+                        help="Directory containing transitions.tsv, codon-origin-counts.tsv and position-origin-context.tsv for pair-relative junction substitution costs")
     parser.add_argument("--neighborhood-distance", choices=("native", "hamming", "levenshtein", "edit-bridge", "affine-cdr3"),
                         help="Distance for the experimental neighborhood replay (default: native)")
     parser.add_argument("--neighborhood-cost-table", type=Path,

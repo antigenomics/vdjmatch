@@ -5,6 +5,9 @@ Use ``vdjmatch annotate --help`` for ordinary VDJmatch annotation and
 ``vdjmatch COMMAND --help`` for options specific to another command.
 Start with :ref:`cli-annotate` for the query and reference input contract.
 
+For the query-by-target matrix and the exposure rules used in the three experimental
+assays, see :ref:`assay-score-workflow` and ``vdjmatch score --help``.
+
 For ``annotate`` and ``evidence``, choose an output prefix whose generated files
 are separate from the inputs. For example, keep ``queries.tsv`` as the input and use
 ``--output-prefix results/sample``. The command rejects a collision such as an
