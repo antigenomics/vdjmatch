@@ -199,3 +199,15 @@ def test_zero_pooled_pair_loss_keeps_original_penalty():
     joint = np.ones((len(jp.STANDARD), len(jp.STANDARD)))
     fit = jp.JunctionPrior([joint], {("F", "A"): 0}, {(None, None, None): {0: 1}})
     np.testing.assert_array_equal(fit.project_cost(np.eye(len(jp.STANDARD))), fit._penalties)
+
+
+def test_resolved_scoring_rule_records_prior_input_digests(prior, tmp_path):
+    import hashlib
+    from vdjmatch.cli.score import resolve_scoring_rule
+
+    context, _, _, _ = resolve_scoring_rule(
+        species="human", locus="TRB", chains="b", junction_prior=tmp_path)
+    assert context["junction_prior_sha256"] == {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in tmp_path.glob("*.tsv")
+    }

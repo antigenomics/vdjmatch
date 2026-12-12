@@ -703,6 +703,7 @@ def resolve_scoring_rule(*, species, locus, chains, regions=None, matrix=None,
                                           **({"continuous_vdjam": True} if continuous_vdjam else {}),
                                           **({"matrix": table} if table is not None else {}))
     if junction_prior is not None:
+        from ..db.cache import sha256
         from ..match.junction_prior import JunctionPrior
         from ..match.score_rule import loci_for
         from seqtree import gapblock
