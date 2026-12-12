@@ -86,3 +86,19 @@ Docs section coverage for the concordance pass: **411/411** headings (see agent-
 4. **F4–F5** — E-value crashes / mis-calibration  
 5. **D1–D7** — README/skills/cli.rst/notebooks  
 6. **F8–F13, R1–R6** — layering, receipts, scaffolds
+
+
+---
+
+## E. Findings from full 248-function body pass (added)
+
+| ID | Issue | Where |
+|---|---|---|
+| **U15** | `score._maxima_table` production-dead; collect inlines `_winning_scores` | `score.py` |
+| **U16** | Live `_distance_blocks` callers pass `native_only=True` → regional-correction yield dead on that path | `score.py` |
+| **U17** | `main.folds` always None; `score_matrix` / TRB `sources` unused on live path | `score.py::main` |
+| **U18** | `repertoire_report.main` returns `None` (inconsistent with other verbs returning 0) | `repertoire_report.py` |
+| **U19** | `structure.main(return_inputs=True)` can leave `events` unbound without `--control` | `structure.py` (diagnostics path must supply control) |
+| **U20** | Nested closures in `_neighborhood_blocks` (`reduce_part`, `score_targets`) — fine but raise review cost | `score.py` |
+
+**Assessment completeness:** `FUNCTION_MONITOR.md` — **248/248** function bodies; **50** modules; **10 138** call sites enumerated; **144** resolved intra-CLI def→def edges.

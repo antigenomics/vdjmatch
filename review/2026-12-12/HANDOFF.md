@@ -22,7 +22,11 @@ PY
 
 ---
 
-## Phase 1 — unreachable CLI (U1–U14)
+## Phase 0b — completeness gate
+
+Confirm `review/2026-12-12/FUNCTION_MONITOR.md` still shows **248/248** before claiming the CLI is fully mapped. Package-wide (match/evalue/…) is **out of scope** for that monitor unless a later pass extends it (151 modules / 943 functions).
+
+## Phase 1 — unreachable CLI (U1–U20)
 
 For each of `fixed_scope`, `motif_depth`, `motifs`, `score_policy.register`:
 

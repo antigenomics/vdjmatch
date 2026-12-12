@@ -1,0 +1,3709 @@
+{
+  "scope": "src/vdjmatch/cli",
+  "modules": 50,
+  "functions": 248,
+  "call_sites_total": 10138,
+  "resolved_cli_edges": 144,
+  "functions_list": [
+    {
+      "id": "__init__.py::cpu_budget",
+      "module": "__init__.py",
+      "qual": "cpu_budget",
+      "lineno": 4,
+      "end": 12,
+      "n_body": 3,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::__getattr__",
+      "module": "__main__.py",
+      "qual": "__getattr__",
+      "lineno": 30,
+      "end": 43,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::_flat_table",
+      "module": "__main__.py",
+      "qual": "_flat_table",
+      "lineno": 46,
+      "end": 56,
+      "n_body": 2,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::_cmd_update",
+      "module": "__main__.py",
+      "qual": "_cmd_update",
+      "lineno": 59,
+      "end": 67,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::_prepare_reference",
+      "module": "__main__.py",
+      "qual": "_prepare_reference",
+      "lineno": 70,
+      "end": 79,
+      "n_body": 6,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::_cmd_index",
+      "module": "__main__.py",
+      "qual": "_cmd_index",
+      "lineno": 82,
+      "end": 88,
+      "n_body": 4,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::_cmd_annotate",
+      "module": "__main__.py",
+      "qual": "_cmd_annotate",
+      "lineno": 91,
+      "end": 101,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::_peak_rss_gb",
+      "module": "__main__.py",
+      "qual": "_peak_rss_gb",
+      "lineno": 104,
+      "end": 126,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::_resolve_params",
+      "module": "__main__.py",
+      "qual": "_resolve_params",
+      "lineno": 144,
+      "end": 152,
+      "n_body": 4,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::_cmd_match",
+      "module": "__main__.py",
+      "qual": "_cmd_match",
+      "lineno": 155,
+      "end": 403,
+      "n_body": 48,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::_cmd_precursor",
+      "module": "__main__.py",
+      "qual": "_cmd_precursor",
+      "lineno": 418,
+      "end": 514,
+      "n_body": 14,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::_VersionAction.__call__",
+      "module": "__main__.py",
+      "qual": "_VersionAction.__call__",
+      "lineno": 553,
+      "end": 570,
+      "n_body": 6,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::build_parser",
+      "module": "__main__.py",
+      "qual": "build_parser",
+      "lineno": 573,
+      "end": 1038,
+      "n_body": 171,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::subcommands",
+      "module": "__main__.py",
+      "qual": "subcommands",
+      "lineno": 1041,
+      "end": 1056,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "__main__.py::main",
+      "module": "__main__.py",
+      "qual": "main",
+      "lineno": 1059,
+      "end": 1122,
+      "n_body": 17,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "background.py::register",
+      "module": "background.py",
+      "qual": "register",
+      "lineno": 31,
+      "end": 53,
+      "n_body": 10,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "background.py::_draw",
+      "module": "background.py",
+      "qual": "_draw",
+      "lineno": 56,
+      "end": 66,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "background.py::_declare",
+      "module": "background.py",
+      "qual": "_declare",
+      "lineno": 69,
+      "end": 86,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "background.py::main",
+      "module": "background.py",
+      "qual": "main",
+      "lineno": 89,
+      "end": 144,
+      "n_body": 20,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "bet.py::_single_v",
+      "module": "bet.py",
+      "qual": "_single_v",
+      "lineno": 8,
+      "end": 22,
+      "n_body": 9,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "bet.py::_repertoire_strata",
+      "module": "bet.py",
+      "qual": "_repertoire_strata",
+      "lineno": 25,
+      "end": 29,
+      "n_body": 3,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "bet.py::register",
+      "module": "bet.py",
+      "qual": "register",
+      "lineno": 32,
+      "end": 65,
+      "n_body": 36,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "bet.py::main",
+      "module": "bet.py",
+      "qual": "main",
+      "lineno": 68,
+      "end": 218,
+      "n_body": 84,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "bet.py::main.identities",
+      "module": "bet.py",
+      "qual": "main.identities",
+      "lineno": 124,
+      "end": 124,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "bet.py::main.freeze",
+      "module": "bet.py",
+      "qual": "main.freeze",
+      "lineno": 126,
+      "end": 126,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "bet.py::main.measure",
+      "module": "bet.py",
+      "qual": "main.measure",
+      "lineno": 173,
+      "end": 189,
+      "n_body": 15,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "blast.py::register",
+      "module": "blast.py",
+      "qual": "register",
+      "lineno": 25,
+      "end": 39,
+      "n_body": 8,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "blast.py::_source",
+      "module": "blast.py",
+      "qual": "_source",
+      "lineno": 42,
+      "end": 104,
+      "n_body": 23,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "blast.py::_calibrate",
+      "module": "blast.py",
+      "qual": "_calibrate",
+      "lineno": 107,
+      "end": 129,
+      "n_body": 10,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "blast.py::main",
+      "module": "blast.py",
+      "qual": "main",
+      "lineno": 132,
+      "end": 158,
+      "n_body": 13,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "blast.py::_write_calls",
+      "module": "blast.py",
+      "qual": "_write_calls",
+      "lineno": 161,
+      "end": 178,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "calibration.py::register",
+      "module": "calibration.py",
+      "qual": "register",
+      "lineno": 10,
+      "end": 26,
+      "n_body": 16,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "calibration.py::paired_call_event",
+      "module": "calibration.py",
+      "qual": "paired_call_event",
+      "lineno": 33,
+      "end": 39,
+      "n_body": 1,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "calibration.py::paired_pipeline_sources",
+      "module": "calibration.py",
+      "qual": "paired_pipeline_sources",
+      "lineno": 42,
+      "end": 46,
+      "n_body": 2,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "calibration.py::_bound_score_columns",
+      "module": "calibration.py",
+      "qual": "_bound_score_columns",
+      "lineno": 49,
+      "end": 50,
+      "n_body": 1,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "calibration.py::pipeline_binding",
+      "module": "calibration.py",
+      "qual": "pipeline_binding",
+      "lineno": 52,
+      "end": 131,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "calibration.py::apply_calibration",
+      "module": "calibration.py",
+      "qual": "apply_calibration",
+      "lineno": 134,
+      "end": 178,
+      "n_body": 14,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "calibration.py::null_tail_probabilities",
+      "module": "calibration.py",
+      "qual": "null_tail_probabilities",
+      "lineno": 182,
+      "end": 186,
+      "n_body": 2,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "calibration.py::apply_main",
+      "module": "calibration.py",
+      "qual": "apply_main",
+      "lineno": 189,
+      "end": 232,
+      "n_body": 24,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "calibration.py::operating_points",
+      "module": "calibration.py",
+      "qual": "operating_points",
+      "lineno": 235,
+      "end": 323,
+      "n_body": 30,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "calibration.py::operating_points.counts",
+      "module": "calibration.py",
+      "qual": "operating_points.counts",
+      "lineno": 269,
+      "end": 271,
+      "n_body": 2,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "calibration.py::main",
+      "module": "calibration.py",
+      "qual": "main",
+      "lineno": 326,
+      "end": 359,
+      "n_body": 20,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "cluster.py::register",
+      "module": "cluster.py",
+      "qual": "register",
+      "lineno": 18,
+      "end": 93,
+      "n_body": 18,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "cluster.py::main",
+      "module": "cluster.py",
+      "qual": "main",
+      "lineno": 96,
+      "end": 243,
+      "n_body": 32,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "cohort.py::register",
+      "module": "cohort.py",
+      "qual": "register",
+      "lineno": 20,
+      "end": 48,
+      "n_body": 12,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "cohort.py::run",
+      "module": "cohort.py",
+      "qual": "run",
+      "lineno": 51,
+      "end": 104,
+      "n_body": 23,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "cohort.py::_airr",
+      "module": "cohort.py",
+      "qual": "_airr",
+      "lineno": 107,
+      "end": 127,
+      "n_body": 4,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "combined.py::_raw_control",
+      "module": "combined.py",
+      "qual": "_raw_control",
+      "lineno": 9,
+      "end": 53,
+      "n_body": 25,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "competitive.py::register",
+      "module": "competitive.py",
+      "qual": "register",
+      "lineno": 8,
+      "end": 27,
+      "n_body": 15,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "competitive.py::mouse_paired_main",
+      "module": "competitive.py",
+      "qual": "mouse_paired_main",
+      "lineno": 30,
+      "end": 66,
+      "n_body": 11,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "competitive.py::_read",
+      "module": "competitive.py",
+      "qual": "_read",
+      "lineno": 69,
+      "end": 76,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "competitive.py::_output",
+      "module": "competitive.py",
+      "qual": "_output",
+      "lineno": 79,
+      "end": 85,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "competitive.py::assay_main",
+      "module": "competitive.py",
+      "qual": "assay_main",
+      "lineno": 88,
+      "end": 104,
+      "n_body": 12,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "competitive.py::_motifs_from_paired_reference",
+      "module": "competitive.py",
+      "qual": "_motifs_from_paired_reference",
+      "lineno": 107,
+      "end": 138,
+      "n_body": 14,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "competitive.py::paired_main",
+      "module": "competitive.py",
+      "qual": "paired_main",
+      "lineno": 141,
+      "end": 175,
+      "n_body": 14,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "control_calibration.py::_scores",
+      "module": "control_calibration.py",
+      "qual": "_scores",
+      "lineno": 13,
+      "end": 25,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "control_calibration.py::main",
+      "module": "control_calibration.py",
+      "qual": "main",
+      "lineno": 28,
+      "end": 249,
+      "n_body": 105,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "control_model.py::register",
+      "module": "control_model.py",
+      "qual": "register",
+      "lineno": 8,
+      "end": 17,
+      "n_body": 9,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "control_model.py::main",
+      "module": "control_model.py",
+      "qual": "main",
+      "lineno": 20,
+      "end": 78,
+      "n_body": 34,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "control_model.py::main.write",
+      "module": "control_model.py",
+      "qual": "main.write",
+      "lineno": 45,
+      "end": 49,
+      "n_body": 3,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "control_model.py::load_control_model",
+      "module": "control_model.py",
+      "qual": "load_control_model",
+      "lineno": 81,
+      "end": 174,
+      "n_body": 24,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "control_model.py::load_control_model.checked",
+      "module": "control_model.py",
+      "qual": "load_control_model.checked",
+      "lineno": 111,
+      "end": 116,
+      "n_body": 4,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "control_model.py::load_control_model.table",
+      "module": "control_model.py",
+      "qual": "load_control_model.table",
+      "lineno": 117,
+      "end": 124,
+      "n_body": 4,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "coverage.py::register",
+      "module": "coverage.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 25,
+      "n_body": 18,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "coverage.py::add_graph_options",
+      "module": "coverage.py",
+      "qual": "add_graph_options",
+      "lineno": 28,
+      "end": 41,
+      "n_body": 11,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "coverage.py::main",
+      "module": "coverage.py",
+      "qual": "main",
+      "lineno": 44,
+      "end": 47,
+      "n_body": 2,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "coverage.py::_main",
+      "module": "coverage.py",
+      "qual": "_main",
+      "lineno": 50,
+      "end": 272,
+      "n_body": 75,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "coverage.py::_main.stable_seed",
+      "module": "coverage.py",
+      "qual": "_main.stable_seed",
+      "lineno": 84,
+      "end": 86,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "coverage.py::_main.edge_sink",
+      "module": "coverage.py",
+      "qual": "_main.edge_sink",
+      "lineno": 149,
+      "end": 154,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "coverage.py::validate_options",
+      "module": "coverage.py",
+      "qual": "validate_options",
+      "lineno": 275,
+      "end": 310,
+      "n_body": 15,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "database.py::register",
+      "module": "database.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 28,
+      "n_body": 21,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "database.py::prepare",
+      "module": "database.py",
+      "qual": "prepare",
+      "lineno": 31,
+      "end": 59,
+      "n_body": 14,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "database.py::exact_clonotypes",
+      "module": "database.py",
+      "qual": "exact_clonotypes",
+      "lineno": 62,
+      "end": 77,
+      "n_body": 9,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "database.py::main",
+      "module": "database.py",
+      "qual": "main",
+      "lineno": 80,
+      "end": 169,
+      "n_body": 52,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "diagnostics.py::register",
+      "module": "diagnostics.py",
+      "qual": "register",
+      "lineno": 5,
+      "end": 10,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "diagnostics.py::main",
+      "module": "diagnostics.py",
+      "qual": "main",
+      "lineno": 13,
+      "end": 31,
+      "n_body": 8,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "dist.py::register",
+      "module": "dist.py",
+      "qual": "register",
+      "lineno": 21,
+      "end": 45,
+      "n_body": 17,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "dist.py::_receptors",
+      "module": "dist.py",
+      "qual": "_receptors",
+      "lineno": 48,
+      "end": 58,
+      "n_body": 4,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "dist.py::main",
+      "module": "dist.py",
+      "qual": "main",
+      "lineno": 61,
+      "end": 138,
+      "n_body": 31,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "epitope.py::pool_epitopes",
+      "module": "epitope.py",
+      "qual": "pool_epitopes",
+      "lineno": 9,
+      "end": 49,
+      "n_body": 19,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "epitope.py::load_reference",
+      "module": "epitope.py",
+      "qual": "load_reference",
+      "lineno": 52,
+      "end": 66,
+      "n_body": 8,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "epitope.py::add_options",
+      "module": "epitope.py",
+      "qual": "add_options",
+      "lineno": 69,
+      "end": 73,
+      "n_body": 2,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "epitope.py::write_tables",
+      "module": "epitope.py",
+      "qual": "write_tables",
+      "lineno": 76,
+      "end": 88,
+      "n_body": 6,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "equal_tail.py::_queries",
+      "module": "equal_tail.py",
+      "qual": "_queries",
+      "lineno": 11,
+      "end": 58,
+      "n_body": 22,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "evalue.py::register",
+      "module": "evalue.py",
+      "qual": "register",
+      "lineno": 29,
+      "end": 53,
+      "n_body": 13,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "evalue.py::_junctions",
+      "module": "evalue.py",
+      "qual": "_junctions",
+      "lineno": 56,
+      "end": 73,
+      "n_body": 6,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "evalue.py::main",
+      "module": "evalue.py",
+      "qual": "main",
+      "lineno": 76,
+      "end": 119,
+      "n_body": 18,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "first_hit.py::register",
+      "module": "first_hit.py",
+      "qual": "register",
+      "lineno": 18,
+      "end": 40,
+      "n_body": 15,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "first_hit.py::_digest",
+      "module": "first_hit.py",
+      "qual": "_digest",
+      "lineno": 43,
+      "end": 55,
+      "n_body": 4,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "first_hit.py::_control",
+      "module": "first_hit.py",
+      "qual": "_control",
+      "lineno": 58,
+      "end": 61,
+      "n_body": 2,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "first_hit.py::main",
+      "module": "first_hit.py",
+      "qual": "main",
+      "lineno": 64,
+      "end": 292,
+      "n_body": 46,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "fixed_scope.py::register",
+      "module": "fixed_scope.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 23,
+      "n_body": 14,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "fixed_scope.py::main",
+      "module": "fixed_scope.py",
+      "qual": "main",
+      "lineno": 26,
+      "end": 114,
+      "n_body": 40,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "graph_noise.py::register",
+      "module": "graph_noise.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 14,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "graph_noise.py::main",
+      "module": "graph_noise.py",
+      "qual": "main",
+      "lineno": 17,
+      "end": 50,
+      "n_body": 20,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "historical.py::assayed_targets",
+      "module": "historical.py",
+      "qual": "assayed_targets",
+      "lineno": 3,
+      "end": 51,
+      "n_body": 18,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "matrix_scale.py::register",
+      "module": "matrix_scale.py",
+      "qual": "register",
+      "lineno": 12,
+      "end": 34,
+      "n_body": 10,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "matrix_scale.py::composition",
+      "module": "matrix_scale.py",
+      "qual": "composition",
+      "lineno": 37,
+      "end": 54,
+      "n_body": 8,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "matrix_scale.py::main",
+      "module": "matrix_scale.py",
+      "qual": "main",
+      "lineno": 57,
+      "end": 96,
+      "n_body": 17,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "matrix_scale.py::_write_costs",
+      "module": "matrix_scale.py",
+      "qual": "_write_costs",
+      "lineno": 99,
+      "end": 120,
+      "n_body": 10,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "matrix_scale.py::_scores",
+      "module": "matrix_scale.py",
+      "qual": "_scores",
+      "lineno": 123,
+      "end": 156,
+      "n_body": 10,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "motif_depth.py::register",
+      "module": "motif_depth.py",
+      "qual": "register",
+      "lineno": 4,
+      "end": 9,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "motif_depth.py::catalog_depth",
+      "module": "motif_depth.py",
+      "qual": "catalog_depth",
+      "lineno": 12,
+      "end": 52,
+      "n_body": 13,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "motif_depth.py::catalog_depth.expected_count",
+      "module": "motif_depth.py",
+      "qual": "catalog_depth.expected_count",
+      "lineno": 41,
+      "end": 42,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "motif_depth.py::main",
+      "module": "motif_depth.py",
+      "qual": "main",
+      "lineno": 55,
+      "end": 73,
+      "n_body": 14,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "motifs.py::register",
+      "module": "motifs.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 16,
+      "n_body": 9,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "motifs.py::main",
+      "module": "motifs.py",
+      "qual": "main",
+      "lineno": 19,
+      "end": 81,
+      "n_body": 38,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "neighbours.py::_grouped_detailed_eligible",
+      "module": "neighbours.py",
+      "qual": "_grouped_detailed_eligible",
+      "lineno": 9,
+      "end": 15,
+      "n_body": 1,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "neighbours.py::register",
+      "module": "neighbours.py",
+      "qual": "register",
+      "lineno": 18,
+      "end": 115,
+      "n_body": 55,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "neighbours.py::_paired_input",
+      "module": "neighbours.py",
+      "qual": "_paired_input",
+      "lineno": 118,
+      "end": 182,
+      "n_body": 25,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "neighbours.py::main",
+      "module": "neighbours.py",
+      "qual": "main",
+      "lineno": 185,
+      "end": 1248,
+      "n_body": 155,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "neighbours.py::main.reference_selection",
+      "module": "neighbours.py",
+      "qual": "main.reference_selection",
+      "lineno": 359,
+      "end": 363,
+      "n_body": 3,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "neighbours.py::main.prepare",
+      "module": "neighbours.py",
+      "qual": "main.prepare",
+      "lineno": 373,
+      "end": 379,
+      "n_body": 2,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "neighbours.py::main.features",
+      "module": "neighbours.py",
+      "qual": "main.features",
+      "lineno": 485,
+      "end": 492,
+      "n_body": 3,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "neighbours.py::main.boundaries",
+      "module": "neighbours.py",
+      "qual": "main.boundaries",
+      "lineno": 521,
+      "end": 524,
+      "n_body": 2,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "neighbours.py::main.counts",
+      "module": "neighbours.py",
+      "qual": "main.counts",
+      "lineno": 525,
+      "end": 566,
+      "n_body": 9,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "neighbours.py::main.populations",
+      "module": "neighbours.py",
+      "qual": "main.populations",
+      "lineno": 567,
+      "end": 569,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "neighbours.py::main.consume_evidence",
+      "module": "neighbours.py",
+      "qual": "main.consume_evidence",
+      "lineno": 692,
+      "end": 700,
+      "n_body": 6,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "ordered_calls.py::register",
+      "module": "ordered_calls.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 17,
+      "n_body": 9,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "ordered_calls.py::fit_ordered_calls",
+      "module": "ordered_calls.py",
+      "qual": "fit_ordered_calls",
+      "lineno": 20,
+      "end": 90,
+      "n_body": 27,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "ordered_calls.py::main",
+      "module": "ordered_calls.py",
+      "qual": "main",
+      "lineno": 93,
+      "end": 118,
+      "n_body": 15,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "paired_labels.py::register",
+      "module": "paired_labels.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 14,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "paired_labels.py::main",
+      "module": "paired_labels.py",
+      "qual": "main",
+      "lineno": 17,
+      "end": 69,
+      "n_body": 33,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "paired_order.py::register",
+      "module": "paired_order.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 16,
+      "n_body": 6,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "paired_order.py::main",
+      "module": "paired_order.py",
+      "qual": "main",
+      "lineno": 19,
+      "end": 31,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "paired_score.py::register",
+      "module": "paired_score.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 14,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "paired_score.py::linked_first_scores",
+      "module": "paired_score.py",
+      "qual": "linked_first_scores",
+      "lineno": 17,
+      "end": 48,
+      "n_body": 13,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "paired_score.py::conditional_linked_calls",
+      "module": "paired_score.py",
+      "qual": "conditional_linked_calls",
+      "lineno": 51,
+      "end": 90,
+      "n_body": 12,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "paired_score.py::conditional_linked_calls.groups",
+      "module": "paired_score.py",
+      "qual": "conditional_linked_calls.groups",
+      "lineno": 56,
+      "end": 69,
+      "n_body": 6,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "paired_score.py::conditional_linked_calls.groups.select",
+      "module": "paired_score.py",
+      "qual": "conditional_linked_calls.groups.select",
+      "lineno": 60,
+      "end": 61,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "paired_score.py::main",
+      "module": "paired_score.py",
+      "qual": "main",
+      "lineno": 93,
+      "end": 149,
+      "n_body": 25,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "pgen.py::register",
+      "module": "pgen.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 20,
+      "n_body": 12,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "pgen.py::main",
+      "module": "pgen.py",
+      "qual": "main",
+      "lineno": 23,
+      "end": 187,
+      "n_body": 66,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "radius.py::register",
+      "module": "radius.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 22,
+      "n_body": 13,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "radius.py::main",
+      "module": "radius.py",
+      "qual": "main",
+      "lineno": 25,
+      "end": 144,
+      "n_body": 34,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_calls.py::register",
+      "module": "reference_calls.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 27,
+      "n_body": 17,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_calls.py::main",
+      "module": "reference_calls.py",
+      "qual": "main",
+      "lineno": 30,
+      "end": 125,
+      "n_body": 48,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_calls.py::_stem4",
+      "module": "reference_calls.py",
+      "qual": "_stem4",
+      "lineno": 128,
+      "end": 237,
+      "n_body": 50,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_calls.py::_stem4.prepare",
+      "module": "reference_calls.py",
+      "qual": "_stem4.prepare",
+      "lineno": 150,
+      "end": 155,
+      "n_body": 2,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_calls.py::_stem4_paired",
+      "module": "reference_calls.py",
+      "qual": "_stem4_paired",
+      "lineno": 241,
+      "end": 356,
+      "n_body": 51,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_calls.py::_stem4_paired.resolve",
+      "module": "reference_calls.py",
+      "qual": "_stem4_paired.resolve",
+      "lineno": 272,
+      "end": 278,
+      "n_body": 3,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_calls.py::_stem4_paired.score",
+      "module": "reference_calls.py",
+      "qual": "_stem4_paired.score",
+      "lineno": 279,
+      "end": 297,
+      "n_body": 7,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_confusion.py::register",
+      "module": "reference_confusion.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 16,
+      "n_body": 9,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_confusion.py::main",
+      "module": "reference_confusion.py",
+      "qual": "main",
+      "lineno": 19,
+      "end": 58,
+      "n_body": 19,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_density.py::register",
+      "module": "reference_density.py",
+      "qual": "register",
+      "lineno": 11,
+      "end": 28,
+      "n_body": 16,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_density.py::main",
+      "module": "reference_density.py",
+      "qual": "main",
+      "lineno": 31,
+      "end": 105,
+      "n_body": 40,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_pairing.py::register",
+      "module": "reference_pairing.py",
+      "qual": "register",
+      "lineno": 16,
+      "end": 29,
+      "n_body": 12,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_pairing.py::_communities",
+      "module": "reference_pairing.py",
+      "qual": "_communities",
+      "lineno": 32,
+      "end": 75,
+      "n_body": 20,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_pairing.py::pairing_tables",
+      "module": "reference_pairing.py",
+      "qual": "pairing_tables",
+      "lineno": 78,
+      "end": 126,
+      "n_body": 17,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_pairing.py::main",
+      "module": "reference_pairing.py",
+      "qual": "main",
+      "lineno": 129,
+      "end": 188,
+      "n_body": 30,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_profiles.py::register",
+      "module": "reference_profiles.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 17,
+      "n_body": 9,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_profiles.py::main",
+      "module": "reference_profiles.py",
+      "qual": "main",
+      "lineno": 20,
+      "end": 71,
+      "n_body": 31,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_profiles.py::main.freeze",
+      "module": "reference_profiles.py",
+      "qual": "main.freeze",
+      "lineno": 39,
+      "end": 41,
+      "n_body": 2,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_rule_scores.py::register",
+      "module": "reference_rule_scores.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 32,
+      "n_body": 17,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_rule_scores.py::main",
+      "module": "reference_rule_scores.py",
+      "qual": "main",
+      "lineno": 35,
+      "end": 371,
+      "n_body": 120,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_rule_scores.py::main.policy_freeze",
+      "module": "reference_rule_scores.py",
+      "qual": "main.policy_freeze",
+      "lineno": 92,
+      "end": 93,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_rule_scores.py::main.freeze",
+      "module": "reference_rule_scores.py",
+      "qual": "main.freeze",
+      "lineno": 112,
+      "end": 115,
+      "n_body": 2,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_rule_scores.py::main.component_freeze",
+      "module": "reference_rule_scores.py",
+      "qual": "main.component_freeze",
+      "lineno": 128,
+      "end": 129,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_rule_scores.py::main.resolve",
+      "module": "reference_rule_scores.py",
+      "qual": "main.resolve",
+      "lineno": 164,
+      "end": 175,
+      "n_body": 2,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_rule_scores.py::main.metadata",
+      "module": "reference_rule_scores.py",
+      "qual": "main.metadata",
+      "lineno": 187,
+      "end": 188,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_rule_scores.py::main.write_part",
+      "module": "reference_rule_scores.py",
+      "qual": "main.write_part",
+      "lineno": 209,
+      "end": 212,
+      "n_body": 3,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_rule_scores.py::main.export",
+      "module": "reference_rule_scores.py",
+      "qual": "main.export",
+      "lineno": 213,
+      "end": 224,
+      "n_body": 6,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_rule_scores.py::main.consume",
+      "module": "reference_rule_scores.py",
+      "qual": "main.consume",
+      "lineno": 225,
+      "end": 233,
+      "n_body": 4,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_rule_scores.py::main.stream_backend",
+      "module": "reference_rule_scores.py",
+      "qual": "main.stream_backend",
+      "lineno": 236,
+      "end": 237,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "reference_rule_scores.py::main.component_consume",
+      "module": "reference_rule_scores.py",
+      "qual": "main.component_consume",
+      "lineno": 283,
+      "end": 293,
+      "n_body": 8,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_exact.py::register",
+      "module": "repertoire_exact.py",
+      "qual": "register",
+      "lineno": 8,
+      "end": 44,
+      "n_body": 36,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_exact.py::_selection_options",
+      "module": "repertoire_exact.py",
+      "qual": "_selection_options",
+      "lineno": 48,
+      "end": 58,
+      "n_body": 6,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_exact.py::_source",
+      "module": "repertoire_exact.py",
+      "qual": "_source",
+      "lineno": 61,
+      "end": 72,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_exact.py::_functional_genes",
+      "module": "repertoire_exact.py",
+      "qual": "_functional_genes",
+      "lineno": 75,
+      "end": 84,
+      "n_body": 4,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_exact.py::_joint_pgen",
+      "module": "repertoire_exact.py",
+      "qual": "_joint_pgen",
+      "lineno": 87,
+      "end": 110,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_exact.py::_summaries",
+      "module": "repertoire_exact.py",
+      "qual": "_summaries",
+      "lineno": 113,
+      "end": 146,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_exact.py::_adjust_summary",
+      "module": "repertoire_exact.py",
+      "qual": "_adjust_summary",
+      "lineno": 149,
+      "end": 164,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_exact.py::main",
+      "module": "repertoire_exact.py",
+      "qual": "main",
+      "lineno": 167,
+      "end": 536,
+      "n_body": 187,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_reference.py::_genes",
+      "module": "repertoire_reference.py",
+      "qual": "_genes",
+      "lineno": 5,
+      "end": 15,
+      "n_body": 8,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_reference.py::_read_control",
+      "module": "repertoire_reference.py",
+      "qual": "_read_control",
+      "lineno": 17,
+      "end": 58,
+      "n_body": 10,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_reference.py::_observations",
+      "module": "repertoire_reference.py",
+      "qual": "_observations",
+      "lineno": 60,
+      "end": 78,
+      "n_body": 13,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_reference.py::main",
+      "module": "repertoire_reference.py",
+      "qual": "main",
+      "lineno": 80,
+      "end": 223,
+      "n_body": 76,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_reference.py::main.identities",
+      "module": "repertoire_reference.py",
+      "qual": "main.identities",
+      "lineno": 122,
+      "end": 122,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_reference.py::main.freeze",
+      "module": "repertoire_reference.py",
+      "qual": "main.freeze",
+      "lineno": 127,
+      "end": 127,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_reference.py::main.progress",
+      "module": "repertoire_reference.py",
+      "qual": "main.progress",
+      "lineno": 168,
+      "end": 169,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_reference.py::main.cohort_progress",
+      "module": "repertoire_reference.py",
+      "qual": "main.cohort_progress",
+      "lineno": 182,
+      "end": 183,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_report.py::register",
+      "module": "repertoire_report.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 13,
+      "n_body": 6,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_report.py::render",
+      "module": "repertoire_report.py",
+      "qual": "render",
+      "lineno": 16,
+      "end": 72,
+      "n_body": 18,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_report.py::main",
+      "module": "repertoire_report.py",
+      "qual": "main",
+      "lineno": 75,
+      "end": 79,
+      "n_body": 4,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_tcrnet.py::register",
+      "module": "repertoire_tcrnet.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 20,
+      "n_body": 14,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_tcrnet.py::main",
+      "module": "repertoire_tcrnet.py",
+      "qual": "main",
+      "lineno": 23,
+      "end": 90,
+      "n_body": 44,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_tcrnet.py::main.identities",
+      "module": "repertoire_tcrnet.py",
+      "qual": "main.identities",
+      "lineno": 44,
+      "end": 44,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "repertoire_tcrnet.py::main.freeze",
+      "module": "repertoire_tcrnet.py",
+      "qual": "main.freeze",
+      "lineno": 46,
+      "end": 46,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "rule_options.py::add_rule_options",
+      "module": "rule_options.py",
+      "qual": "add_rule_options",
+      "lineno": 30,
+      "end": 57,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "rule_options.py::resolve_matrix",
+      "module": "rule_options.py",
+      "qual": "resolve_matrix",
+      "lineno": 60,
+      "end": 77,
+      "n_body": 4,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::register",
+      "module": "score.py",
+      "qual": "register",
+      "lineno": 21,
+      "end": 89,
+      "n_body": 26,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_reference_keys",
+      "module": "score.py",
+      "qual": "_reference_keys",
+      "lineno": 92,
+      "end": 110,
+      "n_body": 11,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_declared_targets",
+      "module": "score.py",
+      "qual": "_declared_targets",
+      "lineno": 113,
+      "end": 118,
+      "n_body": 3,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_reference_catalogue",
+      "module": "score.py",
+      "qual": "_reference_catalogue",
+      "lineno": 121,
+      "end": 126,
+      "n_body": 2,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_catalogue",
+      "module": "score.py",
+      "qual": "_catalogue",
+      "lineno": 129,
+      "end": 176,
+      "n_body": 20,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_regional_corrections",
+      "module": "score.py",
+      "qual": "_regional_corrections",
+      "lineno": 177,
+      "end": 205,
+      "n_body": 6,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_experimental_distances",
+      "module": "score.py",
+      "qual": "_experimental_distances",
+      "lineno": 208,
+      "end": 235,
+      "n_body": 9,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_junction_codes",
+      "module": "score.py",
+      "qual": "_junction_codes",
+      "lineno": 238,
+      "end": 249,
+      "n_body": 3,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_coded",
+      "module": "score.py",
+      "qual": "_coded",
+      "lineno": 252,
+      "end": 256,
+      "n_body": 2,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_prior_penalties",
+      "module": "score.py",
+      "qual": "_prior_penalties",
+      "lineno": 259,
+      "end": 268,
+      "n_body": 6,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_endpoint_penalties",
+      "module": "score.py",
+      "qual": "_endpoint_penalties",
+      "lineno": 271,
+      "end": 290,
+      "n_body": 10,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_distance_blocks",
+      "module": "score.py",
+      "qual": "_distance_blocks",
+      "lineno": 293,
+      "end": 393,
+      "n_body": 27,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_source_exact_masks",
+      "module": "score.py",
+      "qual": "_source_exact_masks",
+      "lineno": 396,
+      "end": 418,
+      "n_body": 11,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_search_target_indices",
+      "module": "score.py",
+      "qual": "_search_target_indices",
+      "lineno": 421,
+      "end": 438,
+      "n_body": 11,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_background_probes",
+      "module": "score.py",
+      "qual": "_background_probes",
+      "lineno": 441,
+      "end": 451,
+      "n_body": 3,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_background_distances",
+      "module": "score.py",
+      "qual": "_background_distances",
+      "lineno": 454,
+      "end": 485,
+      "n_body": 9,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_finish_scores",
+      "module": "score.py",
+      "qual": "_finish_scores",
+      "lineno": 488,
+      "end": 501,
+      "n_body": 4,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_panel_channel",
+      "module": "score.py",
+      "qual": "_panel_channel",
+      "lineno": 504,
+      "end": 519,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_panel_bits",
+      "module": "score.py",
+      "qual": "_panel_bits",
+      "lineno": 522,
+      "end": 540,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::resolve_scoring_rule",
+      "module": "score.py",
+      "qual": "resolve_scoring_rule",
+      "lineno": 543,
+      "end": 618,
+      "n_body": 14,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_neighborhood_blocks",
+      "module": "score.py",
+      "qual": "_neighborhood_blocks",
+      "lineno": 621,
+      "end": 849,
+      "n_body": 30,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_neighborhood_blocks.reduce_part",
+      "module": "score.py",
+      "qual": "_neighborhood_blocks.reduce_part",
+      "lineno": 772,
+      "end": 783,
+      "n_body": 3,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_neighborhood_blocks.score_targets",
+      "module": "score.py",
+      "qual": "_neighborhood_blocks.score_targets",
+      "lineno": 812,
+      "end": 838,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_collect_neighborhood",
+      "module": "score.py",
+      "qual": "_collect_neighborhood",
+      "lineno": 852,
+      "end": 875,
+      "n_body": 8,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_paired_neighborhood_catalogues",
+      "module": "score.py",
+      "qual": "_paired_neighborhood_catalogues",
+      "lineno": 878,
+      "end": 887,
+      "n_body": 6,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_paired_neighborhood_components",
+      "module": "score.py",
+      "qual": "_paired_neighborhood_components",
+      "lineno": 890,
+      "end": 914,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_paired_neighborhood_components.lane_blocks",
+      "module": "score.py",
+      "qual": "_paired_neighborhood_components.lane_blocks",
+      "lineno": 898,
+      "end": 905,
+      "n_body": 2,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_combine_paired_neighborhood",
+      "module": "score.py",
+      "qual": "_combine_paired_neighborhood",
+      "lineno": 917,
+      "end": 923,
+      "n_body": 5,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_paired_neighborhood_blocks",
+      "module": "score.py",
+      "qual": "_paired_neighborhood_blocks",
+      "lineno": 926,
+      "end": 941,
+      "n_body": 1,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_winning_scores",
+      "module": "score.py",
+      "qual": "_winning_scores",
+      "lineno": 942,
+      "end": 952,
+      "n_body": 7,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_maxima_table",
+      "module": "score.py",
+      "qual": "_maxima_table",
+      "lineno": 955,
+      "end": 956,
+      "n_body": 1,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_call_table",
+      "module": "score.py",
+      "qual": "_call_table",
+      "lineno": 959,
+      "end": 996,
+      "n_body": 13,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_target_axis",
+      "module": "score.py",
+      "qual": "_target_axis",
+      "lineno": 999,
+      "end": 1004,
+      "n_body": 4,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_score_sources",
+      "module": "score.py",
+      "qual": "_score_sources",
+      "lineno": 1007,
+      "end": 1016,
+      "n_body": 6,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_score_binding",
+      "module": "score.py",
+      "qual": "_score_binding",
+      "lineno": 1019,
+      "end": 1081,
+      "n_body": 16,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::main",
+      "module": "score.py",
+      "qual": "main",
+      "lineno": 1084,
+      "end": 1368,
+      "n_body": 78,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::main.pool_weights",
+      "module": "score.py",
+      "qual": "main.pool_weights",
+      "lineno": 1241,
+      "end": 1243,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score.py::_all_valid",
+      "module": "score.py",
+      "qual": "_all_valid",
+      "lineno": 1371,
+      "end": 1375,
+      "n_body": 2,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score_policy.py::apply_reference_policy",
+      "module": "score_policy.py",
+      "qual": "apply_reference_policy",
+      "lineno": 20,
+      "end": 98,
+      "n_body": 25,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score_policy.py::apply_reference_policy.keys",
+      "module": "score_policy.py",
+      "qual": "apply_reference_policy.keys",
+      "lineno": 47,
+      "end": 49,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score_policy.py::apply_reference_policy.component",
+      "module": "score_policy.py",
+      "qual": "apply_reference_policy.component",
+      "lineno": 58,
+      "end": 59,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score_policy.py::register",
+      "module": "score_policy.py",
+      "qual": "register",
+      "lineno": 101,
+      "end": 107,
+      "n_body": 6,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score_policy.py::main",
+      "module": "score_policy.py",
+      "qual": "main",
+      "lineno": 110,
+      "end": 138,
+      "n_body": 19,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score_targets.py::register",
+      "module": "score_targets.py",
+      "qual": "register",
+      "lineno": 18,
+      "end": 64,
+      "n_body": 13,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score_targets.py::main",
+      "module": "score_targets.py",
+      "qual": "main",
+      "lineno": 67,
+      "end": 174,
+      "n_body": 41,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "score_targets.py::main.finite",
+      "module": "score_targets.py",
+      "qual": "main.finite",
+      "lineno": 154,
+      "end": 155,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "search.py::register",
+      "module": "search.py",
+      "qual": "register",
+      "lineno": 17,
+      "end": 42,
+      "n_body": 17,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "search.py::_sequences",
+      "module": "search.py",
+      "qual": "_sequences",
+      "lineno": 45,
+      "end": 60,
+      "n_body": 9,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "search.py::_positional_scores",
+      "module": "search.py",
+      "qual": "_positional_scores",
+      "lineno": 63,
+      "end": 113,
+      "n_body": 18,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "search.py::main",
+      "module": "search.py",
+      "qual": "main",
+      "lineno": 116,
+      "end": 333,
+      "n_body": 48,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "search.py::main.accepted",
+      "module": "search.py",
+      "qual": "main.accepted",
+      "lineno": 187,
+      "end": 192,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "structure.py::reference_groups",
+      "module": "structure.py",
+      "qual": "reference_groups",
+      "lineno": 7,
+      "end": 21,
+      "n_body": 4,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "structure.py::register",
+      "module": "structure.py",
+      "qual": "register",
+      "lineno": 24,
+      "end": 49,
+      "n_body": 22,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "structure.py::main",
+      "module": "structure.py",
+      "qual": "main",
+      "lineno": 52,
+      "end": 565,
+      "n_body": 105,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "structure.py::main.mark",
+      "module": "structure.py",
+      "qual": "main.mark",
+      "lineno": 76,
+      "end": 80,
+      "n_body": 4,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "structure.py::main.names",
+      "module": "structure.py",
+      "qual": "main.names",
+      "lineno": 373,
+      "end": 375,
+      "n_body": 1,
+      "is_method": true,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "support.py::register",
+      "module": "support.py",
+      "qual": "register",
+      "lineno": 7,
+      "end": 15,
+      "n_body": 8,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    },
+    {
+      "id": "support.py::main",
+      "module": "support.py",
+      "qual": "main",
+      "lineno": 18,
+      "end": 48,
+      "n_body": 17,
+      "is_method": false,
+      "assessed": true,
+      "depth": "body",
+      "notes": "full body assessment round 2026-12-12"
+    }
+  ],
+  "edges": [
+    {
+      "caller": "__main__.py::_cmd_update",
+      "callee": "__main__.py::__getattr__",
+      "lineno": 60
+    },
+    {
+      "caller": "__main__.py::_cmd_update",
+      "callee": "__main__.py::_prepare_reference",
+      "lineno": 66
+    },
+    {
+      "caller": "__main__.py::_cmd_index",
+      "callee": "__main__.py::_prepare_reference",
+      "lineno": 87
+    },
+    {
+      "caller": "__main__.py::_cmd_index",
+      "callee": "__main__.py::__getattr__",
+      "lineno": 85
+    },
+    {
+      "caller": "__main__.py::_cmd_match",
+      "callee": "__main__.py::__getattr__",
+      "lineno": 163
+    },
+    {
+      "caller": "__main__.py::_cmd_match",
+      "callee": "__main__.py::_resolve_params",
+      "lineno": 164
+    },
+    {
+      "caller": "__main__.py::_cmd_match",
+      "callee": "__main__.py::__getattr__",
+      "lineno": 162
+    },
+    {
+      "caller": "__main__.py::_cmd_match",
+      "callee": "__main__.py::_peak_rss_gb",
+      "lineno": 376
+    },
+    {
+      "caller": "__main__.py::_cmd_match",
+      "callee": "__main__.py::_flat_table",
+      "lineno": 318
+    },
+    {
+      "caller": "__main__.py::_cmd_precursor",
+      "callee": "__main__.py::__getattr__",
+      "lineno": 421
+    },
+    {
+      "caller": "__main__.py::_cmd_precursor",
+      "callee": "__main__.py::_peak_rss_gb",
+      "lineno": 494
+    },
+    {
+      "caller": "__main__.py::subcommands",
+      "callee": "__main__.py::build_parser",
+      "lineno": 1048
+    },
+    {
+      "caller": "__main__.py::main",
+      "callee": "__main__.py::build_parser",
+      "lineno": 1060
+    },
+    {
+      "caller": "background.py::main",
+      "callee": "background.py::_declare",
+      "lineno": 109
+    },
+    {
+      "caller": "background.py::main",
+      "callee": "background.py::_draw",
+      "lineno": 112
+    },
+    {
+      "caller": "bet.py::main",
+      "callee": "bet.py::_single_v",
+      "lineno": 130
+    },
+    {
+      "caller": "bet.py::main",
+      "callee": "bet.py::_single_v",
+      "lineno": 129
+    },
+    {
+      "caller": "bet.py::main",
+      "callee": "bet.py::_single_v",
+      "lineno": 158
+    },
+    {
+      "caller": "bet.py::main",
+      "callee": "bet.py::_repertoire_strata",
+      "lineno": 139
+    },
+    {
+      "caller": "bet.py::main",
+      "callee": "bet.py::_repertoire_strata",
+      "lineno": 170
+    },
+    {
+      "caller": "blast.py::main",
+      "callee": "blast.py::_source",
+      "lineno": 137
+    },
+    {
+      "caller": "blast.py::main",
+      "callee": "blast.py::_source",
+      "lineno": 138
+    },
+    {
+      "caller": "blast.py::main",
+      "callee": "blast.py::_calibrate",
+      "lineno": 139
+    },
+    {
+      "caller": "blast.py::main",
+      "callee": "blast.py::_write_calls",
+      "lineno": 146
+    },
+    {
+      "caller": "calibration.py::pipeline_binding",
+      "callee": "calibration.py::paired_call_event",
+      "lineno": 119
+    },
+    {
+      "caller": "calibration.py::pipeline_binding",
+      "callee": "calibration.py::paired_pipeline_sources",
+      "lineno": 121
+    },
+    {
+      "caller": "calibration.py::apply_calibration",
+      "callee": "calibration.py::pipeline_binding",
+      "lineno": 146
+    },
+    {
+      "caller": "calibration.py::apply_calibration",
+      "callee": "calibration.py::_bound_score_columns",
+      "lineno": 148
+    },
+    {
+      "caller": "calibration.py::apply_main",
+      "callee": "calibration.py::apply_calibration",
+      "lineno": 197
+    },
+    {
+      "caller": "calibration.py::apply_main",
+      "callee": "calibration.py::null_tail_probabilities",
+      "lineno": 204
+    },
+    {
+      "caller": "calibration.py::main",
+      "callee": "calibration.py::operating_points",
+      "lineno": 341
+    },
+    {
+      "caller": "calibration.py::main",
+      "callee": "calibration.py::pipeline_binding",
+      "lineno": 336
+    },
+    {
+      "caller": "calibration.py::main",
+      "callee": "calibration.py::_bound_score_columns",
+      "lineno": 337
+    },
+    {
+      "caller": "cohort.py::run",
+      "callee": "cohort.py::_airr",
+      "lineno": 97
+    },
+    {
+      "caller": "competitive.py::mouse_paired_main",
+      "callee": "competitive.py::paired_main",
+      "lineno": 52
+    },
+    {
+      "caller": "competitive.py::assay_main",
+      "callee": "competitive.py::_output",
+      "lineno": 104
+    },
+    {
+      "caller": "competitive.py::assay_main",
+      "callee": "competitive.py::_read",
+      "lineno": 93
+    },
+    {
+      "caller": "competitive.py::_motifs_from_paired_reference",
+      "callee": "competitive.py::_read",
+      "lineno": 114
+    },
+    {
+      "caller": "competitive.py::paired_main",
+      "callee": "competitive.py::_read",
+      "lineno": 147
+    },
+    {
+      "caller": "competitive.py::paired_main",
+      "callee": "competitive.py::_read",
+      "lineno": 149
+    },
+    {
+      "caller": "competitive.py::paired_main",
+      "callee": "competitive.py::_output",
+      "lineno": 175
+    },
+    {
+      "caller": "competitive.py::paired_main",
+      "callee": "competitive.py::_motifs_from_paired_reference",
+      "lineno": 165
+    },
+    {
+      "caller": "control_calibration.py::main",
+      "callee": "control_calibration.py::_scores",
+      "lineno": 127
+    },
+    {
+      "caller": "control_calibration.py::main",
+      "callee": "control_calibration.py::_scores",
+      "lineno": 148
+    },
+    {
+      "caller": "coverage.py::register",
+      "callee": "coverage.py::add_graph_options",
+      "lineno": 15
+    },
+    {
+      "caller": "coverage.py::main",
+      "callee": "coverage.py::_main",
+      "lineno": 47
+    },
+    {
+      "caller": "coverage.py::_main",
+      "callee": "coverage.py::validate_options",
+      "lineno": 66
+    },
+    {
+      "caller": "database.py::main",
+      "callee": "database.py::prepare",
+      "lineno": 116
+    },
+    {
+      "caller": "database.py::main",
+      "callee": "database.py::exact_clonotypes",
+      "lineno": 143
+    },
+    {
+      "caller": "database.py::main",
+      "callee": "database.py::prepare",
+      "lineno": 119
+    },
+    {
+      "caller": "diagnostics.py::main",
+      "callee": "structure.py::main",
+      "lineno": 28
+    },
+    {
+      "caller": "diagnostics.py::main",
+      "callee": "coverage.py::validate_options",
+      "lineno": 26
+    },
+    {
+      "caller": "diagnostics.py::main",
+      "callee": "coverage.py::main",
+      "lineno": 30
+    },
+    {
+      "caller": "dist.py::main",
+      "callee": "dist.py::_receptors",
+      "lineno": 85
+    },
+    {
+      "caller": "dist.py::main",
+      "callee": "dist.py::_receptors",
+      "lineno": 86
+    },
+    {
+      "caller": "epitope.py::load_reference",
+      "callee": "epitope.py::pool_epitopes",
+      "lineno": 61
+    },
+    {
+      "caller": "evalue.py::main",
+      "callee": "evalue.py::_junctions",
+      "lineno": 83
+    },
+    {
+      "caller": "evalue.py::main",
+      "callee": "evalue.py::_junctions",
+      "lineno": 84
+    },
+    {
+      "caller": "evalue.py::main",
+      "callee": "evalue.py::_junctions",
+      "lineno": 85
+    },
+    {
+      "caller": "first_hit.py::main",
+      "callee": "first_hit.py::_control",
+      "lineno": 131
+    },
+    {
+      "caller": "first_hit.py::main",
+      "callee": "first_hit.py::_digest",
+      "lineno": 245
+    },
+    {
+      "caller": "first_hit.py::main",
+      "callee": "first_hit.py::_digest",
+      "lineno": 246
+    },
+    {
+      "caller": "matrix_scale.py::main",
+      "callee": "matrix_scale.py::composition",
+      "lineno": 67
+    },
+    {
+      "caller": "matrix_scale.py::main",
+      "callee": "matrix_scale.py::_scores",
+      "lineno": 73
+    },
+    {
+      "caller": "matrix_scale.py::main",
+      "callee": "matrix_scale.py::_write_costs",
+      "lineno": 95
+    },
+    {
+      "caller": "motif_depth.py::main",
+      "callee": "motif_depth.py::catalog_depth",
+      "lineno": 64
+    },
+    {
+      "caller": "neighbours.py::main",
+      "callee": "neighbours.py::_paired_input",
+      "lineno": 348
+    },
+    {
+      "caller": "neighbours.py::main",
+      "callee": "neighbours.py::_grouped_detailed_eligible",
+      "lineno": 640
+    },
+    {
+      "caller": "ordered_calls.py::main",
+      "callee": "ordered_calls.py::fit_ordered_calls",
+      "lineno": 106
+    },
+    {
+      "caller": "paired_score.py::conditional_linked_calls",
+      "callee": "paired_score.py::linked_first_scores",
+      "lineno": 76
+    },
+    {
+      "caller": "paired_score.py::main",
+      "callee": "paired_score.py::linked_first_scores",
+      "lineno": 121
+    },
+    {
+      "caller": "paired_score.py::main",
+      "callee": "paired_score.py::conditional_linked_calls",
+      "lineno": 134
+    },
+    {
+      "caller": "reference_calls.py::main",
+      "callee": "reference_calls.py::_stem4_paired",
+      "lineno": 65
+    },
+    {
+      "caller": "reference_calls.py::main",
+      "callee": "reference_calls.py::_stem4",
+      "lineno": 75
+    },
+    {
+      "caller": "reference_pairing.py::main",
+      "callee": "reference_pairing.py::pairing_tables",
+      "lineno": 171
+    },
+    {
+      "caller": "reference_pairing.py::main",
+      "callee": "reference_pairing.py::_communities",
+      "lineno": 151
+    },
+    {
+      "caller": "repertoire_exact.py::main",
+      "callee": "repertoire_exact.py::_functional_genes",
+      "lineno": 315
+    },
+    {
+      "caller": "repertoire_exact.py::main",
+      "callee": "repertoire_exact.py::_source",
+      "lineno": 366
+    },
+    {
+      "caller": "repertoire_exact.py::main",
+      "callee": "repertoire_exact.py::_source",
+      "lineno": 408
+    },
+    {
+      "caller": "repertoire_exact.py::main",
+      "callee": "repertoire_exact.py::_selection_options",
+      "lineno": 307
+    },
+    {
+      "caller": "repertoire_exact.py::main",
+      "callee": "repertoire_exact.py::_joint_pgen",
+      "lineno": 354
+    },
+    {
+      "caller": "repertoire_exact.py::main",
+      "callee": "repertoire_exact.py::_summaries",
+      "lineno": 478
+    },
+    {
+      "caller": "repertoire_exact.py::main",
+      "callee": "repertoire_exact.py::_adjust_summary",
+      "lineno": 479
+    },
+    {
+      "caller": "repertoire_exact.py::main",
+      "callee": "repertoire_exact.py::_summaries",
+      "lineno": 471
+    },
+    {
+      "caller": "repertoire_exact.py::main",
+      "callee": "repertoire_exact.py::_adjust_summary",
+      "lineno": 472
+    },
+    {
+      "caller": "repertoire_reference.py::_observations",
+      "callee": "repertoire_reference.py::_genes",
+      "lineno": 68
+    },
+    {
+      "caller": "repertoire_reference.py::main",
+      "callee": "repertoire_reference.py::_read_control",
+      "lineno": 145
+    },
+    {
+      "caller": "repertoire_reference.py::main",
+      "callee": "repertoire_reference.py::_genes",
+      "lineno": 151
+    },
+    {
+      "caller": "repertoire_reference.py::main",
+      "callee": "repertoire_reference.py::_observations",
+      "lineno": 167
+    },
+    {
+      "caller": "repertoire_reference.py::main",
+      "callee": "repertoire_reference.py::_genes",
+      "lineno": 148
+    },
+    {
+      "caller": "repertoire_report.py::main",
+      "callee": "repertoire_report.py::render",
+      "lineno": 79
+    },
+    {
+      "caller": "score.py::_reference_catalogue",
+      "callee": "score.py::_reference_keys",
+      "lineno": 123
+    },
+    {
+      "caller": "score.py::_reference_catalogue",
+      "callee": "score.py::_catalogue",
+      "lineno": 124
+    },
+    {
+      "caller": "score.py::_catalogue",
+      "callee": "score.py::_declared_targets",
+      "lineno": 138
+    },
+    {
+      "caller": "score.py::_distance_blocks",
+      "callee": "score.py::_regional_corrections",
+      "lineno": 321
+    },
+    {
+      "caller": "score.py::_distance_blocks",
+      "callee": "score.py::_endpoint_penalties",
+      "lineno": 340
+    },
+    {
+      "caller": "score.py::_distance_blocks",
+      "callee": "score.py::_junction_codes",
+      "lineno": 351
+    },
+    {
+      "caller": "score.py::_distance_blocks",
+      "callee": "score.py::_experimental_distances",
+      "lineno": 374
+    },
+    {
+      "caller": "score.py::_distance_blocks",
+      "callee": "score.py::_coded",
+      "lineno": 381
+    },
+    {
+      "caller": "score.py::_distance_blocks",
+      "callee": "score.py::_endpoint_penalties",
+      "lineno": 369
+    },
+    {
+      "caller": "score.py::_source_exact_masks",
+      "callee": "score.py::_reference_catalogue",
+      "lineno": 404
+    },
+    {
+      "caller": "score.py::_background_distances",
+      "callee": "score.py::_distance_blocks",
+      "lineno": 476
+    },
+    {
+      "caller": "score.py::_panel_bits",
+      "callee": "score.py::_panel_channel",
+      "lineno": 536
+    },
+    {
+      "caller": "score.py::_panel_bits",
+      "callee": "score.py::_panel_channel",
+      "lineno": 537
+    },
+    {
+      "caller": "score.py::resolve_scoring_rule",
+      "callee": "score.py::_prior_penalties",
+      "lineno": 598
+    },
+    {
+      "caller": "score.py::_neighborhood_blocks",
+      "callee": "score.py::_distance_blocks",
+      "lineno": 767
+    },
+    {
+      "caller": "score.py::_neighborhood_blocks",
+      "callee": "score.py::_junction_codes",
+      "lineno": 682
+    },
+    {
+      "caller": "score.py::_neighborhood_blocks",
+      "callee": "score.py::_coded",
+      "lineno": 684
+    },
+    {
+      "caller": "score.py::_neighborhood_blocks",
+      "callee": "score.py::_background_distances",
+      "lineno": 716
+    },
+    {
+      "caller": "score.py::_neighborhood_blocks",
+      "callee": "score.py::_panel_bits",
+      "lineno": 728
+    },
+    {
+      "caller": "score.py::_neighborhood_blocks",
+      "callee": "score.py::_background_probes",
+      "lineno": 718
+    },
+    {
+      "caller": "score.py::_neighborhood_blocks",
+      "callee": "score.py::_finish_scores",
+      "lineno": 849
+    },
+    {
+      "caller": "score.py::_neighborhood_blocks",
+      "callee": "score.py::_finish_scores",
+      "lineno": 797
+    },
+    {
+      "caller": "score.py::_collect_neighborhood",
+      "callee": "score.py::_winning_scores",
+      "lineno": 863
+    },
+    {
+      "caller": "score.py::_collect_neighborhood",
+      "callee": "score.py::_call_table",
+      "lineno": 874
+    },
+    {
+      "caller": "score.py::_paired_neighborhood_catalogues",
+      "callee": "score.py::_reference_keys",
+      "lineno": 882
+    },
+    {
+      "caller": "score.py::_paired_neighborhood_catalogues",
+      "callee": "score.py::_catalogue",
+      "lineno": 886
+    },
+    {
+      "caller": "score.py::_paired_neighborhood_catalogues",
+      "callee": "score.py::_declared_targets",
+      "lineno": 883
+    },
+    {
+      "caller": "score.py::_paired_neighborhood_components",
+      "callee": "score.py::_neighborhood_blocks",
+      "lineno": 900
+    },
+    {
+      "caller": "score.py::_paired_neighborhood_components.lane_blocks",
+      "callee": "score.py::_neighborhood_blocks",
+      "lineno": 900
+    },
+    {
+      "caller": "score.py::_paired_neighborhood_blocks",
+      "callee": "score.py::_paired_neighborhood_components",
+      "lineno": 928
+    },
+    {
+      "caller": "score.py::_paired_neighborhood_blocks",
+      "callee": "score.py::_combine_paired_neighborhood",
+      "lineno": 932
+    },
+    {
+      "caller": "score.py::_maxima_table",
+      "callee": "score.py::_call_table",
+      "lineno": 956
+    },
+    {
+      "caller": "score.py::_maxima_table",
+      "callee": "score.py::_winning_scores",
+      "lineno": 956
+    },
+    {
+      "caller": "score.py::_score_binding",
+      "callee": "score.py::_score_sources",
+      "lineno": 1080
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::resolve_scoring_rule",
+      "lineno": 1149
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_target_axis",
+      "lineno": 1208
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_score_binding",
+      "lineno": 1293
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_all_valid",
+      "lineno": 1187
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_paired_neighborhood_catalogues",
+      "lineno": 1189
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_search_target_indices",
+      "lineno": 1207
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_paired_neighborhood_blocks",
+      "lineno": 1227
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_collect_neighborhood",
+      "lineno": 1231
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_neighborhood_blocks",
+      "lineno": 1245
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_collect_neighborhood",
+      "lineno": 1257
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_reference_keys",
+      "lineno": 1192
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_catalogue",
+      "lineno": 1193
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_reference_catalogue",
+      "lineno": 1196
+    },
+    {
+      "caller": "score.py::main",
+      "callee": "score.py::_source_exact_masks",
+      "lineno": 1233
+    },
+    {
+      "caller": "score_policy.py::main",
+      "callee": "score_policy.py::apply_reference_policy",
+      "lineno": 124
+    },
+    {
+      "caller": "search.py::main",
+      "callee": "search.py::_sequences",
+      "lineno": 131
+    },
+    {
+      "caller": "search.py::main",
+      "callee": "search.py::_sequences",
+      "lineno": 132
+    },
+    {
+      "caller": "search.py::main",
+      "callee": "search.py::_positional_scores",
+      "lineno": 238
+    },
+    {
+      "caller": "structure.py::main",
+      "callee": "structure.py::reference_groups",
+      "lineno": 163
+    }
+  ],
+  "assessment_complete": true,
+  "body_assessed": 248
+}
