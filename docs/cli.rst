@@ -3082,13 +3082,13 @@ what a panel of a few comparable targets wants. With it, the decision is a poste
 which is what an open-set search over a catalogue of thousands of unequally studied
 targets wants. Which is appropriate is a property of the lane, so neither is a default.
 
-A reference count is not a prevalence, and on a declared panel the two can point opposite
-ways. Of the three MART-1-family and HCV targets in the ELAGIGILTV / LLLGIGILV /
-LLWNGPMAV co-staining panel, the assay itself holds 898, 233 and 87 human TRB constructs,
-while the rest of VDJdb holds 1,103, 1 and 24,689 independent keys for the same three
-peptides. Taking either count for the other target's prevalence would be an error of two
-orders of magnitude, so state the prior only where the reference population is genuinely
-a sample of what is seen.
+In the HLA-A*02:01 co-staining panel, 898 human TRB constructs carried the MART-1
+analogue ELAGIGILTV label, 233 the BST-2 peptide LLLGIGILV and 87 the yellow fever
+virus NS4B peptide LLWNGPMAV. After excluding cohort junctions, the independent VDJdb
+catalogue contained 1,103, 1 and 24,689 keys for those targets, respectively. These
+counts describe different sampling populations. A catalogue-share prior applies when
+the catalogue represents the population being queried.
+
 
 One-versus-many panel evidence
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -3100,17 +3100,20 @@ V identity, each a Dirichlet(1/2) smoothed log-odds in bits, summed at unit weig
 because both are already bits. CDR3 positions are indexed from both ends of the trimmed
 junction, so junctions of unequal length share their conserved flanks.
 
-Every reference record carrying the query's own junction is withdrawn from every
-profile before the query is scored, at its exact multiplicity in each target. The hit
-list and the profile therefore exclude the same records, and nothing else about the
-reference population changes.
+The declared reference panel fixes the residue counts and V-gene vocabulary for all
+queries. A V gene absent from the reference contributes zero bits. Exact-hit filtering
+acts on the distance hit list. If the panel contains the assayed constructs, their
+contributions to the fixed profiles are part of the panel’s reference exposure.
+The historical panel-evidence comparisons at commit ``1a91f858`` withdrew matching junctions
+from each query’s profiles. Their archived manifests identify that scoring rule.
 
-The statistic is one-versus-many, so it is meaningful only against a declared panel and
-only for the decision of *which* target. It is measured to help where the panel's
-targets are mutually confusable and their references are scarce, and to cost accuracy
-where the targets are already well separated by distance and backed by large independent
-reference pools. It is therefore an explicit setting and not a default, and it does not
-belong in a per-target score read as a binder ranking.
+Panel evidence is an optional assignment rule. On the declared three-target
+co-staining panel the fixed profiles assigned 903 of 1,218 constructs correctly,
+compared with 853 under the previous profile rule on the same inputs. Both
+configurations used exact-hit filtering and the uncentred distance score. The
+TCRvdb validation analysis uses the primary distance and enrichment score with
+panel evidence off. The software audit gives the matched assignment and
+validation results for both profile rules.
 
 ``vdjmatch blast`` reports the winning label for each query of such a run, with its
 E-value against a matched null source and its abstention when the evidence does not

@@ -92,8 +92,8 @@ def register(subparsers):
     parser.add_argument("--panel-evidence", action="store_true",
                         help="Add one-versus-many reference evidence against the rest of the "
                              "declared panel: CDR3 position residues and V identity, each a "
-                             "Jeffreys-smoothed log-odds in bits summed at unit weight, with "
-                             "the query's own junction withdrawn from every profile")
+                             "Jeffreys-smoothed log-odds in bits summed at unit weight, using "
+                             "fixed reference profiles for all queries")
     parser.add_argument("--paired-marginals", action="store_true",
                         help="Add one-third same-target marginal support to the paired neighborhood score")
     parser.add_argument("--threads", type=cpu_budget, default="0")
@@ -356,15 +356,16 @@ def main(args):
             "definition": "log2(target reference records / all declared reference records)",
         }
     if getattr(args, "panel_evidence", False):
-        from ..evalue.panel_evidence import ALPHA, SPAN, TRIM
+        from ..evalue import panel_evidence
 
         binding["competitive_rule"]["panel_evidence"] = {
             "channels": ["cdr3-position-residue", "v-identity"],
             "statistic": "one-versus-many log-odds against the rest of the declared panel",
-            "unit": "bits", "prior": f"Dirichlet({ALPHA}) per category",
-            "span": SPAN, "junction_trim": list(TRIM),
-            "withdrawal": "every reference carrying the query's own junction, per target",
+            "unit": "bits", "prior": f"Dirichlet({panel_evidence.ALPHA}) per category",
+            "span": panel_evidence.SPAN, "junction_trim": list(panel_evidence.TRIM),
+            "withdrawal": "none", "vocabulary": "declared reference panel",
         }
+        binding["score_sources_sha256"][panel_evidence.__name__] = sha256(Path(panel_evidence.__file__))
     if search_targets is not None:
         binding["competitive_rule"]["target_scope"] = "explicit-pmhc"
     (out / "manifest.json").write_text(json.dumps({

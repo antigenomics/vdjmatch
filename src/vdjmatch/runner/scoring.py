@@ -442,9 +442,8 @@ def _panel_bits(queries, fixed, groups, locus):
     """One-versus-many reference evidence in bits, summed over chains and channels.
 
     The declared panel is what the targets are, so the statistic is each target's
-    reference composition against the rest of the declared panel's. The query's own
-    junction is withdrawn from every profile first, which is the benchmark hit-list
-    exclusion carried into the model rather than stopping at the hit list.
+    reference composition against the rest of the declared panel's. The same reference
+    profiles score all queries, including those with exact reference hits.
     """
     import numpy as np
 

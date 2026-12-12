@@ -1,11 +1,4 @@
-"""One-versus-many panel evidence: the statistic, and the withdrawal it rests on.
-
-A declared panel asks which of these targets, so the evidence for a target is its
-reference population's composition against the rest of the panel's. These tests pin the
-unit (bits), the prior (Jeffreys), the direction, and the one property that makes the
-channel admissible in a benchmark: a construct never contributes to the profile that
-scores it.
-"""
+"""Check fixed panel composition, positional encoding and Jeffreys-smoothed evidence in bits."""
 from __future__ import annotations
 
 import numpy as np
@@ -46,28 +39,15 @@ def test_a_target_whose_references_carry_the_query_motif_wins_the_bits():
     assert bits[0, 0] > 0 > bits[0, 1]
 
 
-def test_withdrawing_the_query_equals_deleting_its_reference_row():
-    references = _junctions(90, AA, seed=7)
-    groups = [np.arange(0, 40), np.arange(40, 70), np.arange(70, 90)]
-    values = [f"TRBV{1 + i % 11}*01" for i in range(90)]
-    held = panel_evidence([references[12]], references, groups,
-                          query_values=[values[12]], reference_values=values)
-    shrunk = [np.arange(0, 39), np.arange(39, 69), np.arange(69, 89)]
-    absent = panel_evidence([references[12]], references[:12] + references[13:], shrunk,
-                            query_values=[values[12]], reference_values=values[:12] + values[13:])
-    assert np.allclose(held, absent)
-
-
-def test_a_duplicated_query_junction_is_withdrawn_at_its_full_multiplicity():
-    references = _junctions(40, AA, seed=9)
-    references[5] = references[0]
-    references[30] = references[0]
-    groups = [np.arange(0, 20), np.arange(20, 40)]
-    held = panel_evidence([references[0]], references, groups)
-    keep = [i for i in range(40) if i not in (0, 5, 30)]
-    absent = panel_evidence([references[0]], [references[i] for i in keep],
-                            [np.arange(0, 18), np.arange(18, 37)])
-    assert np.allclose(held, absent)
+def test_exact_hits_and_repeated_declarations_stay_in_the_fixed_profiles():
+    references = ["CASWYF", "CASDYF", "CASWYF"]
+    groups = [[0, 0, 1], [1, 2]]
+    # The same reference may occur twice under one target and also under another.
+    bits = panel_evidence(["CASWYF", "CASDYF"], references, groups)
+    expected = np.log2((2 + ALPHA) / (3 + 20 * ALPHA) / ((1 + ALPHA) / (2 + 20 * ALPHA)))
+    assert bits[0] == pytest.approx([expected, -expected])
+    # Changing trimmed-away residues preserves the features but removes the exact junction hit.
+    assert bits[0] == pytest.approx(panel_evidence(["CARWYF"], references, groups)[0])
 
 
 def test_a_query_absent_from_the_panel_keeps_the_whole_reference():
@@ -84,18 +64,18 @@ def test_an_empty_panel_or_an_unindexable_query_yields_no_evidence():
     assert panel_evidence(["CAS"], _junctions(10, AA), [np.arange(10)]) == pytest.approx(0.0)
 
 
-def test_the_v_channel_withdraws_the_records_own_gene_not_the_querys():
-    # The withdrawn records share the query's junction but not its V gene, so the
-    # channel has to take each record out of the category it actually occupies.
-    references = _junctions(30, AA, seed=13)
-    references[0] = references[1]
-    values = ["TRBV7-9*01"] + ["TRBV20-1*01"] * 29
-    groups = [np.arange(0, 15), np.arange(15, 30)]
-    held = panel_evidence([references[0]], references, groups,
-                          query_values=["TRBV7-9*01"], reference_values=values)
-    absent = panel_evidence([references[0]], references[2:], [np.arange(0, 13), np.arange(13, 28)],
-                            query_values=["TRBV7-9*01"], reference_values=values[2:])
-    assert np.allclose(held, absent)
+def test_v_profile_uses_only_the_reference_vocabulary_for_every_query():
+    references = ["CAS", "CAS", "CAS"]
+    groups = [[0, 1], [2]]
+    query = ["CAS", "CAR", "CAT"]
+    scores = panel_evidence(query, references, groups, query_values=["V1", "V1", "V3"],
+                            reference_values=["V1", "V1", "V2"])
+    expected = np.log2((2 + ALPHA) / (2 + 2 * ALPHA) / (ALPHA / (1 + 2 * ALPHA)))
+    assert scores[:2] == pytest.approx(np.array([[expected, -expected]] * 2))
+    assert np.all(scores[2] == 0)
+    alone = panel_evidence(query[:1], references, groups, query_values=["V1"],
+                           reference_values=["V1", "V1", "V2"])
+    np.testing.assert_array_equal(alone[0], scores[0])
 
 
 def test_evidence_is_a_jeffreys_smoothed_log_odds_in_bits():
@@ -103,7 +83,5 @@ def test_evidence_is_a_jeffreys_smoothed_log_odds_in_bits():
     references = ["CASWYF", "CASDYF"]
     groups = [np.array([0]), np.array([1])]
     bits = panel_evidence(["CASWYF"], references, groups)
-    # The query's own record is withdrawn, so target 0 has an empty profile and target 1
-    # holds one D at the position; both sides are the prior over the alphabet.
-    expected = np.log2(ALPHA / (20 * ALPHA)) - np.log2(ALPHA / (1 + 20 * ALPHA))
-    assert bits[0, 0] == pytest.approx(expected)
+    expected = np.log2((1 + ALPHA) / ALPHA)
+    assert bits[0] == pytest.approx([expected, -expected])
