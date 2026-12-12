@@ -2897,9 +2897,9 @@ only pairs at most that far apart, with no radius keeping the whole plane. Queri
 are streamed in blocks sized so one distance plane stays bounded whatever the
 reference size, and each block is a single native batch.
 
-Starting with 1.5.0, omitting ``--score-matrix`` uses VDJAM. To reproduce
-a distance table generated with an explicit cost table, supply it as a
-three-column ``aa.1 aa.2 cost`` file to ``--score-matrix``.
+Omitting ``--score-matrix`` uses the empirical ``vdjam`` table. To use the
+codon-derived table for the selected species and chain, pass
+``--score-matrix rearrangement``.
 
 Distances are reported in the deployed unit, where one maximal substitution costs
 4, **whatever table ``--score-matrix`` names**. The graded ``vdjam`` table puts a
