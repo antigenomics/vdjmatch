@@ -26,7 +26,7 @@ release an unpinned run resolves.
 
    $ vdjmatch --version
    vdjmatch 1.6.1
-     seqtree 1.5.1
+     seqtree 1.5.2
      vdjtools 5.9.3
      arda-mapper 2.38.8
      polars 1.41.2

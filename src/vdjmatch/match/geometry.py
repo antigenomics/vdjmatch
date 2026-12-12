@@ -412,12 +412,8 @@ def _substitution_costs(alphabet='full', matrix='vdjam'):
         # IUPAC ambiguity codes and the stop so an alignment can read any sequence; no
         # junction contains them, and they take the ceiling rather than a neutral fill,
         # which previously let an invented (C,B) entry set the whole geometry's unit.
-        from .scoring import ceiling, load_vdjam_penalties, STANDARD_RESIDUES
-        real=load_vdjam_penalties()
-        costs=np.full((len(symbols),len(symbols)),int(round(ceiling(real))),dtype=np.int32)
-        index=[symbols.index(a) for a in STANDARD_RESIDUES]
-        costs[np.ix_(index,index)]=np.rint(real).astype(np.int32)
-        np.fill_diagonal(costs,0)
+        from .scoring import _full_vdjam_costs, load_vdjam_penalties
+        costs = _full_vdjam_costs(load_vdjam_penalties())
     else:
         b=getattr(SubstitutionMatrix, {'mj':'structural'}.get(matrix,matrix))()
         costs=np.asarray([[b.penalty(a,c) for c in symbols] for a in symbols],dtype=np.int32)

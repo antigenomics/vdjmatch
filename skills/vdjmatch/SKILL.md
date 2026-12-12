@@ -174,7 +174,7 @@ Permutation/matched-control envelopes are not Efron bootstrap CIs.
 Use the installed `vdjmatch annotate` command or Python `annotate_repertoires`.
 Read [README.md](../../README.md) for input schemas and [CLI documentation](https://docs.isalgo.dev/vdjmatch/cli.html)
 for advanced scorers. Run `vdjmatch annotate --help` to verify installed options.
-Use released `seqtree>=1.5.1` and `vdjtools>=5.9.3` for native search, ingestion and abundance statistics.
+Use released `seqtree>=1.5.2` and `vdjtools>=5.9.3` for native search, ingestion and abundance statistics.
 The ordinary `curated-benchmark` population excludes KLGGALQAK and PMID 40498839
 source records. Use `--reference-population all-valid` to reproduce the retained
 uncurated reference baseline.

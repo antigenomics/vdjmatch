@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Native VDJAM search uses the same integer cost grid as geometry, including the cysteine
+  and padding ceiling. Raw alignment similarities retain their previous values.
+- Adaptive paired first-hit estimates use observed marginal control frequencies.
+  The output includes both denominators and the joint count. Use `legacy=True` to
+  replay the historical Poisson tail and zero-count substitution.
+
 - `annotate` exposes the options its scorer accepts. Use `evidence` for neighbourhood
   diagnostics. `cluster` consumes distances from its edge table. `score` defaults to
   human receptors. Pass `--species mouse` for mouse input.

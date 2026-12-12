@@ -25,10 +25,10 @@ changes and which findings still need work.
 | U18 | Fixed | The repertoire report handler returns integer success. |
 | U19 | Fixed | The structure handler initializes the optional events value for calls without a control. |
 | U20 | Retained | Both nested reducers use the enclosing query block, indices and native buffers. Extraction would add argument plumbing. |
-| F1 | Open, native dependency | Native VDJAM still returns 655 for A/C. The float geometry applies the cysteine ceiling of 1453.263 centiunits. Seqtree's current constructor derives costs from integer similarities. An independent native penalty table is needed to preserve similarities. |
+| F1 | Fixed | Seqtree 1.5.2 accepts explicit search penalties. All 576 cells of the native grid equal the integer geometry. Standard-residue similarities retain their previous values. The native A/C penalty is 1,453 centiunits, including the same ceiling for exchanges with padding. |
 | F2 | Fixed | Regional penalties and floating-point geometry use the same Gram transform and cysteine ceiling. Regional costs retain their original units. `test_matrix_extras` checks the scaling. |
 | F3 | Fixed | Fresh Pgen calculations default to inclusive Hamming one. Existing scored control inputs keep their declared class. Pgen CLI and repertoire tests cover native default and exact replay. |
-| F4 | Open, scientific decision | Legacy paired first-hit substitutes three for each zero marginal count before multiplying. The reported radius depends on the query and hits. The bound used by fixed-radius exclusion has no corresponding adaptive-radius guarantee. The API guide now labels the historical tail as a descriptive heuristic. |
+| F4 | Fixed | Adaptive first-hit E uses the observed independent-chain control frequencies. Exact/exact exclusions are removed from the joint numerator. The new result exposes both marginal counts and denominators and leaves the adaptive P-value unavailable. Historical replay is explicit. |
 | F5 | Fixed | First-hit reduction accepts two- and three-field scan records and still supports label filtering. |
 | F6 | Resolved by naming the scorer | Stem4 uses its historical BLOSUM62 geometry. Its shared preset, help and kernel tests distinguish it from the deployed VDJAM scorer. |
 | F7 | Fixed | Ordinary matching rebuilds the reference from source. Explicit index exports rebuild, hash and publish the requested bundle. The index and API tests cover repeat invocations. |
@@ -63,10 +63,29 @@ same full score matrix. Producer hashes changed to identify the new source files
 The manifest regression checks their bytes, and the junction-prior test now exercises
 the reported projection through the score binding.
 
-## Benchmark scope
+## Gold verification
 
-The three gold scoring stages specify human receptors and use the explicit score
-workflow. The source-count optimization preserves their membership keys. The native
-matrix change in F1 has not landed. The gold verification triggered by that change
-remains outstanding. The existing benchmark records remain the source for published
-numbers.
+The candidate and pre-fix commit `b930c4f2` rebuilt the same gold cohorts from the
+pinned raw assays, reference and junction-prior parameters. All 1,355,720 score
+matrix entries matched exactly. Query axes, memberships, target axes, winner
+tables and all 17 report tables also matched.
+
+| Assay | Receptor view | Queries | Targets | Changed score entries |
+|---|---|---:|---:|---:|
+| TCRvdb | TRA | 2,636 | 8 | 0 |
+| TCRvdb | TRB | 2,636 | 8 | 0 |
+| TCRvdb | paired | 2,636 | 8 | 0 |
+| Measured NLV | TRA | 144 | 2,773 | 0 |
+| Measured NLV | TRB | 262 | 3,395 | 0 |
+| ELA–LLL–LLW | TRB | 1,218 | 3 | 0 |
+
+## Paired first-hit timing
+
+On a 16-core host, the default adaptive scan and empirical reduction took 22.35 s
+end to end for a seeded sample of 1,000 paired TCRvdb queries and 115,877 distinct
+human reference pairs. For each chain, 10,000 distinct junctions were sampled
+from the declared VDJdb-web AIRR Control files (735,393 eligible TRA junctions and
+906,792 TRB). The sample seed was 20260722. Reading and preparing inputs took
+0.84 s, batched search took 21.45 s and reducing the observed counts took 0.071 s.
+All 1,000 queries had a first hit. The timing applies to these sample sizes and
+the default five-edit scope.

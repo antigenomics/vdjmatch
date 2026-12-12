@@ -85,7 +85,7 @@ Bounded native dependency
 
 Candidate-only single-chain reduction requires the native
 ``seqtree.Index.search_batch_consume`` method, supplied by the declared
-``seqtree>=1.5.1`` dependency. The API also checks the installed native method
+``seqtree>=1.5.2`` dependency. The API also checks the installed native method
 and raises an explicit error when it is absent. Requests that retain full hit
 tables continue to use the existing batch API.
 
@@ -212,12 +212,17 @@ distinct junction pairs at the nearest paired radius; pass a distinct-pair targe
 size ``N``. When selecting an epitope, compute ``N`` for that epitope's reference
 set. Mixing two-tuple and three-tuple hits is rejected.
 
-At this query-selected radius, the historical estimator replaces a zero
-control count by up to three observations in that chain. It multiplies the two
-marginal frequencies under an independent-chain model to obtain the expected
-count and reports a Poisson tail. Treat this tail as a descriptive heuristic.
-The finite-control guarantee for a radius fixed before the search does not
-cover the adaptive first-hit calculation.
+The default estimate is ``E = N * n_control_joint / (Ma * Mb)``. At the first
+observed radius, count the accepted alpha and beta control hits and multiply
+the counts under the independent-chain background model. With
+``exclude_exact=True``, subtract exact/exact pairs from that product. Use the
+same exclusion policy in the scan and reduction. The denominator contains
+every control pair. Zero observed joint hits yield an empirical estimate of
+zero. An unmatched query has no radius or estimate. The returned
+``p_enrichment`` is ``None`` because the query selects the radius.
+This reduction uses the supplied marginal hit lists directly. Historical
+rule-of-three counts and the descriptive Poisson tail are available with
+``legacy=True``.
 
 .. automodule:: vdjmatch.evalue.paired
    :members: build_paired_ref, paired_scan, pvalue
