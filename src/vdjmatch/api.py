@@ -133,7 +133,7 @@ class Annotator:
         from .db.index import load_or_build_index
 
         index, profiles, manifest = load_or_build_index(
-            path, asset=asset, species=species, threads=threads, **filters)
+            path, asset=asset, species=species, threads=threads, export=False, **filters)
         result = cls(index, provenance=manifest["identity"]["source"])
         result.reference_profiles = profiles
         result.reference_index_manifest = manifest

@@ -105,7 +105,12 @@ def test_shared_pools_describe_the_same_backgrounds_as_the_per_target_filter():
         "reference_id": [f"PMID{i}" for i in range(8)],
     })
     fixed = rows.select("reference_key", "cdr3b", "vb")
-    *_, groups, backgrounds, _, shared = _catalogue(rows, fixed, species="human", locus="TRB")
+    *_, groups, backgrounds, source_weights, shared = _catalogue(rows, fixed, species="human", locus="TRB")
+    *_, ordinary_groups, _, ordinary_weights, _ = _catalogue(
+        rows, fixed, species="human", locus="TRB", source_counts=False)
+    assert source_weights is not None and ordinary_weights is None
+    for replay, ordinary in zip(groups, ordinary_groups, strict=True):
+        np.testing.assert_array_equal(replay, ordinary)
     pool_keys, pool_of, dropped = shared
     assert len(pool_of) == len(groups) == len(backgrounds)
     for pool, positions, background in zip(pool_of, dropped, backgrounds, strict=True):

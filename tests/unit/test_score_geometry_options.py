@@ -44,12 +44,9 @@ def test_an_unset_score_option_leaves_the_deployed_geometry_alone(option, argume
 
 
 def test_the_annotate_parser_offers_both_options_unset():
-    import argparse
+    from vdjmatch.cli.__main__ import build_parser
 
-    from vdjmatch.cli import neighbours
-
-    parser = argparse.ArgumentParser()
-    neighbours.register(parser.add_subparsers(dest="command"), name="annotate")
+    parser = build_parser()
     args = parser.parse_args(["annotate", "q.tsv", "--vdjdb", "r.zip",
                               "--locus", "TRB", "--output-prefix", "out"])
     assert args.score_matrix is None and args.score_regions is None

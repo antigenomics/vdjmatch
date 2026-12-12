@@ -7,6 +7,8 @@ separately, without fitting graphs or inferring pairs from marginal frequencies.
 """
 from pathlib import Path
 
+from ..reference import VDJDB_SPECIES
+
 PMHC = ['epitope', 'mhc_a', 'mhc_b', 'mhc_class']
 CONTEXT = ['species', *PMHC]
 KEY = [*CONTEXT, 'locus', 'cdr3', 'v', 'j']
@@ -138,7 +140,7 @@ def main(a):
     started = time.monotonic()
     if a.min_records < 1:
         raise ValueError('--min-records must be positive')
-    species = {'human': 'HomoSapiens', 'mouse': 'MusMusculus'}[_organism(a.species)]
+    species = VDJDB_SPECIES[_organism(a.species)]
     paths = [[Path(p).resolve() for p in chain] for chain in (a.alpha_communities, a.beta_communities)]
     all_paths = [p for chain in paths for p in chain]
     protected = [a.vdjdb, *all_paths, *[p.with_name(p.name.removesuffix('.communities.tsv')+'.manifest.json') for p in all_paths]]

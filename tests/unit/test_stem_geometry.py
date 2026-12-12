@@ -111,13 +111,13 @@ def test_cli_exposes_the_stem_options():
     parser = argparse.ArgumentParser()
     register(parser.add_subparsers(dest="cmd"))
     args = parser.parse_args(
-        ["neighbours", "s.tsv", "--vdjdb", "db.tsv", "--locus", "TRB", "--output-prefix", "o",
+        ["evidence", "s.tsv", "--vdjdb", "db.tsv", "--locus", "TRB", "--output-prefix", "o",
          "--stem-depth", "4"])
     assert args.stem_depth == 4
     assert args.stem_weight == 1.0
 
 
-def test_cli_stem_defaults_to_geometry3():
+def test_evidence_defaults_to_stem4():
     import argparse
 
     from vdjmatch.cli.neighbours import register
@@ -125,8 +125,8 @@ def test_cli_stem_defaults_to_geometry3():
     parser = argparse.ArgumentParser()
     register(parser.add_subparsers(dest="cmd"))
     args = parser.parse_args(
-        ["neighbours", "s.tsv", "--vdjdb", "db.tsv", "--locus", "TRB", "--output-prefix", "o"])
-    assert args.stem_depth == 0
+        ["evidence", "s.tsv", "--vdjdb", "db.tsv", "--locus", "TRB", "--output-prefix", "o"])
+    assert args.stem_depth == 4
 
 
 # --- paired: the priority view, and where stem4's largest margin is measured ---
@@ -175,7 +175,7 @@ def _args(*extra):
     parser = argparse.ArgumentParser()
     register(parser.add_subparsers(dest="cmd"))
     return parser.parse_args(
-        ["neighbours", "s.tsv", "--vdjdb", "db.tsv", "--locus", "TRB",
+        ["evidence", "s.tsv", "--vdjdb", "db.tsv", "--locus", "TRB",
          "--output-prefix", "o", *extra])
 
 

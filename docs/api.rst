@@ -26,10 +26,10 @@ building and searching reject an existing pool wider than the CPU allocation.
 Saved reference assets
 ----------------------
 
-``Annotator.from_path(path, threads=4)`` prepares or reopens an adjacent native
-reference bundle. ``reference_profiles`` exposes its flat pooled-epitope/full-pMHC
-class table; ``reference_index_manifest`` records the bundle path and identity.
-Source/filter changes invalidate reuse. ``Annotator.latest`` uses the same path.
+``Annotator.from_path(path, threads=4)`` builds the index in memory from the raw
+reference. ``reference_profiles`` exposes the pooled-epitope/full-pMHC class table.
+``reference_index_manifest`` records the source identity and row counts.
+``Annotator.latest`` follows the same procedure after fetching the verified source.
 ``Annotator.from_frame`` keeps anonymous references in memory.
 See :doc:`cli` for the descriptive decision rules and the ``vdjmatch index`` command.
 
@@ -85,7 +85,7 @@ Bounded native dependency
 
 Candidate-only single-chain reduction requires the native
 ``seqtree.Index.search_batch_consume`` method, supplied by the declared
-``seqtree>=1.3.2`` dependency. The API also checks the installed native method
+``seqtree>=1.5.1`` dependency. The API also checks the installed native method
 and raises an explicit error when it is absent. Requests that retain full hit
 tables continue to use the existing batch API.
 

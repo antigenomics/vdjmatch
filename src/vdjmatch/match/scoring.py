@@ -36,20 +36,25 @@ def _read_vdjam(path):
     return sim
 
 
-def load_vdjam_penalties() -> np.ndarray:
+def load_vdjam_penalties(path=None) -> np.ndarray:
     """Canonical float64 VDJAM penalties in STANDARD_RESIDUES order and native centi-units.
 
     Apply the Gram formula to the original empirical similarities, then convert
     to the units used by the alignment. The published integer scorer separately
     rounds each similarity before applying the same formula.
     """
+    sim = _read_vdjam(path)
+    return _empirical_costs(sim, STANDARD_RESIDUES, DEFAULT_SCALE)
+
+
+def _empirical_costs(sim, residues, scale):
     import numpy as np
 
-    sim = _read_vdjam(None)
-    matrix = np.array([[sim[a, b] for b in STANDARD_RESIDUES] for a in STANDARD_RESIDUES])
+    matrix = np.array([[sim[a, b] for b in residues] for a in residues])
     diagonal = matrix.diagonal()
-    costs = (diagonal[:, None] + diagonal[None, :] - 2 * matrix) * DEFAULT_SCALE
-    costs = cysteine_ceiling(costs)
+    costs = (diagonal[:, None] + diagonal[None, :] - 2 * matrix) * scale
+    if "C" in residues and len(residues) > 2:
+        cysteine_ceiling(costs, residues)
     if not np.isfinite(costs).all() or not np.array_equal(costs, costs.T) or np.any(costs < 0):
         raise ValueError("the empirical VDJAM table must give finite symmetric nonnegative penalties")
     return costs
@@ -63,7 +68,7 @@ def ceiling(costs) -> float:
     return float(costs[off].max())
 
 
-def cysteine_ceiling(costs):
+def cysteine_ceiling(costs, residues=STANDARD_RESIDUES):
     """Charge every cysteine substitution the table's ceiling.
 
     Cysteine is not a CDR3 residue. The loop carries the conserved Cys104 anchor and
@@ -75,8 +80,8 @@ def cysteine_ceiling(costs):
     """
     import numpy as np
 
-    c = STANDARD_RESIDUES.index("C")
-    others = [i for i in range(len(STANDARD_RESIDUES)) if i != c]
+    c = residues.index("C")
+    others = [i for i in range(len(residues)) if i != c]
     block = costs[np.ix_(others, others)]
     top = block[~np.eye(len(others), dtype=bool)].max()
     costs[c, :] = top

@@ -9,6 +9,8 @@ from ..api import Annotator, _append_calls, _prepare
 from ..aggregate.candidates import PMHC
 from ..match.scoring import DEFAULT_SCALE
 
+from ..reference import VDJDB_SPECIES
+
 
 def annotate_sample(
     index,
@@ -184,7 +186,7 @@ def annotate_sample(
 def _paired_scope_calls(queries, axes, *, species, radii=None):
     """Adapt independent scope axes to the existing linked-first label reducer."""
     from ..aggregate.paired_labels import paired_labels, AXES
-    organism = {'human':'HomoSapiens','mouse':'MusMusculus'}.get(species,species)
+    organism = VDJDB_SPECIES.get(species,species)
     if radii is None:
         radii = sorted(set(value for frame in axes.values() for value in frame['radius'].drop_nulls())) or [None]
     rows = []

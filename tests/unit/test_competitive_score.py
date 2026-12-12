@@ -54,7 +54,7 @@ def test_anchored_tetramer_uses_longer_windows():
 
 
 def test_frozen_paired_maxima_exports_only_unique_winners_as_callable_scores():
-    from vdjmatch.cli.score import _maxima_table
+    from conftest import maxima_table
 
     scores = np.array([[0, -1], [2, 2], [-np.inf, -np.inf]])
     # `target` still names a unique winner and nothing else, so every caller that reads a
@@ -62,16 +62,16 @@ def test_frozen_paired_maxima_exports_only_unique_winners_as_callable_scores():
     # equally supported targets rather than answering "ambiguous" and naming nothing.
     expected = [("01", "A", "A", 0., 0., False), ("02", None, "A;B", 2., None, True),
                 ("03", None, None, None, None, False)]
-    table = _maxima_table(["01", "02", "03"], scores, ["A", "B"], None)
+    table = maxima_table(["01", "02", "03"], scores, ["A", "B"], None)
     assert table.rows() == expected
-    nulls = _maxima_table(["01", "02", "03"], scores, ["A", "B"], "generated")
+    nulls = maxima_table(["01", "02", "03"], scores, ["A", "B"], "generated")
     assert nulls.rows() == [(*row, "null", "generated") for row in expected]
 
 
 def test_one_pmhc_written_at_two_field_resolutions_is_one_answer_not_a_tie():
     import json
 
-    from vdjmatch.cli.score import _maxima_table
+    from conftest import maxima_table
 
     broad = json.dumps(["TPRVTGGGAM", "HLA-B*07", "B2M", "MHCI"], separators=(",", ":"))
     exact = json.dumps(["TPRVTGGGAM", "HLA-B*07:02", "B2M", "MHCI"], separators=(",", ":"))
@@ -79,7 +79,7 @@ def test_one_pmhc_written_at_two_field_resolutions_is_one_answer_not_a_tie():
     # The same peptide under a broad and a refined HLA field: the reference pool is the
     # same hypothesis twice, so the score MUST agree, and the refined spelling is the
     # answer. A tie between two genuinely different peptides stands and names both.
-    refined, genuine = _maxima_table(
+    refined, genuine = maxima_table(
         ["refined", "genuine"], np.array([[3., 3., 1.], [1., 1., 1.]]),
         [broad, exact, other], None).rows()
     assert refined[1] == exact and refined[5] is False

@@ -14,16 +14,15 @@ peptide–MHC labels. Supply receptor species, chain, junction and V gene.
 For paired evidence, use the same nonzero ``complex_id`` on the two
 reference chain rows of each observed pair.
 
-To compute complete-score tails from one raw control, run:
+To apply a matched TRB null score bank, run
 
 .. code-block:: bash
 
-   vdjmatch annotate sample.tsv --vdjdb reference.zip --control control.tsv --threads 4 -o calibrated
+   vdjmatch annotate sample.tsv --vdjdb reference.zip --locus TRB --score-null-dir trb-null --threads 4 -o calibrated
 
-This selects the combined candidate score and produces four flat TSVs.
-See :doc:`control-calibration` for control eligibility, paired routing and
-interpretation. For calibrated VDJmatch calls, use a matched bank as described in
-:doc:`score-formalism`.
+The bank must match the reference, scorer and exact-hit policy.
+See :doc:`score-formalism` for the bank inputs and :doc:`control-calibration`
+for the separate raw-control workflow available through ``database-evidence``.
 
 Legacy Annotator API: choose a reference
 ----------------------------------------

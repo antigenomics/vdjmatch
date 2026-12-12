@@ -187,7 +187,7 @@ def test_inverse_rank_integer_binning_preserves_fractional_controls_and_masks(mo
 
 
 def test_complete_query_tail_retains_tied_and_unsupported_neighborhood_searches():
-    from vdjmatch.cli.score import _maxima_table
+    from conftest import maxima_table
     from vdjmatch.evalue.directional import null_tail_probabilities
 
     inf = np.inf
@@ -197,8 +197,8 @@ def test_complete_query_tail_retains_tied_and_unsupported_neighborhood_searches(
     assert np.isnan(target_a["second_distance"]).all()
     for arm in ("hard_score", "early_score"):
         scores = np.column_stack((target_a[arm], target_b[arm]))
-        observed = _maxima_table(["query"], scores[:1], ["A", "B"], None)
-        nulls = _maxima_table(["equal", "lower", "tied", "absent"], scores[1:], ["A", "B"], "fixture")
+        observed = maxima_table(["query"], scores[:1], ["A", "B"], None)
+        nulls = maxima_table(["equal", "lower", "tied", "absent"], scores[1:], ["A", "B"], "fixture")
         assert observed["target"].to_list() == ["A"]
         assert nulls["tied"].to_list() == [False, False, True, False]
         assert nulls["score"].null_count() == 2

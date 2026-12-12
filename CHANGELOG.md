@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `annotate` exposes the options its scorer accepts. Use `evidence` for neighbourhood
+  diagnostics. `cluster` consumes distances from its edge table. `score` defaults to
+  human receptors. Pass `--species mouse` for mouse input.
+- Fresh Pgen estimates use inclusive Hamming-one mass. Choose `--mismatches 0` on
+  `pgen` or `--pgen-mismatches 0` on repertoire commands for exact-probability replay.
+- Ordinary searches build their indexes from raw reference data in memory. Explicit
+  `index` and `update` commands export freshly built reference assets.
+- V-agnostic first-hit calculations accept V-annotated scan records. Germline prior
+  counts stay fixed under exact-hit exclusion. Region rescoring applies the VDJAM
+  cysteine ceiling in the region scorer’s native units.
 - Fixed-target distances apply measured contact weights once. Selecting CDR1 and CDR2
   excludes the separate CDR2.5 adjustment, including when MHC-contact framework
   positions are scored. Score manifests record the selected region weights.

@@ -250,3 +250,11 @@ def test_default_excluded_histograms_match_wide_oracle(tmp_path, monkeypatch):
     for i, row in enumerate(expected):
         for column in ('radius', 'n_target', 'n_control', 'E', 'p_enrichment'):
             assert out[column][i] == row[column]
+
+
+def test_v_agnostic_first_hit_accepts_both_scan_record_shapes():
+    from vdjmatch.evalue.first_hit import pvalue
+    hits = [(0, "A"), (1, "B"), (1, "B")]
+    annotated = [(*hit, "TRBV2") for hit in hits]
+    for epitope in (None, "B", "absent"):
+        assert pvalue(annotated, [1], 3, 10, epitope) == pvalue(hits, [1], 3, 10, epitope)

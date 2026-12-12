@@ -1,19 +1,7 @@
 """Raw-input, source-curated V+K-mer evidence for declared assay targets."""
 from pathlib import Path
 
-
-from . import cpu_budget
-
-def register(subparsers):
-    p=subparsers.add_parser('motif-evidence',help='experimental masked-motif V+K-mer evidence for sample-declared pMHC')
-    p.add_argument('sample')
-    p.add_argument('--vdjdb',required=True)
-    p.add_argument('--locus',choices=['TRA','TRB'],required=True)
-    p.add_argument('--species',default='HomoSapiens')
-    p.add_argument('--exclude-exact',action='store_true',help='benchmark-only exact-hit filtering; motif models remain fixed')
-    p.add_argument('--output-prefix',required=True)
-    p.add_argument('--threads',type=cpu_budget, default="0",help='table CPU budget (0: automatic, all allocated physical cores); BLAS managed internally')
-    p.set_defaults(func=main)
+from ..reference import VDJDB_SPECIES
 
 
 def main(a):
@@ -26,7 +14,7 @@ def main(a):
     from ..evalue.control import _organism
     from ..io.airr import _read_table
     from ..match.motifs import masked_motif_scores
-    from .historical import assayed_targets
+    from ..aggregate.assayed_targets import assayed_targets
     from ..runner.annotation import _validate_output_paths
     prefix=_validate_output_paths(a.output_prefix, [a.sample,a.vdjdb])
     raw=_read_table(a.sample)
@@ -39,7 +27,7 @@ def main(a):
     queries=base.join(queries.drop('locus','pair_id'),on='query_id',how='left',validate='1:1')
     queries=queries.filter(pl.col('locus')==a.locus)
     organism=_organism(a.species)
-    ref=db.load(a.vdjdb,species={'human':'HomoSapiens','mouse':'MusMusculus'}[organism],gene=a.locus)
+    ref=db.load(a.vdjdb,species=VDJDB_SPECIES[organism],gene=a.locus)
     ref=ref.filter(pl.col('reference_valid'))
     parts=[];targets=[]
     for task,part,selected in assayed_targets(queries,raw,ref,a.species):

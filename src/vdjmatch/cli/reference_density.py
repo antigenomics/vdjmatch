@@ -8,6 +8,8 @@ from pathlib import Path
 
 from . import cpu_budget
 
+from ..reference import VDJDB_SPECIES
+
 def register(subparsers):
     p = subparsers.add_parser('reference-density', help=__doc__.splitlines()[0])
     p.add_argument('--vdjdb', required=True)
@@ -49,7 +51,7 @@ def main(a):
         raise ValueError('positive threads, pair budget and neighbour orders; nonnegative gap costs required')
     prefix = _validate_output_paths(a.output_prefix, [a.vdjdb])
     organism = _organism(a.species)
-    species = {'human': 'HomoSapiens', 'mouse': 'MusMusculus'}[organism]
+    species = VDJDB_SPECIES[organism]
     from .epitope import load_reference
     raw, epitope_info = load_reference(a, species)
     valid = pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)

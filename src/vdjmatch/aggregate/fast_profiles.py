@@ -123,7 +123,7 @@ def reference_profiles(reference: pl.DataFrame, *, threads=4, shuffles=999) -> p
         raise ValueError('fast profiles require the normalized reference schema')
     if reference.is_empty():
         return pl.DataFrame(schema=_SCHEMA)
-    from ..cli.epitope import pool_epitopes
+    from .epitope import pool_epitopes
     raw = reference.select(*required).with_columns(
         (pl.col('reference_valid').fill_null(False) &
          pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)).alias('_valid'))

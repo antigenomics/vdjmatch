@@ -25,6 +25,8 @@ This reports the per-query tail that the formalism predicts, from three sequence
 """
 from pathlib import Path
 
+from . import cpu_budget
+
 
 def register(subparsers):
     parser = subparsers.add_parser("evalue", help=__doc__.splitlines()[0])
@@ -47,7 +49,7 @@ def register(subparsers):
                         help="puncture distance-0 hits on both sides. This is a hit-list "
                              "filter only: no key is removed from either population, so "
                              "N and M are unchanged")
-    parser.add_argument("--threads", type=int, default=0)
+    parser.add_argument("--threads", type=cpu_budget, default="0")
     parser.add_argument("--output", type=Path, required=True)
     parser.set_defaults(func=main)
     return parser

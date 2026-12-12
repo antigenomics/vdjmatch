@@ -142,7 +142,7 @@ def test_original_sparse_boundary_and_paired_average_rank_fusion():
         paired_score([0], [0, 1], [0])
 
 
-def test_candidate_prior_exact_puncture_matches_physical_removal():
+def test_hit_exclusion_preserves_priors_on_the_full_populations():
     queries = pl.DataFrame({'query_id': ['a', 'different_genes', 'b', 'absent'],
         'cdr3': ['CAAF', 'CAAF', 'CAGF', 'CASGF'],
         'v': ['TRBV1*02', 'TRBV2', 'TRBV2', 'TRBV1'],
@@ -156,15 +156,10 @@ def test_candidate_prior_exact_puncture_matches_physical_removal():
     for length in [False, True]:
         got = germline_prior(queries, reference, background,
             include_length=length, exclude_exact=True)
-        for i, row in enumerate(queries.iter_rows(named=True)):
-            expected = germline_prior(queries.slice(i, 1),
-                reference.filter(pl.col('cdr3') != row['cdr3']),
-                background.filter(pl.col('cdr3') != row['cdr3']), include_length=length)
-            assert got.row(i) == expected.row(0)
-    empty = germline_prior(queries.head(1), reference.head(2), background.head(2), exclude_exact=True)
-    assert empty['n_reference'].to_list() == [0]
-    assert empty['background_size'].to_list() == [0]
-    assert empty['germline_lr'].to_list() == [None]
+        expected = germline_prior(queries, reference, background, include_length=length)
+        assert got.equals(expected)
+        assert got['n_reference'].to_list() == [3] * queries.height
+        assert got['background_size'].to_list() == [5] * queries.height
 
 
 def test_candidate_density_population_puncture_matches_physical_removal():

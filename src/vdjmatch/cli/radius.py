@@ -4,6 +4,8 @@ from pathlib import Path
 
 from . import cpu_budget
 
+from ..reference import VDJDB_SPECIES
+
 def register(subparsers):
     p = subparsers.add_parser('reference-radius', help='Kneedle distance radii from nonexact reference neighbours')
     p.add_argument('--vdjdb', required=True)
@@ -42,7 +44,7 @@ def main(a):
     start = time.perf_counter()
     paired = a.locus == 'paired'
     organism = _organism(a.species)
-    reference_species = {'human': 'HomoSapiens', 'mouse': 'MusMusculus'}[organism]
+    reference_species = VDJDB_SPECIES[organism]
     raw = db.load(a.vdjdb, species=reference_species, gene=None if paired else a.locus, epitope=a.epitope)
     source = build_paired_ref(raw.filter(pl.col('reference_valid'))) if paired else raw
     model = load_v_loops(organism)
@@ -51,7 +53,7 @@ def main(a):
     radii, nearest = [], []
     if a.targets_from_sample:
         from ..io.airr import _read_table
-        from .historical import assayed_targets
+        from ..aggregate.assayed_targets import assayed_targets
         targets = _read_table(a.targets_from_sample)
         if 'query_id' not in targets.columns:
             targets = targets.with_row_index('query_id')

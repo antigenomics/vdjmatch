@@ -8,6 +8,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import time
 
+from ..reference import VDJDB_SPECIES
+
 
 def _input_rows(inputs, metadata):
     from vdjtools.io import read_metadata
@@ -101,8 +103,8 @@ def _sample_name(path):
 def _core_defaults(reference, prefix):
     from ..cli import neighbours
     parser = argparse.ArgumentParser()
-    neighbours.register(parser.add_subparsers(dest="command"), name="annotate")
-    return parser.parse_args(["annotate", "unused", "--vdjdb", str(reference),
+    neighbours.register(parser.add_subparsers(dest="command"))
+    return parser.parse_args(["evidence", "unused", "--vdjdb", str(reference),
                               "--locus", "TRB", "--output-prefix", str(prefix)])
 
 
@@ -165,13 +167,13 @@ def _score_population(sample, part, reference, context, threads, reference_popul
     from ..evalue.equal_tail import _eligible, _prepare
 
     species = context["species"]
-    organism = {"human": "HomoSapiens", "mouse": "MusMusculus"}[species]
+    organism = VDJDB_SPECIES[species]
     chains = CHAINS[locus]
     reference = _select_reference(reference, species=organism)
     if reference_population == "all-valid":
         reference = _all_valid(reference)
-    fixed, targets, groups, backgrounds, sources, shared = _reference_catalogue(
-        reference, context["model"], species=species, locus=locus, allow_empty=True)
+    fixed, targets, groups, backgrounds, _, shared = _reference_catalogue(
+        reference, context["model"], species=species, locus=locus, allow_empty=True, source_counts=False)
     if locus == "paired":
         pairs, _ = _paired_input(sample, part, context["model"], species, resolved_v_nearest=True)
         queries = _prepare(pairs.with_columns(pl.col("v_call_alpha").alias("va"),
@@ -275,7 +277,8 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     started = time.perf_counter()
     defaults = _core_defaults(reference or "unused", output_prefix)
     original_defaults = vars(defaults).copy()
-    unknown = set(options) - set(vars(defaults))
+    score_options = {"score_matrix", "score_regions", "score_position_weighting"}
+    unknown = set(options) - set(vars(defaults)) - score_options
     if unknown:
         raise ValueError(f"unknown scorer options: {sorted(unknown)}")
     if set(options) & {"sample", "vdjdb", "output_prefix", "func", "command"}:
@@ -348,8 +351,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     if options.pop("selection_only", True) is not True:
         raise ValueError("VDJmatch scoring requires ordinary annotation options")
     score_profile = all(value == original_defaults[name] for name, value in options.items()
-                                        if name not in {"reference_population", "exclude_exact", "verbose",
-                                                        "score_matrix", "score_regions"})
+                                        if name not in score_options | {"reference_population", "exclude_exact", "verbose"})
     # The VDJmatch score is the annotation. A configuration it cannot express is refused
     # rather than quietly answered by a different scorer.
     if not score_profile:

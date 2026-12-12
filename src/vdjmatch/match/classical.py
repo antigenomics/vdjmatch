@@ -14,6 +14,8 @@ from io import BytesIO
 import numpy as np
 import polars as pl
 
+from ..reference import VDJDB_SPECIES
+
 _ALPHABET = 'ACDEFGHIKLMNPQRSTVWY'
 
 
@@ -35,7 +37,7 @@ def frozen_model(species: str, locus: str) -> dict:
     from ..evalue.control import _organism
 
     organism = _organism(species)
-    name = {'human': 'HomoSapiens', 'mouse': 'MusMusculus'}[organism]
+    name = VDJDB_SPECIES[organism]
     if locus not in ('TRA', 'TRB'):
         raise ValueError('frozen manuscript model requires TRA or TRB')
     assets = {key: resources.files('vdjmatch.resources').joinpath(key).read_bytes()

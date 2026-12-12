@@ -1,0 +1,63 @@
+# Disposition of the 12 December review
+
+The inventory describes the reviewed snapshot. This table records what the fix branch
+changes and which findings still need work.
+
+| ID | Disposition | Evidence |
+|---|---|---|
+| U1 | Removed retired registration | Fixed-scope Python handlers remain available to replay callers. |
+| U2 | Removed retired registration | Reference profiling calls the motif-depth calculation directly. |
+| U3 | Removed retired registration | The motif calculation and its direct callers remain. |
+| U4 | Removed retired registration | Reference policy lives in `evalue.score_policy`. Historical Python imports and the directly callable handler remain supported. |
+| U5 | Fixed | Removed the help branch for an unregistered alias. |
+| U6 | Fixed | Thread-budget routing names registered commands. |
+| U7 | Fixed | Evidence help exposes supported geometry choices. Removed unreachable parser branches for resolved V nearest and double CDR1/2. |
+| U8 | Already resolved | The reviewed helper `_take_prepared` is absent from the branch. |
+| U9 | Already resolved | The unregistered `competitive.motif_main` handler is absent. |
+| U10 | Already resolved | The unused `rule_from_args` helper is absent. |
+| U11 | Fixed | Annotation has its own parser and accepts the position-weighting option used by its scorer. |
+| U12 | Fixed | Removed the unreachable annotate condition from Polars allocation. |
+| U13 | Fixed | Cluster no longer parses irrelevant score-construction options. |
+| U14 | Fixed | Removed the unused cohort option-group import. |
+| U15 | Fixed | Removed the unused maxima wrapper. Tests exercise the ordinary neighbourhood collector. |
+| U16 | Retained for replay | Published-method replay scripts consume the corrected distance blocks. Ordinary scoring still requests native-only blocks. |
+| U17 | Fixed | Removed dead folds and unused locals. Ordinary TRB callers skip source-count aggregation. Replay callers retain it. `test_search_cost` compares target memberships on both paths. |
+| U18 | Fixed | The repertoire report handler returns integer success. |
+| U19 | Fixed | The structure handler initializes the optional events value for calls without a control. |
+| U20 | Retained | Both nested reducers use the enclosing query block, indices and native buffers. Extraction would add argument plumbing. |
+| F1 | Open, native dependency | Native VDJAM still returns 655 for A/C. The float geometry applies the cysteine ceiling of 1453.263 centiunits. Seqtree's current constructor derives costs from integer similarities. An independent native penalty table is needed to preserve similarities. |
+| F2 | Fixed | Regional penalties and floating-point geometry use the same Gram transform and cysteine ceiling. Regional costs retain their original units. `test_matrix_extras` checks the scaling. |
+| F3 | Fixed | Fresh Pgen calculations default to inclusive Hamming one. Existing scored control inputs keep their declared class. Pgen CLI and repertoire tests cover native default and exact replay. |
+| F4 | Open, scientific decision | Legacy paired first-hit substitutes three for each zero marginal count before multiplying. The reported radius depends on the query and hits. The bound used by fixed-radius exclusion has no corresponding adaptive-radius guarantee. The historical estimator still runs. |
+| F5 | Fixed | First-hit reduction accepts two- and three-field scan records and still supports label filtering. |
+| F6 | Resolved by naming the scorer | Stem4 uses its historical BLOSUM62 geometry. Its shared preset, help and kernel tests distinguish it from the deployed VDJAM scorer. |
+| F7 | Fixed | Ordinary matching rebuilds the reference from source. Explicit index exports rebuild, hash and publish the requested bundle. The index and API tests cover repeat invocations. |
+| F8 | Partially fixed | Reference ingestion, epitope pooling, assayed targets and reference policy live outside the CLI. Annotation, panel and fixed-target callers still import scoring/calibration helpers from CLI modules. A follow-up move needs to update the calibrated producer's source-digest bindings and preserve direct replay imports. |
+| F9 | Fixed | The germline model uses fixed population counts for both exact-hit policies. Weighted and unweighted prior regressions cover the invariant. |
+| F10 | Fixed | The score CLI defaults to human receptors. Explicit species selections still select the corresponding model. |
+| F11 | Fixed | The E-value CLI resolves its thread budget through the standard allocator, including automatic allocation at zero. |
+| F12 | Already resolved on the parent | Commit `c2c5e17f` records the selected contact regions. `test_score_geometry_options` checks the receipt. Fixed-rectangle comparator weights serve a separate calculation. |
+| F13 | Resolved by naming the scorer | Kernel streams consume the shared historical stem4 preset. Fixed-rule geometry follows its deployed table convention. |
+| F14 | Fixed documentation | The runtime radius already uses the deployed distance unit. The stale example now gives 32,692.5 for 22.5 × 1,453. |
+| D1 | Fixed | Current recipes use `bet`. |
+| D2 | Fixed | Scoring guides link to `score-formalism` and `score-structure`. |
+| D3 | Fixed | Null-bank annotation examples use `--score-null-dir`. |
+| D4 | Fixed | Removed retired verbs and unavailable flags from current workflows. Parser parity tests cover runnable examples and help inventory. |
+| D5 | Fixed | README uses the supported command for historical kernel evidence. |
+| D6 | Fixed | Documented floors match the package metadata for seqtree and vdjtools. |
+| D7 | Fixed | Notebook examples use the current model identity and arguments. Notebook requirements declare their optional dependencies. |
+| D8 | Fixed | Current guides describe hit-list filtering with fixed model counts and identify the historical substitution-table choices. |
+| R1 | Consolidated shared hashing | Repertoire and bet manifests share the file-digest helper. Per-command manifest contents and verification remain specific to their outputs. |
+| R2 | Consolidated shared species mapping | The two-species VDJdb spelling map has one owner. Input-specific amino-acid validation and V repair remain with their consumers. |
+| R3 | Fixed | Reference calls and neighbourhood kernel defaults share the stem4 geometry definition. |
+| R4 | Fixed | Annotation and evidence register their supported arguments without cloning and rewriting argparse actions. |
+| R5 | Already resolved | The deployed score-rule unit has one definition in `match.score_rule`. |
+| R6 | Already resolved | Seven documentation notebooks link to the examples. The separately authored precursor tutorial has its own content. |
+
+## Benchmark scope
+
+The three gold scoring stages specify human receptors and use the explicit score
+workflow. The source-count optimization preserves their membership keys. The native
+matrix change in F1 has not landed. The gold verification triggered by that change
+remains outstanding. The existing benchmark records remain the source for published
+numbers.

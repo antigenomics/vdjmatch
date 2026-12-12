@@ -1,7 +1,6 @@
 """The scoring rule as command-line options, declared once and meant the same everywhere.
 
-Every verb that compares receptors -- ``dist``, ``score``, ``best``, ``bet``, ``cluster``
--- takes this one group. A rule is therefore stated the same way whichever verb a script
+Commands that construct receptor distances, including ``dist`` and ``score``, share this group. A rule is therefore stated the same way whichever verb a script
 reaches for, lands in the same place in every run receipt, and is resolved by the same
 :mod:`vdjmatch.match.score_rule`. A script can pin the rule once in a shell variable and
 pass it to each command unchanged, which is what keeps a pipeline's stages comparable.

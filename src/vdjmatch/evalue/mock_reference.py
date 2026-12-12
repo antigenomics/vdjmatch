@@ -302,7 +302,7 @@ def _normalize_control(frame, *, species, locus, gene_keys):
     return result.sort(['junction_aa', 'v', 'j'] if gene_keys else 'junction_aa')
 
 
-def compute_pgen(reference: pl.DataFrame, control: pl.DataFrame, *, species='human', locus='TRB', threads=1, mismatches=0, source=None) -> pl.DataFrame:
+def compute_pgen(reference: pl.DataFrame, control: pl.DataFrame, *, species='human', locus='TRB', threads=1, mismatches=1, source=None) -> pl.DataFrame:
     """Compute marginal full-junction Pgen once over the reference/control union.
 
     source selects the bundled model family explicitly. Omission preserves the

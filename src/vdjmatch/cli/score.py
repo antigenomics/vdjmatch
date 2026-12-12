@@ -1,9 +1,12 @@
 """Score receptor sequences against peptide–MHC targets in a reference catalogue."""
 from pathlib import Path
 
+from ..reference import mark_valid_junctions as _all_valid
 from . import cpu_budget
 from .rule_options import DEFAULT_RULE, add_rule_options, resolve_matrix
 from ..config import NEIGHBORHOOD_ARMS, V_REGION_COPIES
+
+from ..reference import VDJDB_SPECIES
 
 
 REGION_WEIGHTS = {"cdr1": 1 + 1 / 256, "cdr2": 3 / 4 + 1 / 256, "cdr25": 3 / 2 + 1 / 256}
@@ -29,7 +32,7 @@ def register(subparsers):
                "maxima.tsv reports the strongest targets and ties. manifest.json records the rule "
                "and reference. --maxima-only omits the matrix.")
     parser.add_argument("queries", type=Path, help="AIRR query table")
-    parser.add_argument("--species", choices=("mouse", "human"), default="mouse")
+    parser.add_argument("--species", choices=("mouse", "human"), default="human")
     parser.add_argument("--locus", choices=tuple(CHAINS), default="paired")
     parser.add_argument("--reference-population", choices=("curated-benchmark", "all-valid"),
                         default="curated-benchmark")
@@ -119,18 +122,18 @@ def _declared_targets(rows):
 
 
 def _reference_catalogue(raw, model, *, species="mouse", locus="paired", background_memberships=False,
-                         allow_empty=False, target_filter=None, declared_axis=None):
+                         allow_empty=False, target_filter=None, declared_axis=None, source_counts=True):
     rows, fixed = _reference_keys(raw, model, locus)
     return _catalogue(rows, fixed, species=species, locus=locus, background_memberships=background_memberships,
                       allow_empty=allow_empty, target_filter=target_filter,
-                      declared_axis=declared_axis)
+                      declared_axis=declared_axis, source_counts=source_counts)
 
 
 def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
-               allow_empty=False, target_filter=None, declared_axis=None):
+               allow_empty=False, target_filter=None, declared_axis=None, source_counts=True):
     import numpy as np
     import polars as pl
-    from .historical import assayed_targets
+    from ..aggregate.assayed_targets import assayed_targets
     from ..aggregate.candidates import PMHC
     from ..evalue.reference_balance import restriction_pools
 
@@ -150,7 +153,7 @@ def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
     pool_keys = [pools[triple][3] for triple in pool_order]
     pool_of, dropped_positions = [], []
     nothing = np.empty(0, dtype=np.uint32)
-    sources = [] if locus == "TRB" else None
+    sources = [] if source_counts and locus == "TRB" else None
     for target, _, selected in assayed_targets(declared.select("query_id"), declared, rows, species):
         if sources is None:
             members = selected["reference_key"].unique().sort().to_numpy()
@@ -402,7 +405,7 @@ def _source_exact_masks(raw, model, fixed, targets, groups, backgrounds, *, spec
     if raw.filter(from_source & (pl.col("gene") == locus)).is_empty():
         raise ValueError("source-exact mask requires a matching reference source in the selected locus")
     independent, _, members, controls, _, _ = _reference_catalogue(
-        raw.filter(~from_source), model, species=species, locus=locus, declared_axis=targets,
+        raw.filter(~from_source), model, species=species, locus=locus, declared_axis=targets, source_counts=False,
     )
     chain = CHAINS[locus]
     keys = ["cdr3" + chain, "native" + chain]
@@ -883,7 +886,7 @@ def _paired_neighborhood_catalogues(raw, model, species):
     targets = pl.concat([_declared_targets(rows) for rows, _ in lanes.values()]).unique().sort(PMHC)
     if targets.is_empty():
         raise ValueError(f"{species} reference has no eligible pMHC targets")
-    return {lane: _catalogue(rows, fixed, species=species, locus=lane, declared_axis=targets)
+    return {lane: _catalogue(rows, fixed, species=species, locus=lane, declared_axis=targets, source_counts=False)
             for lane, (rows, fixed) in lanes.items()}
 
 
@@ -950,10 +953,6 @@ def _winning_scores(base):
     equals = {int(row): np.flatnonzero(at_maximum[row]).tolist()
               for row in np.flatnonzero(tied)}
     return maximum, winners, tied, equals
-
-
-def _maxima_table(query_ids, base, labels, null_source):
-    return _call_table(query_ids, *_winning_scores(base), labels, null_source)
 
 
 def _call_table(query_ids, maximum, winners, tied, equals, labels, null_source):
@@ -1146,7 +1145,7 @@ def main(args):
     # `mouse-paired-rank` is the one in the package -- used to fall through to the
     # geometry's own argument defaults instead, which left its distances in native cost
     # units and so in a different scale from the enrichment they were added to.
-    context, distance_options, score_matrix, table = resolve_scoring_rule(
+    context, distance_options, _, table = resolve_scoring_rule(
         species=species, locus=locus, chains=chains,
         regions=getattr(args, "score_regions", None),
         matrix=getattr(args, "score_matrix", None),
@@ -1159,7 +1158,7 @@ def main(args):
         from ..match.alignment import native_affine_cdr3_options
 
         distance_options["affine_options"] = native_affine_cdr3_options(2 * context["distance_units"][0])
-    organism = {"human": "HomoSapiens", "mouse": "MusMusculus"}[species]
+    organism = VDJDB_SPECIES[species]
     if reference_format == "labels":
         # The same reader ``match --reference-format labels`` uses, so a mini-database of a
         # few targets is curated, normalised and searched exactly as the release catalogue
@@ -1175,7 +1174,7 @@ def main(args):
         # "human" and "HomoSapiens" name the same population; the release catalogue spells
         # it the second way, so a user-owned table is mapped onto that spelling rather than
         # silently selecting nothing.
-        catalogue_spelling = {"human": "HomoSapiens", "mouse": "MusMusculus"}
+        catalogue_spelling = VDJDB_SPECIES
         spelling = {value: catalogue_spelling.get(_organism(value))
                     for value in table["species"].drop_nulls().unique()}
         table = table.with_columns(
@@ -1187,22 +1186,21 @@ def main(args):
         raw = _all_valid(raw)
     if paired_marginals:
         catalogues = _paired_neighborhood_catalogues(raw, context["model"], species)
-        fixed, targets, groups, backgrounds, sources, shared = catalogues["paired"]
+        fixed, targets, groups, backgrounds, _, shared = catalogues["paired"]
     elif reference_balanced:
         reference_rows, reference_keys = _reference_keys(raw, context["model"], locus)
-        fixed, targets, groups, backgrounds, sources, shared = _catalogue(
-            reference_rows, reference_keys, species=species, locus=locus)
+        fixed, targets, groups, backgrounds, _, shared = _catalogue(
+            reference_rows, reference_keys, species=species, locus=locus, source_counts=False)
     else:
-        fixed, targets, groups, backgrounds, sources, shared = _reference_catalogue(
+        fixed, targets, groups, backgrounds, _, shared = _reference_catalogue(
             raw, context["model"], species=species, locus=locus,
-            background_memberships=False)
+            background_memberships=False, source_counts=False)
     queries, ingestion = _queries(args.queries, locus, species, declared=False)
     if queries.is_empty() or queries.height * len(chains) != ingestion["output_rows"] or not queries.select(pl.all_horizontal(
         pl.col("cdr3" + chain).str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$").fill_null(False) for chain in chains
     ).all()).item():
         raise ValueError(f"provide complete {species} {locus} queries with canonical junctions")
     queries = _prepare(queries, chains, context["model"])
-    folds = None
     base = None
     target_indices = None if search_targets is None else _search_target_indices(search_targets, targets)
     target_axis = _target_axis(targets if target_indices is None else targets[target_indices])
@@ -1210,8 +1208,6 @@ def main(args):
     if target_indices is not None and not neighborhood:
         groups = [groups[i] for i in target_indices]
         backgrounds = [backgrounds[i] for i in target_indices]
-        if sources is not None:
-            sources = [sources[i] for i in target_indices]
         if shared is not None:
             pool_keys, pool_of, dropped = shared
             shared = (pool_keys, [pool_of[i] for i in target_indices],
@@ -1267,24 +1263,21 @@ def main(args):
     queries.select("query_id", *junctions, *query_genes).write_csv(
         out / "queries.tsv", separator="\t")
     target_axis.write_csv(out / "targets.tsv", separator="\t")
-    fold_status = {}
-    if folds is None:
-        exported_groups = groups if target_indices is None else [groups[i] for i in target_indices]
-        # The resolved V alleles travel with the junctions. A matched rival comparison needs
-        # the same reference population this search used, gene calls included, and this file
-        # is the only place it is written down.
-        genes = [pl.col("native" + c).alias(V_CALL_COLUMNS[c]) for c in chains]
-        member_rows = pl.DataFrame({
-            "reference_key": np.concatenate(exported_groups),
-            "target": np.repeat(labels, [len(group) for group in exported_groups]),
-        }).join(fixed.select("reference_key", *junctions, *genes), on="reference_key",
-                validate="m:1", maintain_order="left")
-        if source_masks is not None:
-            indices = range(len(groups)) if target_indices is None else target_indices
-            maskable = np.concatenate([np.isin(groups[i], source_masks[i][0]) for i in indices])
-            member_rows = member_rows.with_columns(pl.Series("source_exact_maskable", maskable))
-        member_rows.write_csv(out / "memberships.tsv", separator="\t")
-        fold_status = {"motif_reference_keys": member_rows["reference_key"].n_unique()}
+    exported_groups = groups if target_indices is None else [groups[i] for i in target_indices]
+    # The resolved V alleles travel with the junctions. A matched rival comparison needs
+    # the same reference population this search used, gene calls included, and this file
+    # is the only place it is written down.
+    genes = [pl.col("native" + c).alias(V_CALL_COLUMNS[c]) for c in chains]
+    member_rows = pl.DataFrame({
+        "reference_key": np.concatenate(exported_groups),
+        "target": np.repeat(labels, [len(group) for group in exported_groups]),
+    }).join(fixed.select("reference_key", *junctions, *genes), on="reference_key",
+            validate="m:1", maintain_order="left")
+    if source_masks is not None:
+        indices = range(len(groups)) if target_indices is None else target_indices
+        maskable = np.concatenate([np.isin(groups[i], source_masks[i][0]) for i in indices])
+        member_rows = member_rows.with_columns(pl.Series("source_exact_maskable", maskable))
+    member_rows.write_csv(out / "memberships.tsv", separator="\t")
     if neighborhood == "inverse-rank" and not reference_balanced and not paired_marginals:
         from ..evalue import relative_support
         maxima = maxima.with_columns(
@@ -1361,15 +1354,8 @@ def main(args):
         "unique_winners": maxima.filter(~pl.col("tied"))["score"].count(),
         "callable_queries": maxima["score"].count(),
         "top_ties": int(maxima["tied"].sum()), "null_source": null_source,
-        **fold_status, "maxima_only": maxima_only,
+        "motif_reference_keys": member_rows["reference_key"].n_unique(), "maxima_only": maxima_only,
         "threads": args.threads,
         "outputs_sha256": {file.name: sha256(file) for file in sorted(out.iterdir())},
     }, indent=2) + "\n")
     return 0
-
-
-def _all_valid(raw):
-    import polars as pl
-
-    return raw.with_columns(
-        pl.col("cdr3").str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$").fill_null(False).alias("reference_valid"))

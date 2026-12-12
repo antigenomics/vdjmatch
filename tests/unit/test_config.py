@@ -270,8 +270,7 @@ def test_scope_epitope_profiles_pool_mhc_without_removing_tail_models(tmp_path):
     assert c.filter(pl.col('epitope')=='E')['mhc_a'].n_unique()==1
     manifest=json.loads((tmp_path/'out.query.manifest.json').read_text())
     assert manifest['epitope_profiles']['min_records']==1
-    with pytest.raises(SystemExit):
-        cli.main([arg for arg in args if arg!='--fresh-reference'])
+    assert cli.main([arg for arg in args if arg!='--fresh-reference']) == 0
 
 
 def test_prepare_reference_helper_does_not_depend_on_command_namespace(monkeypatch):

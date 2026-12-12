@@ -42,7 +42,8 @@ def test_prepared_control_marginals_preserve_full_prior_exactly():
             expected=germline_prior(query,reference,raw,include_length=length)
             actual=germline_prior(query,reference,raw,include_length=length,_background_counts=prepared)
             assert actual.equals(expected)
-        with pytest.raises(ValueError,match='fixed'):
-            germline_prior(query,reference,raw,exclude_exact=True,_background_counts=prepared)
+            excluded = germline_prior(query,reference,raw,include_length=length,
+                                      exclude_exact=True,_background_counts=prepared)
+            assert excluded.equals(expected)
     with pytest.raises(ValueError,match='positive integers'):
         _prepare_prior_background(background.with_columns(pl.lit(0).alias('event_weight')))

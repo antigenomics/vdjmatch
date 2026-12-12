@@ -634,17 +634,14 @@ def germline_prior(queries, reference, background, *, include_length=True, exclu
     background rows retain raw multiplicity. Alpha reproduction deliberately passes
     the original beta background with ``include_length=False``; no correction is
     inferred here. Unknown/missing-input disposition belongs to the caller.
-    ``exclude_exact`` removes every full-junction match from both populations and
-    feature counts per query. This candidate option preserves historical defaults;
-    an emptied population yields missing evidence, not a prior-only assignment.
+    ``exclude_exact`` is accepted for compatibility. It filters downstream hits
+    and leaves both prior populations and their feature counts fixed.
     A canonical background ``event_weight`` column represents positive integer
     rearrangement multiplicities without materializing repeated rows; ordinary
     read/count columns remain ignored. Reference observations retain their usual
     first-junction unit irrespective of background weights.
     """
     ref = reference.unique('cdr3', keep='first', maintain_order=True)
-    if _background_counts is not None and exclude_exact:
-        raise ValueError('prepared prior background requires a fixed population')
     if _background_counts is None:
         background, weighted, nb = _prior_background(background)
     else:
@@ -659,62 +656,26 @@ def germline_prior(queries, reference, background, *, include_length=True, exclu
             return population.group_by(keys).agg(pl.col('event_weight').sum().alias(name))
         return population.group_by(keys).len().rename({'len': name})
 
-    if not exclude_exact:
-        # Preserve the accepted scalar division and inline null-fill operation order.
-        out = _prior_features(queries).select('query_id', *columns)
-        ref = _prior_features(ref)
-        if _background_counts is None:
-            bg = _prior_features(background)
-        out = out.with_columns(pl.lit(0.0).alias('germline_lr'))
-        for column in columns:
-            rc = ref.group_by(column).len().rename({'len': '_ref_count'})
-            bc = (counts(bg, column, '_bg_count', background=True) if _background_counts is None
-                  else background_counts[column])
-            out = (out.join(rc, on=column, how='left', maintain_order='left')
-                   .join(bc, on=column, how='left', maintain_order='left')
-                   .with_columns((pl.col('germline_lr') +
-                       (((pl.col('_ref_count').fill_null(0) + .5) / (nr + 30)) /
-                        ((pl.col('_bg_count').fill_null(0) + .5) / (nb + 30))).log())
-                       .alias('germline_lr'))
-                   .drop('_ref_count', '_bg_count'))
-        return out.select('query_id', 'germline_lr').with_columns(
-            pl.lit(nr, dtype=pl.UInt64).alias('n_reference'),
-            pl.lit(nb, dtype=pl.UInt64).alias('background_size'))
-
-    out = _prior_features(queries).select('query_id', *(['cdr3'] if exclude_exact else []), *columns)
-    ref, bg = _prior_features(ref), _prior_features(background)
-    out = out.with_columns(pl.lit(0.0).alias('germline_lr'),
-        pl.lit(nr, dtype=pl.UInt64).alias('n_reference'),
-        pl.lit(nb, dtype=pl.UInt64).alias('background_size'))
-    if exclude_exact:
-        for population, size in [(ref, 'n_reference'), (bg, 'background_size')]:
-            removed = counts(population, 'cdr3', '_removed', background=size == 'background_size')
-            out = (out.join(removed, on='cdr3', how='left', validate='m:1', maintain_order='left')
-                .with_columns((pl.col(size) - pl.col('_removed').fill_null(0)).alias(size))
-                .drop('_removed'))
+    # Preserve the accepted scalar division and inline null-fill operation order.
+    out = _prior_features(queries).select('query_id', *columns)
+    ref = _prior_features(ref)
+    if _background_counts is None:
+        bg = _prior_features(background)
+    out = out.with_columns(pl.lit(0.0).alias('germline_lr'))
     for column in columns:
         rc = ref.group_by(column).len().rename({'len': '_ref_count'})
-        bc = counts(bg, column, '_bg_count', background=True)
+        bc = (counts(bg, column, '_bg_count', background=True) if _background_counts is None
+              else background_counts[column])
         out = (out.join(rc, on=column, how='left', maintain_order='left')
                .join(bc, on=column, how='left', maintain_order='left')
-               .with_columns(pl.col('_ref_count', '_bg_count').fill_null(0)))
-        if exclude_exact:
-            keys = ['cdr3', column]
-            for population, count in [(ref, '_ref_count'), (bg, '_bg_count')]:
-                removed = counts(population, keys, '_removed', background=count == '_bg_count')
-                out = (out.join(removed, on=keys, how='left', validate='m:1', maintain_order='left')
-                    .with_columns((pl.col(count) - pl.col('_removed').fill_null(0)).alias(count))
-                    .drop('_removed'))
-        out = (out
                .with_columns((pl.col('germline_lr') +
-                   (((pl.col('_ref_count') + .5) / (pl.col('n_reference') + 30)) /
-                    ((pl.col('_bg_count') + .5) / (pl.col('background_size') + 30))).log())
+                   (((pl.col('_ref_count').fill_null(0) + .5) / (nr + 30)) /
+                    ((pl.col('_bg_count').fill_null(0) + .5) / (nb + 30))).log())
                    .alias('germline_lr'))
                .drop('_ref_count', '_bg_count'))
-    if exclude_exact:
-        out = out.with_columns(pl.when((pl.col('n_reference') > 0) & (pl.col('background_size') > 0))
-            .then(pl.col('germline_lr')).otherwise(None).alias('germline_lr'))
-    return out.select('query_id', 'germline_lr', 'n_reference', 'background_size')
+    return out.select('query_id', 'germline_lr').with_columns(
+        pl.lit(nr, dtype=pl.UInt64).alias('n_reference'),
+        pl.lit(nb, dtype=pl.UInt64).alias('background_size'))
 
 
 def _score_series(values):

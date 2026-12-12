@@ -112,3 +112,8 @@ class Params:
     def to_json(self, path) -> None:
         """Write params to ``path`` as pretty-printed JSON."""
         Path(path).write_text(json.dumps(dataclasses.asdict(self), indent=2) + "\n")
+
+# Historical stem4 kernel, shared by detailed evidence and reference calibration.
+STEM4_GEOMETRY = dict(matrix="blosum62", ctrim=3, stem_depth=4, stem_weight=1.0,
+                      v_loop_weight=1, v_regions="cdr12plus", alphabet="full",
+                      position_weighting="uniform")

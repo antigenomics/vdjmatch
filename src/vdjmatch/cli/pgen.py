@@ -4,6 +4,8 @@ from pathlib import Path
 
 from . import cpu_budget
 
+from ..reference import VDJDB_SPECIES
+
 def register(subparsers):
     p = subparsers.add_parser('pgen', help='marginal full-junction generation probability')
     p.add_argument('sample', help='AIRR junction table, or a local reference with --vdjdb')
@@ -12,8 +14,8 @@ def register(subparsers):
     p.add_argument('--model-path', required=True, help='explicit native vdjtools raw model directory')
     p.add_argument('--species', required=True, help='human or mouse (standard species aliases accepted)')
     p.add_argument('--locus', choices=['TRA', 'TRB'], required=True)
-    p.add_argument('--mismatches', type=int, choices=[0, 1], default=0,
-                   help='inclusive AA Hamming radius, without indels (default: 0)')
+    p.add_argument('--mismatches', type=int, choices=[0, 1], default=1,
+                   help='inclusive AA Hamming radius, without indels (default: 1)')
     p.add_argument('--features-only', action='store_true', help='write unique .features.parquet and manifest without the row-wise score table')
     p.add_argument('--threads', type=cpu_budget, default="0")
     p.add_argument('--output-prefix', required=True)
@@ -66,7 +68,7 @@ def main(a):
     reference = None
     if a.vdjdb:
         from .. import db
-        raw = db.load(a.sample, species={'human': 'HomoSapiens', 'mouse': 'MusMusculus'}[organism], gene=a.locus)
+        raw = db.load(a.sample, species=VDJDB_SPECIES[organism], gene=a.locus)
         reference = {**db.provenance(a.sample),
                      'loader_sha256': sha256(Path(db.load.__code__.co_filename)),
                      'normalizer_sha256': sha256(Path(db.schema.normalize.__code__.co_filename))}

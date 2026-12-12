@@ -6,6 +6,8 @@ import polars as pl
 
 from ..evalue.mock_reference import normalize_control, compute_pgen, pgen_strata, iter_mock_references, EVENT_SAMPLER
 
+from ..reference import VDJDB_SPECIES
+
 _PMHC = ['species', 'gene', 'epitope', 'mhc_a', 'mhc_b', 'mhc_class']
 _LIMIT = 5_000_000  # Bound sparse hit/membership expansions, not a dense query/control matrix.
 
@@ -52,7 +54,7 @@ def main(a):
             sample_path.exists() and control_path.exists() and sample_path.samefile(control_path)):
         raise ValueError('query sample cannot also define its control population')
     prefix = _validate_output_paths(a.output_prefix, [a.sample, a.vdjdb, a.control])
-    species = {'human': 'HomoSapiens', 'mouse': 'MusMusculus'}[_organism(a.species)]
+    species = VDJDB_SPECIES[_organism(a.species)]
     model_source = 'olga' if _organism(a.species) == 'human' else 'arda'
     model_root = bundled_model_path(a.locus, model_source, _organism(a.species))
     model_digest = hashlib.sha256()

@@ -4,6 +4,8 @@ from pathlib import Path
 
 from . import cpu_budget
 
+from ..reference import VDJDB_SPECIES
+
 def register(subparsers):
     p = subparsers.add_parser('reference-coverage', help=__doc__)
     p.add_argument('--vdjdb', required=True)
@@ -70,7 +72,7 @@ def _main(a, *, inputs, scratch):
         protected += [a.pgen_features, a.pgen_features.removesuffix('.features.parquet')+'.manifest.json']
     prefix = _validate_output_paths(a.output_prefix, protected)
     organism = _organism(a.species)
-    species = {'human': 'HomoSapiens', 'mouse': 'MusMusculus'}[organism]
+    species = VDJDB_SPECIES[organism]
     from .epitope import load_reference
     if inputs is None:
         raw, epitope_info = load_reference(a, species)

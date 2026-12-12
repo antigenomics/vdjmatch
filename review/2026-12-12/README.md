@@ -5,6 +5,7 @@ Implementation work should follow **HANDOFF.md**; do not treat this folder as ru
 
 | File | Contents |
 |---|---|
+| [FIXES.md](FIXES.md) | Fix dispositions, evidence and outstanding work for all 48 IDs |
 | [ISSUES.md](ISSUES.md) | Ranked defects (code + docs + unreachable CLI) |
 | [SUGGESTIONS.md](SUGGESTIONS.md) | Structure / flow optimizations |
 | [HANDOFF.md](HANDOFF.md) | Phased fix-session plan |

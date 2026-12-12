@@ -88,3 +88,15 @@ def test_the_deployed_and_comparator_matrices_remain_exact():
     assert deployed.max()==int(round(ceiling(real)))
     np.testing.assert_array_equal(geometry._substitution_costs('full','blosum62'),comparator)
     assert geometry._substitution_costs('imgt').max()<=geometry._substitution_costs().max()
+
+
+def test_region_rescoring_uses_the_canonical_cysteine_cost_in_source_units():
+    from vdjmatch.match.regions import vdjam_penalties
+    from vdjmatch.match.scoring import DEFAULT_SCALE, STANDARD_RESIDUES, load_vdjam_penalties
+
+    costs = vdjam_penalties()
+    expected = load_vdjam_penalties() / DEFAULT_SCALE
+    np.testing.assert_allclose([[costs[a, b] for b in STANDARD_RESIDUES] for a in STANDARD_RESIDUES],
+                               expected, rtol=2e-16)
+    assert costs['C', 'C'] == 0
+    assert costs['C', 'A'] == max(costs.values())

@@ -32,7 +32,7 @@ against VDJdb or a compatible reference. The VDJmatch score combines weighted
 junction and V-region distances with evidence from nearby references and competing
 targets. It supports TRA, TRB and paired-chain receptors and preserves unsupported
 queries and ambiguous rankings.
-[VDJdb](https://github.com/antigenomics/vdjdb-db) · [Score and calibration](https://docs.isalgo.dev/vdjmatch/vx-formalism.html)
+[VDJdb](https://github.com/antigenomics/vdjdb-db) · [Score and calibration](https://docs.isalgo.dev/vdjmatch/score-formalism.html)
 
 <p align="center">
   <picture>
@@ -57,7 +57,7 @@ annotation on synthetic fixtures.
 Use AIRR `junction_aa` with conserved anchors, V calls and chain identities.
 On first use the command fetches VDJdb and applies the curated reference policy.
 Add `--vdjdb reference.zip` to pin a local release. The `*.selection.tsv` table
-reports scores and ranking status. Supply matching `--vx-null-dir` banks for
+reports scores and ranking status. Supply matching `--score-null-dir` banks for
 calibrated calls. Ordinary annotation retains exact hits.
 
 For a small offline example, download the [examples directory](examples/) and run
@@ -72,7 +72,7 @@ null: a 1% false-call rate over single generated receptors is not a 1% rate over
 a sample holding thousands of them.
 
 ```sh
-vdjmatch repertoire-enrichment samples.tsv --null reference \
+vdjmatch bet samples.tsv --null reference \
   --vdjdb reference.tsv.gz --control control.tsv.gz \
   --pgen-mismatches 1 --mock-policy pgen --mock-replicates 200 --seed 42 \
   --output-prefix calls
@@ -100,7 +100,7 @@ vdjmatch annotate queries.tsv --vdjdb reference.tsv -o custom
 
 The command reports ranked evidence for a standalone custom table. Applying a
 calibration null bank requires the same reference ZIP and scoring configuration used to
-fit the bank. Use `--score-model kernel` to replay stem4.
+fit the bank.
 
 Use `match` or `Annotator` for fixed-scope candidate matching and for
 references with arbitrary labels.

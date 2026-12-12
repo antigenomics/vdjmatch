@@ -50,23 +50,19 @@ def test_index_defaults_resolve_allocation(tmp_path, monkeypatch, allocation, en
         load(source, threads=-1)
 
 
-def test_saved_native_roundtrip_preserves_keys_observations_and_skips_producers(tmp_path, monkeypatch):
+def test_repeated_builds_read_source_and_preserve_keys_and_observations(tmp_path, monkeypatch):
     from vdjmatch.db.index import load_or_build_index
     from vdjmatch import db
-    from vdjmatch.match.engine import VdjdbIndex
-    import vdjmatch.aggregate.fast_profiles as profiles_module
     source = reference_file(tmp_path/'reference.tsv')
     first, profiles, manifest = load_or_build_index(source, threads=1)
     from pathlib import Path
     assert pl.read_csv(Path(manifest['artifact_path'])/'profiles.tsv', separator='\t').height == profiles.height
     assert first.reference.height == 4
     assert first.reference['record_id'].to_list() == ['r1', 'r2', 'r3', 'r4']
-    def forbidden(*args, **kwargs):
-        pytest.fail('unchanged prepared reference must not rerun a producer')
-    monkeypatch.setattr(db, 'load', forbidden)
-    monkeypatch.setattr(VdjdbIndex, 'build', forbidden)
-    monkeypatch.setattr(profiles_module, 'reference_profiles', forbidden)
-    second, restored, manifest2 = load_or_build_index(source, threads=1)
+    from unittest.mock import patch
+    with patch.object(db, 'load', wraps=db.load) as load:
+        second, restored, manifest2 = load_or_build_index(source, threads=1)
+    load.assert_called_once()
     assert manifest2['artifact_path'] == manifest['artifact_path']
     assert restored.equals(profiles)
     assert second.reference.equals(first.reference)

@@ -1,9 +1,12 @@
 """Exact reference-panel enrichment preserving source-row and read counts."""
 from pathlib import Path
 from ..config import GRADED_FAMILIES
+from ..reference import functional_genes as _functional_genes, read_repertoire_source as _source
 
 
 from . import cpu_budget
+
+from ..reference import VDJDB_SPECIES
 
 def register(sub):
     p=sub.add_parser('repertoire-exact',help=__doc__)
@@ -28,7 +31,7 @@ def register(sub):
     p.add_argument('--selection-profile',help='Opt-in length | vj-length | vdjtools calibration JSON')
     p.add_argument('--source',default=None,help='Model source; default isalgo (legacy human: olga-legacy)')
     p.add_argument('--legacy',action='store_true',help='Compiled reproduction with historical source and Q=1')
-    p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=0,help='0 exact junction probability; 1 inclusive Hamming-1 mass in the selected Pgen mode. Use 1 unless you have a reason not to: an exact-junction histogram puts much of a panel in strata no observed repertoire can populate')
+    p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=None,help='0 exact junction probability; 1 inclusive Hamming-1 mass in the selected Pgen mode. Use 1 unless you have a reason not to: an exact-junction histogram puts much of a panel in strata no observed repertoire can populate')
     p.add_argument('--allow-missing-model-genes',action='store_true',help='Retain absent model genes with zero joint mass and the existing add-one V/J-count smoothing; original calls are unchanged')
     p.add_argument('--matcher',choices=['exact','hamming','stem4','vdjmatch','blosum62','positional-blosum62',*GRADED_FAMILIES],default='exact')
     p.add_argument('--cutoff-summary',help='Frozen generated-TRB cutoff summary JSON')
@@ -58,33 +61,7 @@ def _selection_options(args, *, external_pgen=False):
     return source, selection_factor(args.locus, organism=args.species, source=source), 'calibrated'
 
 
-def _source(path, *, locus, functional_genes=None, repair_v=False, species="human", valid_aa=True):
-    import polars as pl
-    from .. import io
-    frame=io.read_rearrangement(path,valid_aa=valid_aa).filter(pl.col("locus")==locus)
-    frame=frame.select(pl.col('cdr3').alias('junction_aa'),
-        pl.col('v','j').str.split('*').list.first(),'count')
-    if repair_v:
-        from ..io.columns import repair_unknown_v
-        frame=repair_unknown_v(frame,locus=locus,species=species)
-    if functional_genes is not None:
-        frame=frame.filter(pl.all_horizontal(pl.col(k).is_in(v) for k,v in functional_genes.items()))
-    return frame
-
-
-def _functional_genes(model):
-    """Gene-level functional, positive-choice support for the fixed model."""
-    import polars as pl
-    allowed={}
-    for kind in ['v','j']:
-        allele=kind+'_allele'
-        positive=model.tables[kind+'_choice'].filter(pl.col('p')>0).select(allele).unique()
-        allowed[kind]=model.genomic['genes_'+kind].filter(pl.col('functional')).join(
-            positive,on=allele,how='semi')['gene'].unique().to_list()
-    return allowed
-
-
-def _joint_pgen(probes,*,species,locus,threads,source="isalgo",profile=None,mismatches=0,allow_missing_model_genes=False):
+def _joint_pgen(probes,*,species,locus,threads,source="isalgo",profile=None,mismatches=1,allow_missing_model_genes=False):
     import polars as pl
     from vdjtools.model import load_bundled,native
     model=load_bundled(locus,source,organism=species,collapse=False)
@@ -169,7 +146,7 @@ def main(a):
     from importlib.metadata import version
     import polars as pl
     from .. import db
-    from ..db.cache import sha256
+    from ..db.cache import file_digests, sha256
     from ..io.airr import _read_table
     from ..aggregate.candidates import PMHC
     from ..aggregate.bet import exact_reference_counts,kernel_reference_counts
@@ -243,7 +220,7 @@ def main(a):
     if hill_rarefaction:suffixes.append('hill-rarefaction.tsv')
     if a.matcher == 'vdjmatch':suffixes.append('geometry-audit.tsv')
     if any(Path(str(prefix)+'.'+s).exists() for s in suffixes):raise FileExistsError('fresh output prefix required')
-    before={str(p):sha256(p) for p in inputs}
+    before=file_digests(inputs)
     if a.matcher == 'vdjmatch':
         import math
         from ..aggregate.panels import VxMockPanels
@@ -272,9 +249,9 @@ def main(a):
     if hill_rarefaction:
         from vdjtools.stats import inext_batch
         source_files.append(Path(inext_batch.__code__.co_filename))
-    source_before={str(p):sha256(p) for p in source_files}
+    source_before=file_digests(source_files)
     now=time.monotonic();stages['input_validation_and_freeze']=now-mark;mark=now
-    reference=db.load(inputs[1],species={'human':'HomoSapiens','mouse':'MusMusculus'}[a.species]).filter(pl.col('gene')==a.locus)
+    reference=db.load(inputs[1],species=VDJDB_SPECIES[a.species]).filter(pl.col('gene')==a.locus)
     full_reference=reference.clone()
     if a.epitope:
         if set(a.epitope)-set(reference['epitope']):raise ValueError('requested epitope absent from selected reference population')
@@ -330,6 +307,9 @@ def main(a):
     else:control_weights=probes.group_by(keys).len(name='event_weight')
     if a.allow_missing_model_genes and 'joint_pgen' in probes.columns:
         raise ValueError('--allow-missing-model-genes requires fresh native probabilities')
+    if a.pgen_mismatches is None:
+        # Historical joint_pgen input supplies exact probabilities. Fresh estimates use Hamming one.
+        a.pgen_mismatches = 0 if 'joint_pgen' in probes.columns else 1
     if 'joint_pgen' in probes.columns and a.pgen_mismatches:
         raise ValueError('neighbourhood Pgen requires fresh native probabilities')
     if marginal:
@@ -491,7 +471,7 @@ def main(a):
     prefix.parent.mkdir(parents=True,exist_ok=True)
     for suffix,frame in outputs.items():frame.write_csv(str(prefix)+'.'+suffix,separator='\t')
     now=time.monotonic();stages['table_export']=now-mark;mark=now
-    if before!={str(p):sha256(p) for p in inputs} or source_before!={str(p):sha256(p) for p in source_files}:raise RuntimeError('inputs or source changed during calculation')
+    if before!=file_digests(inputs) or source_before!=file_digests(source_files):raise RuntimeError('inputs or source changed during calculation')
     if model_identity is not None and model_identity!=_pgen_model_identity(a.species,a.locus,source=a.source):raise RuntimeError('recombination model changed during calculation')
     stages['final_identity_checks']=time.monotonic()-mark
     manifest=dict(stage_seconds=stages,sample_timings=sample_timings,timing_scope='CLI body after argument validation; external process-tree profile includes startup',inputs_frozen=True,source_frozen=True,inputs=before,source=source_before,options=vars(a)|{'func':None},pgen_origin=pgen_origin,probability='selection_q times AA-max joint Pgen times within-V add-one J usage ratio; floor2^-80',counting='source rows and reads; '+('fixed stem4 score; production V geometry imputation; no hard V/J predicate' if a.matcher=='stem4' else 'exact V/J; '+a.matcher+' junction membership'),fdr_family=['group_id',*a.fdr_group],seconds=time.monotonic()-start,software={n:version(n) for n in ['vdjmatch','vdjtools','seqtree','polars','numpy']},outputs={Path(str(prefix)+'.'+s).name:sha256(Path(str(prefix)+'.'+s)) for s in outputs})

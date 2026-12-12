@@ -1,14 +1,6 @@
 """Finite-population discovery of observed V-conditioned core three-residue motifs."""
 
 
-def register(subparsers):
-    parser = subparsers.add_parser('motif-depth', help=__doc__)
-    parser.add_argument('--vdjdb', required=True)
-    parser.add_argument('--depth', type=int, required=True, action='append')
-    parser.add_argument('--output-prefix', required=True)
-    parser.set_defaults(func=main)
-
-
 def catalog_depth(reference, depths):
     """Expected observed catalog size in a uniform subsample of junction/V keys."""
     from bisect import bisect_left
@@ -50,24 +42,3 @@ def catalog_depth(reference, depths):
             rows.append((species, locus, epitope, group.height, keys.height,
                 keys['v0'].null_count(), len(carriers), guaranteed_depth, depth90, depth, expected))
     return pl.DataFrame(rows, schema=schema, orient='row').sort(*groups, 'sample_keys')
-
-
-def main(args):
-    import json
-    from pathlib import Path
-    from .. import db
-    from ..db.cache import sha256
-    from ..runner.annotation import _validate_output_paths
-    prefix = _validate_output_paths(args.output_prefix, [args.vdjdb])
-    output = Path(str(prefix) + '.motif-depth.tsv')
-    reference = db.provenance(args.vdjdb)
-    table = catalog_depth(db.load(args.vdjdb), args.depth)
-    if db.provenance(args.vdjdb) != reference:
-        raise ValueError('reference changed during motif depth calculation')
-    output.parent.mkdir(parents=True, exist_ok=True)
-    table.write_csv(output, separator='\t')
-    Path(str(prefix) + '.manifest.json').write_text(json.dumps(dict(reference=reference,
-        reference_population='curated-benchmark', depths=sorted(set(args.depth)),
-        catalog='V gene and core exact3; one presence per distinct junction/V key',
-        output_sha256=sha256(output)), indent=2) + '\n')
-    return 0

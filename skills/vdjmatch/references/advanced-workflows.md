@@ -9,51 +9,26 @@
 ## vX calibration
 
 Ordinary `annotate` ranks peptide–MHC evidence with vX and includes exact hits.
-Use a pinned VDJdb ZIP and one `--vx-null-dir` per scored locus to apply an
+Use a pinned VDJdb ZIP and one `--score-null-dir` per scored locus to apply an
 ordered cutoff to the final decision score. Match the reference bytes, model
 settings, exact-hit policy and tie policy. Keep null abstentions in the
 denominator. Paired TRA and TRB marginal rankings remain separate from the
-primary paired decision. See [vX formalism](../../../docs/vx-formalism.rst).
+primary paired decision. See [vX formalism](../../../docs/score-formalism.rst).
 
 ## One raw control, complete-score calibration
 
-```sh
-vdjmatch annotate sample.tsv --vdjdb reference.zip --control control.tsv --threads 4 -o calibrated
-```
+The Python function `vdjmatch.evalue.combined.calibrate_combined` accepts
+queries, a reference and one raw control. Set `species` and `locus` explicitly.
+The defaults are 200 replicates, seed 0 and a reporting threshold of
+`report_p=0.01`. The result includes observed scores and directional tails.
+Compact output retains declared targets and labels that pass the reporting
+threshold. Unsupported queries remain in the denominator.
 
-Pass the reporting threshold with `--fpr` (default `0.01`); the calibration
-library accepts `report_p=0.01`. Compact reports retain all supported labels
-passing the inclusive any-call threshold, plus declared targets regardless of
-support. Calibration metadata records the threshold as `report_p`.
-Query-null storage keeps finite supported scores and per-draw all-label maxima;
-no-hits remain in every denominator. The 2 GiB auxiliary guard includes finite
-record growth and sorting scratch; full raw-component limits remain separate.
-
-With default `--background vdjdb-other`, this explicitly opts into the combined
-score. No fitted JSON input/output is required. Outputs are `.queries.tsv`
-(every raw chain row with calibration identity/status), `.database.tsv`
-(selected-label/axis tails), `.epitopes.tsv` (fixed full-pMHC tails and score
-components; continuous `score` versus support-gated `call_score`), and `.calibration.tsv` (population, seed/model/native provenance).
-Use `--mock-replicates` (default200) and `--seed` (default0) explicitly when pinning
-reproduction. Reference species/locus/evidence/score/pMHC filtering precedes mocks.
-Custom labelled references use long `junction_aa,locus,epitope` rows with `pair_id`,
-or wide `junction_aa_alpha/beta,v_alpha/beta,j_alpha/beta,epitope` rows; retain their
-links and metadata and rebuild calibration against the selected table.
-
-Controls need valid anchor-inclusive junctions and unambiguous V/J calls.
-Productive flags and invalid-AA exclusions are counted. Sampling weights describe
-rearrangement events, not reads. Paired controls require both loci with independent
-randomization; an incomplete genuine pair keeps its missing row and uses eligible
-marginal evidence. Retain generated calibration IDs when joining outputs across
-populations; original query IDs need not be globally unique.
-
-`p_both=max(p_reference,p_query)` tests both conditional directions; match rates
-are separate `k/B` estimates, never binding probabilities. The candidate prior
-comes from the matching-chain control (TRB for paired scoring), distinct from
-historical benchmark assets. Request this route with `--control`.
-Nondefault geometries/target-selection options fail before computation. Legacy
-`--background real/generative --control` routes retain their existing meaning.
-See [the calibration guide](../../../docs/control-calibration.rst).
+Control weights count rearrangement events. Paired controls require both loci.
+The joint test uses `p_both=max(p_reference,p_query)`. The empirical match
+rate is the fraction of control draws with a match. See the [calibration
+guide](../../../docs/control-calibration.rst) for the corresponding scoped
+`database-evidence` workflow.
 
 For library/CLI engineering, the synthetic serial/parallel and process-tree memory
 gate is `python -m pytest tests/test_annotation_resources.py -q` with test/bench
@@ -232,15 +207,6 @@ distance (default5); native workers follow `--threads`, Polars/BLAS helpers use1
 
 - `reference-structure --control` exports gene-consensus CDR1/CDR2/CDR2.5 residue factors and KL plus `residue_bits_lower`, allowing all compatible background alleles. Keep full-junction/V-key mass after projection, allele ambiguity and one-based model alignment columns explicit; do not sum correlated residue views or interpret the bound as a sampling interval/P-value. See `docs/selection-information.rst`.
 
-### Experimental frozen reference policy
-
-`vdjmatch score-policy components.tsv --policy reference-policy.tsv --output-prefix selected`
-selects existing continuous V/conditional-rank scores using a frozen reference-only
-model. Input columns: species/locus/epitope, original_score (or --original-column),
-rule_v_score/rule_rank_score. Requires the policy companion manifest and table hash.
-It preserves cases, falls back explicitly, does not fit or change defaults, and
-provides no transferred component P/E/posterior. See docs/scoring.rst.
-
 ### Fresh all-label rule retrieval
 
 `reference-rule-scores --vdjdb RAW --species human|mouse --locus TRA|TRB --threads 4 --output-prefix NEW`
@@ -272,16 +238,6 @@ accepts an explicit integer cost table. Both files are hash-bound and frozen
 across the run. These experimental inputs do not change defaults or inherit
 existing call calibration; see the CLI documentation for file contracts.
 
-For core/bundle ablations, `neighbours` or `evidence` accepts
-`--distance-matrix COSTS.tsv --matrix-bundle DIRECTORY` with compact uniform
-VDJdb-other kernel output (`--selection-only` or `--evidence-only`). The
-hash-pinned `vdjam-bundle-v1` manifest names `residue.tsv` and `gaps.tsv`;
-coordinates are anchored junction length/position, with gap length conditioned
-on the shorter junction. Missing cells are neutral. The bundle is fixed across
-queries, applies to paired marginal searches, and does not transfer calibration.
-See `docs/cli.rst` for exact table schemas. It is separate from the older
-reference-only `--position-profile` input; neither is a promoted default.
-
 For explicit linked-first paired label decisions, use `paired-labels` with
 native all-target stem4 VDJdb-other paired evidence, selection and manifest.
 Keep all linked maximum peptides when linked support exists; otherwise retain
@@ -298,7 +254,7 @@ hashes. It changes neither labels nor defaults; existing any-axis calibration
 does not transfer. Default table budget is one thread.
 
 
-`repertoire-enrichment metadata.tsv --vdjdb RAW --control RAW_CONTROL` runs fresh
+`bet metadata.tsv --vdjdb RAW --control RAW_CONTROL` runs fresh
 per-repertoire Pgen/count-matched mocks and one V+Hamming1 native search. Preserve
 source-record/read units, exact bins (including zero), event counts and full pMHC;
 missing/undersized bins fail. Optional validated `--pgen-features` reuses durable
@@ -339,9 +295,9 @@ zero-hit mock groups. See the compiled-reference-panel section in docs/cli.rst.
 The mode below is a separate marginal-Pgen/flexible-matching comparison.
 
 
-Use `repertoire-enrichment METADATA --null reference --vdjdb RAW --control RAW_CONTROL
+Use `bet METADATA --null reference --vdjdb RAW --control RAW_CONTROL
 --threads N --output-prefix NEW` to hold samples fixed and randomize epitope
-references. Defaults: curated reference, exact marginal junction Pgen, V+Hamming1,
+references. Defaults: curated reference, Hamming-one marginal junction Pgen, V+Hamming1,
 200 draws, seed0, no automatic significance calls. Preserve the historical
 `--null repertoire` mode separately; it randomizes observations instead.
 
@@ -469,7 +425,7 @@ selected V/J marginals replace them in the residual composition correction.
 Apply the shape before AA-max, global Q once afterward. Reject external Pgen
 or legacy mixing. Raw Pgen remains unselected; profiles are explicit.
 
-For cohorts that fit in memory, reference-null ``repertoire-enrichment --batch-samples``
+For cohorts that fit in memory, reference-null ``bet --batch-samples``
 shares each seeded mock draw and native search across samples. It preserves
 per-sample receptor identities, counts, null statistics and the selected BH family.
 The default still loads and processes one sample at a time.
@@ -484,7 +440,7 @@ when reproducing enrichment P and q values.
 
 Read `docs/repertoire-method.rst` before selecting repertoire matchers or
 combining evidence. Keep the raw-marginal full-depth `repertoire-exact` workflow and explicit
-historical reproduction separate from flexible `repertoire-enrichment --null reference` inference.
+historical reproduction separate from flexible `bet --null reference` inference.
 There is no demonstrated universally optimal matcher: bulk positional radius0.30
 and paired Hamming<=1 have different demonstrated strengths. Exact Pgen remains
 separate from search radius. Never infer Hamming optimality from nested counts;

@@ -1,10 +1,12 @@
 """Native junction/V-loop single-chain/linked-pair distance neighbourhoods."""
-from .rule_options import WEIGHTINGS
 from pathlib import Path
+from ..config import STEM4_GEOMETRY
 
 
 
 from . import cpu_budget
+
+from ..reference import VDJDB_SPECIES
 
 def _grouped_detailed_eligible(a,kernel,selection_only,groups,references):
     """Keep advanced radius/rank and null-label diagnostics on their existing route."""
@@ -15,8 +17,8 @@ def _grouped_detailed_eligible(a,kernel,selection_only,groups,references):
         (len(groups)>1 or not references['epitope'].null_count()))
 
 
-def register(subparsers, name='neighbours'):
-    p=subparsers.add_parser(name,help='VDJmatch peptide–MHC annotation' if name=='annotate' else 'native junction/V-loop distance balls')
+def register(subparsers):
+    p=subparsers.add_parser('evidence',help='VDJmatch neighbourhood evidence')
     p.add_argument('sample')
     p.add_argument('--vdjdb',required=True)
     p.add_argument('--locus',choices=['TRA','TRB','paired'],required=True)
@@ -31,10 +33,9 @@ def register(subparsers, name='neighbours'):
     p.add_argument('--targets-from-sample',action='store_true',help='score only each row\'s declared assayed pMHC with compatible MHC resolution')
     exports=p.add_mutually_exclusive_group()
     exports.add_argument('--selection-only',action='store_true',help='kernel selection with bounded table retention; omit detailed candidate and all-label evidence tables')
-    if name!='annotate':
-        exports.add_argument('--evidence-only',action='store_true',help='export all kernel evidence and query dispositions without candidate distance matrices')
-        p.add_argument('--stream-evidence',action='store_true',help='stream full evidence rows; paired axes remain separate final tables without an eager wide merge')
-        p.add_argument('--gzip-evidence',action='store_true',help='with --evidence-only: gzip enrichment and paired-evidence TSVs at level1')
+    exports.add_argument('--evidence-only',action='store_true',help='export all kernel evidence and query dispositions without candidate distance matrices')
+    p.add_argument('--stream-evidence',action='store_true',help='stream full evidence rows; paired axes remain separate final tables without an eager wide merge')
+    p.add_argument('--gzip-evidence',action='store_true',help='with --evidence-only: gzip enrichment and paired-evidence TSVs at level1')
     p.add_argument('--all-targets',action='store_true',help='emit separate evidence for every full pMHC; query target labels are ignored')
     p.add_argument('--withhold-epitope',action='append',help='hide this peptide from candidate hits at every MHC restriction; keep the full background model fixed')
     p.add_argument('--threads',type=cpu_budget, default="0",help='native threads (0 = automatic, all allocated physical cores)')
@@ -47,19 +48,14 @@ def register(subparsers, name='neighbours'):
                    help='the VDJAM geometry trims 3 N/2 C residues; trim3 tests 3 residues at both ends')
     p.add_argument('--v-loop-weight',type=int,choices=[0,1],default=1,
                    help='fixed experimental CDR3-only(0) versus CDR3+V(1); identical V eligibility')
-    v_regions = ['cdr12plus', 'cdr12']
-    if name == 'neighbours':
-        v_regions.append('double-cdr12')
-    p.add_argument('--v-regions',choices=v_regions,default='cdr12plus',
-                   help='aligned V regions: cdr12plus includes CDR2.5; cdr12 omits it'
-                        + ('; double-cdr12 doubles CDR1 and CDR2 while retaining CDR2.5'
-                           if name == 'neighbours' else ''))
+    p.add_argument('--v-regions',choices=['cdr12plus','cdr12'],default='cdr12plus',
+                   help='aligned V regions: cdr12plus includes CDR2.5; cdr12 omits it')
     p.add_argument('--stem-depth',type=int,default=0,
                    help='joint V-J hairpin stem levels added to the junction distance. '
                         'The CDR3 loop pairs position i with position L-1-i; a level counts '
                         'as matched only when both residues match. 0 reproduces '
                         'the VDJAM geometry exactly; 4 uses four stem levels. '
-                        'Defaults: 4 for annotate/evidence, 0 for neighbours.')
+                        'Default: 4.')
     p.add_argument('--stem-weight',type=float,default=1.0,
                    help='weight of the joint stem term, in shared substitution-matrix cost '
                         'units; 1.0 is the measured arm and spans the same range as one '
@@ -83,9 +79,6 @@ def register(subparsers, name='neighbours'):
     p.add_argument('--knee-floor-factor',type=float,default=.5,help='positive-knee median floor within this species/locus/geometry')
     p.add_argument('--exclude-exact',action='store_true',
                    help='opt-in evaluation/record-reliability mode; ordinary queries retain exact hits')
-    if name == 'neighbours':
-        p.add_argument('--resolved-v-nearest', action='store_true',
-                       help='unbounded nearest with resolved V alleles and canonical junctions of length >=5; defaults to the VDJAM table')
     p.add_argument('--unbounded-nearest',action='store_true',help='exhaustive nearest reference for each sample-declared target; neighbour counts retain the radius')
     p.add_argument('--conditional-j',action='store_true',help='experimental J usage conditional on V and junction length; ranking only')
     p.add_argument('--epitope-rules',action='store_true',help='experimental joint V usage with V-conditioned CDR3/motif kernels; ranking only')
@@ -94,24 +87,10 @@ def register(subparsers, name='neighbours'):
     p.add_argument('--chemistry-bandwidth-factor',type=float,default=1.0,help='Gaussian bandwidth / amino-acid-table KF4 standard deviation')
     p.add_argument('--nearest-rank',action='store_true',help='experimental background rank at the exhaustive nearest target distance; uniform geometry only')
     p.add_argument('--shortlist-audit',action='store_true',help='audit actual CDR3-only radius retrieval and unchanged V costs; uniform single-chain only')
-    p.add_argument('--score-matrix', choices=('vdjam',), default=None,
-                   help='substitution table for the VDJmatch score: the VDJAM empirical CDR3 '
-                        'substitution log-odds, which admits a Karlin-Altschul scale and so lets the '
-                        'junction term be read in bits')
-    p.add_argument('--score-regions', choices=('cdr12plus', 'cdr12', 'double-cdr12',
-                                              'cdr12plus-mhc', 'cdr12-fmu'), default=None,
-                   help='germline regions the VDJmatch score covers; unset keeps the deployed '
-                        'cdr12-fmu, the IMGT decomposition with no CDR2.5 pseudo-loop: CDR1, '
-                        'CDR2 and F_mu, the measured MHC-contacting framework positions')
-    p.add_argument('--score-position-weighting', choices=WEIGHTINGS, default=None,
-                   help='shape the junction term by the non-templated share of each position times '
-                        'its informativeness; unset keeps the deployed "auto", which applies it '
-                        'where the recombination model says the locus carries a D segment')
     p.add_argument('--output-prefix',required=True)
-    p.set_defaults(func=main)
-    if name=='annotate':
-        p.set_defaults(stem_depth=4,distance_matrix='blosum62',junction_ends='trim3',
-                       neighbour_weighting='kernel',background='vdjdb-other')
+    p.set_defaults(func=main,stem_depth=STEM4_GEOMETRY['stem_depth'],
+                   distance_matrix=STEM4_GEOMETRY['matrix'],junction_ends='trim3',
+                   neighbour_weighting='kernel',background='vdjdb-other')
     return p
 
 
@@ -355,7 +334,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         _,q=_prepare(data)
         metadata=raw
     reference_provenance = db.provenance(a.vdjdb)
-    reference_species={'human':'HomoSapiens','mouse':'MusMusculus'}[organism]
+    reference_species=VDJDB_SPECIES[organism]
     def reference_selection(**filters):
         if reference_loader is None:
             return db.load(a.vdjdb, **filters)
@@ -411,7 +390,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
     if a.targets_from_sample:
         if a.epitope or a.mhc_a or a.mhc_b:
             raise ValueError('--targets-from-sample cannot be combined with explicit target selectors')
-        from .historical import assayed_targets
+        from ..aggregate.assayed_targets import assayed_targets
         groups=assayed_targets(q.drop([c for c in ['species',*PMHC] if c in q.columns]),metadata,r,a.species)
     elif a.all_targets:
         if 'species' in metadata.columns:

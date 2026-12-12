@@ -4,12 +4,13 @@ Four calculations every reported table depends on were reachable only as private
 and a leading underscore is not a contract: it can be renamed in a patch release, and a
 figure that has been reproducible for a year stops being so with no changelog entry.
 
-Each function here is the one the analysis code was already calling. The private
-originals are untouched and still work; new code should use these.
+CLI and library callers use the same reference population and ingestion functions.
 """
 from __future__ import annotations
 
 from typing import Any
+
+VDJDB_SPECIES = {"human": "HomoSapiens", "mouse": "MusMusculus"}
 
 __all__ = ["mark_valid_junctions", "functional_genes", "read_repertoire_source",
            "pgen_model_identity"]
@@ -21,9 +22,10 @@ def mark_valid_junctions(frame: Any) -> Any:
     Rows are marked, never dropped. Which invalid rows a benchmark excludes is the
     benchmark's decision, and filtering here would make it silently for every caller.
     """
-    from .cli.score import _all_valid
+    import polars as pl
 
-    return _all_valid(frame)
+    return frame.with_columns(
+        pl.col("cdr3").str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$").fill_null(False).alias("reference_valid"))
 
 
 def functional_genes(model: Any) -> dict[str, list[str]]:
@@ -32,9 +34,14 @@ def functional_genes(model: Any) -> dict[str, list[str]]:
     Support means a positive choice probability, so a gene the model never recombines is
     absent even where the genomic table calls it functional.
     """
-    from .cli.repertoire_exact import _functional_genes
-
-    return _functional_genes(model)
+    import polars as pl
+    allowed={}
+    for kind in ['v','j']:
+        allele=kind+'_allele'
+        positive=model.tables[kind+'_choice'].filter(pl.col('p')>0).select(allele).unique()
+        allowed[kind]=model.genomic['genes_'+kind].filter(pl.col('functional')).join(
+            positive,on=allele,how='semi')['gene'].unique().to_list()
+    return allowed
 
 
 def read_repertoire_source(path, *, locus: str, functional_genes=None, repair_v: bool = False,
@@ -46,10 +53,17 @@ def read_repertoire_source(path, *, locus: str, functional_genes=None, repair_v:
     rather than dropping their rows. Counts are preserved: a search over this frame counts
     source observations, not unique sequences.
     """
-    from .cli.repertoire_exact import _source
-
-    return _source(path, locus=locus, functional_genes=functional_genes, repair_v=repair_v,
-                   species=species, valid_aa=valid_aa)
+    import polars as pl
+    from . import io
+    frame=io.read_rearrangement(path,valid_aa=valid_aa).filter(pl.col("locus")==locus)
+    frame=frame.select(pl.col('cdr3').alias('junction_aa'),
+        pl.col('v','j').str.split('*').list.first(),'count')
+    if repair_v:
+        from .io.columns import repair_unknown_v
+        frame=repair_unknown_v(frame,locus=locus,species=species)
+    if functional_genes is not None:
+        frame=frame.filter(pl.all_horizontal(pl.col(k).is_in(v) for k,v in functional_genes.items()))
+    return frame
 
 
 def pgen_model_identity(species: str, locus: str, *, source: str | None = None) -> dict:
