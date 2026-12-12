@@ -89,3 +89,29 @@ from the declared VDJdb-web AIRR Control files (735,393 eligible TRA junctions a
 0.84 s, batched search took 21.45 s and reducing the observed counts took 0.071 s.
 All 1,000 queries had a first hit. The timing applies to these sample sizes and
 the default five-edit scope.
+
+## Fixed reference profiles for optional panel evidence
+
+The previous implementation removed every reference carrying the query junction from the residue and V-gene profiles. Its V-gene vocabulary also depended on other queries in the same batch. The current implementation builds both profiles from the declared references once. The hit-list policy acts on eligible distance hits. The score manifest binds the profile implementation, reference vocabulary and withdrawal policy.
+
+The matched replay used the three-target TRB mini-database, its 1,218 constructs, exact hits excluded from the distance hit list, the VDJAM pair-relative geometry and the same junction prior on both sides. Columns give the number correctly assigned for each epitope. All four runs decided every construct with zero ties. These are exposed-reference assignment diagnostics because the constructs contribute to the fixed profiles.
+
+| Distance centring | Profile rule | ELA (898) | LLL (233) | LLW (87) | Total correct | Macro recall |
+|---|---|---:|---:|---:|---:|---:|
+| None | Historical withdrawal | 703 | 131 | 19 | 853 | 0.5212 |
+| None | Fixed reference | 731 | 146 | 26 | 903 | 0.5798 |
+| Standardised | Historical withdrawal | 549 | 142 | 34 | 725 | 0.5372 |
+| Standardised | Fixed reference | 602 | 173 | 68 | 843 | 0.7315 |
+
+The optional rule also ran on the 2,636 TCRvdb constructs against eight declared targets per view, retaining exact hits. AP and AUROC used the 2,376 definitive outcomes. The counts give target-level gains, ties and losses for the fixed profiles relative to the historical rule. Across 24 comparisons AP had 12 gains, zero ties and 12 losses. AUROC had 11 gains, zero ties and 13 losses.
+
+| View | Metric | Historical macro | Fixed macro | Gains | Ties | Losses |
+|---|---|---:|---:|---:|---:|---:|
+| TRA | AP | 0.82842 | 0.82716 | 4 | 0 | 4 |
+| TRB | AP | 0.77188 | 0.77214 | 4 | 0 | 4 |
+| Paired | AP | 0.85931 | 0.85876 | 4 | 0 | 4 |
+| TRA | AUROC | 0.80641 | 0.80595 | 3 | 0 | 5 |
+| TRB | AUROC | 0.73737 | 0.73800 | 3 | 0 | 5 |
+| Paired | AUROC | 0.82748 | 0.82693 | 5 | 0 | 3 |
+
+With panel evidence off, a fresh Stratos replay reproduced the complete pre-change six matrices (1,355,720 scores), query tables, target axes, memberships and winner tables. The current primary co-staining operating point remains 837 of 1,218 correct. The manuscript’s archived scorer retains its independent 818 of 1,218 result. [Historical profile implementation](https://github.com/antigenomics/vdjmatch/blob/1a91f858cc207799ea0487f332ba077a3277a38d/src/vdjmatch/evalue/panel_evidence.py)
