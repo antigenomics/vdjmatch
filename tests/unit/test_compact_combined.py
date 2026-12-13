@@ -8,7 +8,7 @@ from polars.testing import assert_frame_equal
 @pytest.mark.parametrize('paired', [False, True])
 @pytest.mark.parametrize('species', ['human', 'mouse'])
 def test_actual_compact_matches_full_declared_and_database_tails(monkeypatch, paired, species):
-    from vdjmatch.evalue import combined
+    from vdjmatch.replay import combined_calibration as combined
     from vdjmatch.aggregate.candidates import PMHC
     q=pl.DataFrame({'query_id':['near','far'],'cdr3':['CASSMGQETQYF','W'*80],
         'v':['TRBV1']*2,'j':['TRBJ1-1']*2,'locus':['TRB']*2})
@@ -33,7 +33,7 @@ def test_actual_compact_matches_full_declared_and_database_tails(monkeypatch, pa
             pl.lit(av).alias('v_call'),pl.lit('TRAJ33').alias('j_call'))])
     args=dict(species=species,locus='paired' if paired else 'TRB',replicates=2,seed=7,exclude_exact=True)
     full,full_tails=combined.calibrate_combined(q,r,control,**args)
-    from vdjmatch.runner import component_bank
+    from vdjmatch.replay import component_bank
     monkeypatch.setattr(component_bank,'_BATCH_ROWS',6)  # test and observed rows share a batch
     requested=q.select('query_id').join(r.head(1).select(PMHC),how='cross')
     detail,tails=combined.calibrate_combined(q,r,control,detail_targets=requested,**args)
@@ -61,7 +61,7 @@ def test_actual_compact_matches_full_declared_and_database_tails(monkeypatch, pa
 
 def test_complete_case_bitset_rejects_duplicates_unknown_and_missing():
     import pytest
-    from vdjmatch.evalue.compact_combined import _mark,_complete
+    from vdjmatch.replay.compact_combined import _mark,_complete
     seen=np.zeros(2,dtype=np.uint8)
     _mark(seen,np.repeat(np.arange(3),3),np.tile(np.arange(3),3),3,3)
     _complete(seen,9)
@@ -79,8 +79,8 @@ def test_complete_case_bitset_rejects_duplicates_unknown_and_missing():
 
 @pytest.mark.parametrize('threshold', [.004, .005, .01])
 def test_reported_ties_and_undeclared_rival_enter_both_any_call_tails(threshold, monkeypatch):
-    from vdjmatch.evalue.compact_combined import calibrate_compact
-    from vdjmatch.runner.component_bank import ComponentBank
+    from vdjmatch.replay.compact_combined import calibrate_compact
+    from vdjmatch.replay.component_bank import ComponentBank
     from vdjmatch.aggregate.candidates import PMHC
     r=pl.DataFrame({'epitope':['A','B','C'],'mhc_a':['A']*3,'mhc_b':['B2M']*3,'mhc_class':['MHCI']*3,
         'model':[0]*3})
@@ -134,8 +134,8 @@ def test_reported_ties_and_undeclared_rival_enter_both_any_call_tails(threshold,
 
 
 def test_sparse_query_null_budget_keeps_nohits_and_stops_before_overallocation(monkeypatch):
-    from vdjmatch.evalue import compact_combined as compact
-    from vdjmatch.runner.component_bank import ComponentBank
+    from vdjmatch.replay import compact_combined as compact
+    from vdjmatch.replay.component_bank import ComponentBank
     from vdjmatch.aggregate.candidates import PMHC
     r=pl.DataFrame({'epitope':['A'],'mhc_a':['A'],'mhc_b':['B2M'],'mhc_class':['MHCI']})
     q=pl.DataFrame({'query_id':['q'],'pgen_bin':['bin']})

@@ -6,7 +6,7 @@ import inspect
 def test_scientific_resampling_defaults_and_profile_override():
     from vdjmatch.aggregate.profile_noise import profile_noise
     from vdjmatch.aggregate.reference_coverage import abundance_coverage
-    from vdjmatch.evalue.combined import calibrate_combined
+    from vdjmatch.replay.combined_calibration import calibrate_combined
     from vdjmatch.cli.reference_profiles import register
     from vdjmatch.cli.diagnostics import register as diagnostics
     assert inspect.signature(profile_noise).parameters['shuffles'].default == 999

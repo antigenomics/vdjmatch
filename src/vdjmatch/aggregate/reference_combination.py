@@ -11,11 +11,11 @@ import numpy as np
 import polars as pl
 
 from .combination import THREE_WEIGHTS, null_normalized_evidence
-from .structure import graph_profiles, composition
+from .structure import _component_postorder, graph_profiles, composition
 
 
 def _component_colour_squares(n, edges, colours, *, include_punctures=True):
-    """Full and every vertex-punctured component/V square sums in two DFS passes.
+    """Full and every vertex-punctured component/V square sums in one DFS.
 
     ``colours`` holds one count for each unique junction/V key. Low-link
     articulation fragments inherit subtree colour histograms. Work is
@@ -26,46 +26,20 @@ def _component_colour_squares(n, edges, colours, *, include_punctures=True):
     for a, b in edges:
         neighbours[a].append(b)
         neighbours[b].append(a)
-    parent = np.full(n, -1, dtype=np.int64)
-    seen = np.full(n, -1, dtype=np.int64)
-    low = np.zeros(n, dtype=np.int64)
     component = np.zeros(n, dtype=np.int64)
     subtree = colours.copy()
     separated = np.zeros_like(colours)
     fragment_squares = np.zeros(n, dtype=np.int64)
     totals = []
-    clock = 0
-    for root in range(n):
-        if seen[root] >= 0:
-            continue
-        seen[root] = low[root] = clock
-        clock += 1
-        component[root] = len(totals)
-        stack = [(root, iter(neighbours[root]))]
-        while stack:
-            u, children = stack[-1]
-            v = next(children, None)
-            if v is not None:
-                if v == parent[u]:
-                    continue
-                if seen[v] < 0:
-                    parent[v] = u
-                    component[v] = component[u]
-                    seen[v] = low[v] = clock
-                    clock += 1
-                    stack.append((v, iter(neighbours[v])))
-                else:
-                    low[u] = min(low[u], seen[v])
-            else:
-                stack.pop()
-                p = parent[u]
-                if p >= 0:
-                    subtree[p] += subtree[u]
-                    low[p] = min(low[p], low[u])
-                    if include_punctures and low[u] >= seen[p]:
-                        separated[p] += subtree[u]
-                        fragment_squares[p] += subtree[u] @ subtree[u]
-        totals.append(subtree[root].copy())
+    for node, parent, component_id, separates in _component_postorder(neighbours):
+        component[node] = component_id
+        if parent < 0:
+            totals.append(subtree[node].copy())
+        else:
+            subtree[parent] += subtree[node]
+            if include_punctures and separates:
+                separated[parent] += subtree[node]
+                fragment_squares[parent] += subtree[node] @ subtree[node]
     total = np.asarray(totals, dtype=np.int64)
     component_square = np.einsum('ij,ij->i', total, total)
     full = int(component_square.sum())

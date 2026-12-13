@@ -326,7 +326,7 @@ def reference_enrichment(observations: pl.DataFrame, reference: pl.DataFrame,
             if locus in fuzzy_by_locus:
                 fuzzy_queries=fuzzy_by_locus[locus]
                 kernel=matchers[locus]
-                from ..runner.combined import _kernel
+                from ..replay.combined import _kernel
                 scored=[]
                 kernel_reference=targets.rename({'junction_aa':'cdr3'}).join(labels,on='group_id',validate='m:1')
                 def collect(name,frame):
@@ -452,7 +452,7 @@ def kernel_reference_counts(observations, panels, inventory, full_reference, *,
     reference records stay fixed. No query is removed from any model.
     """
     from ..aggregate.candidates import PMHC
-    from ..runner.combined import _kernel, _prepare_kernel_chain
+    from ..replay.combined import _kernel, _prepare_kernel_chain
     from ..match.geometry import (precompute_v_loop_distances, grouped_total_distance_count_batch,
                                  distance_units, distance_cutoff, _substitution_costs)
     if not np.isfinite(min_score) or min_score<=0:

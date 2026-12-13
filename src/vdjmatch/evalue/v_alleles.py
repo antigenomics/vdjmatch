@@ -2,7 +2,7 @@
 
 import polars as pl
 
-from ..match.geometry import impute_reference_v_alleles, resolve_v_alleles
+from ..match.v_loop_model import impute_reference_v_alleles, resolve_v_alleles
 
 
 def _prepare(frame, chains, model):

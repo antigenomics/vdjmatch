@@ -90,7 +90,7 @@ def test_shared_pools_describe_the_same_backgrounds_as_the_per_target_filter():
     the catalogue to those positions is what this pins: pool minus positions has to be
     the background the per-target filter builds, key for key.
     """
-    from vdjmatch.cli.score import _catalogue
+    from vdjmatch.runner.scoring import _catalogue
 
     rows = pl.DataFrame({
         "reference_key": list(range(8)),
@@ -123,7 +123,7 @@ def test_a_search_scores_the_same_whether_the_pools_are_shared():
     """Sharing a pool is a way of describing the same search, not a different one."""
     import numpy as np
 
-    from vdjmatch.cli.score import _catalogue, _neighborhood_blocks, resolve_scoring_rule
+    from vdjmatch.runner.scoring import _catalogue, _neighborhood_blocks, resolve_scoring_rule
     from vdjmatch.evalue.equal_tail import _prepare
 
     rows = pl.DataFrame({

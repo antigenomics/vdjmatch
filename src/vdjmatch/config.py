@@ -157,7 +157,7 @@ def resolve_matrix(matrix, species, locus):
     """
     if matrix != "rearrangement":
         return matrix
-    from .match.geometry import REARRANGEMENT_MODELS
+    from .match.scoring import REARRANGEMENT_MODELS
     if (species, locus) not in REARRANGEMENT_MODELS:
         known = ", ".join(f"{s} {l}" for s, l in sorted(REARRANGEMENT_MODELS))
         raise ValueError(

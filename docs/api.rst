@@ -8,7 +8,8 @@ Use :func:`vdjmatch.annotate_repertoires` for the same VDJmatch batch workflow a
 ``vdjmatch annotate``. :class:`vdjmatch.api.Annotator` and its module-level
 :func:`vdjmatch.annotate` shortcut expose the retained in-memory fixed-scope
 matching API. The submodules below cover reference access, sequence search,
-calibration and table input/output.
+calibration and table input/output. Use :func:`vdjmatch.io.read_table` to
+read raw CSV, TSV, gzip-compressed text or Parquet with an optional column projection.
 
 CPU budgets
 -----------

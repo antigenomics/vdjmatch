@@ -8,6 +8,35 @@ import math
 import operator
 
 
+def _component_postorder(neighbours):
+    """Yield (vertex, parent, component, separates) in low-link DFS finish order."""
+    seen = [-1] * len(neighbours)
+    low = [0] * len(neighbours)
+    clock = 0
+    component = 0
+    for root in range(len(neighbours)):
+        if seen[root] >= 0:
+            continue
+        seen[root] = low[root] = clock
+        clock += 1
+        stack = [(root, -1, iter(neighbours[root]))]
+        while stack:
+            node, parent, children = stack[-1]
+            child = next(children, None)
+            if child is None:
+                stack.pop()
+                if parent >= 0:
+                    low[parent] = min(low[parent], low[node])
+                yield node, parent, component, parent >= 0 and low[node] >= seen[parent]
+            elif seen[child] < 0:
+                seen[child] = low[child] = clock
+                clock += 1
+                stack.append((child, node, iter(neighbours[child])))
+            elif child != parent:
+                low[node] = min(low[node], seen[child])
+        component += 1
+
+
 def graph_profiles(n, edges, *, include_punctures=True):
     """Return full and vertex-punctured graph counts in O(vertices + edges).
 
@@ -30,35 +59,18 @@ def graph_profiles(n, edges, *, include_punctures=True):
     neighbours = [[] for _ in range(n)]
     for a,b in unique:
         neighbours[a].append(b); neighbours[b].append(a)
-    seen = [-1]*n; low = [0]*n; parent = [-1]*n; sizes = [1]*n
-    component = [-1]*n; separated = [[] for _ in range(n)]; component_sizes = []
-    clock = 0
-    for root in range(n):
-        if seen[root] >= 0:
-            continue
-        cid = len(component_sizes)
-        seen[root] = low[root] = clock; clock += 1; component[root] = cid
-        stack = [(root, iter(neighbours[root]))]
-        while stack:
-            u, iterator = stack[-1]
-            v = next(iterator, None)
-            if v is not None:
-                if v == parent[u]:
-                    continue
-                if seen[v] < 0:
-                    parent[v] = u; component[v] = cid
-                    seen[v] = low[v] = clock; clock += 1
-                    stack.append((v, iter(neighbours[v])))
-                else:
-                    low[u] = min(low[u], seen[v])
-            else:
-                stack.pop()
-                p = parent[u]
-                if p >= 0:
-                    sizes[p] += sizes[u]; low[p] = min(low[p], low[u])
-                    if low[u] >= seen[p]:
-                        separated[p].append(sizes[u])
-        component_sizes.append(sizes[root])
+    sizes = [1] * n
+    component = [-1] * n
+    separated = [[] for _ in range(n)]
+    component_sizes = []
+    for node, parent, component_id, separates in _component_postorder(neighbours):
+        component[node] = component_id
+        if parent < 0:
+            component_sizes.append(sizes[node])
+        else:
+            sizes[parent] += sizes[node]
+            if separates:
+                separated[parent].append(sizes[node])
     largest = [0,0]
     for size in component_sizes:
         if size >= largest[0]:

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from seqtree import amino_acids, gapblock
 
-from vdjmatch.cli.score import _endpoint_penalties
+from vdjmatch.runner.scoring import _endpoint_penalties
 from vdjmatch.match import geometry
 from vdjmatch.match.scoring import STANDARD_RESIDUES
 

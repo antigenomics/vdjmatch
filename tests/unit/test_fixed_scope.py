@@ -46,7 +46,7 @@ def test_paired_linked_and_unlinked_axes_have_distinct_count_units():
 
 def test_shipping_cli_restores_raw_source_and_reports_scope(tmp_path):
     from argparse import Namespace
-    from vdjmatch.cli.fixed_scope import main
+    from vdjmatch.replay.fixed_scope import main
     q=tmp_path/'query.tsv';r=tmp_path/'reference.tsv';prefix=tmp_path/'naive'
     pl.DataFrame([dict(query_id='q',junction_aa='CASSF',v_call='TRBV1',j_call='TRBJ1-1',locus='TRB',**CONTEXT)]).write_csv(q,separator='\t')
     pl.DataFrame([dict(cdr3=s,v='TRBV1',j='TRBJ1-1',gene='TRB',species='HomoSapiens',complex_id='0',**CONTEXT)
@@ -60,7 +60,7 @@ def test_shipping_cli_restores_raw_source_and_reports_scope(tmp_path):
 
 def test_empty_reference_and_invalid_source_cases_stay_present(tmp_path):
     from argparse import Namespace
-    from vdjmatch.cli.fixed_scope import main
+    from vdjmatch.replay.fixed_scope import main
     q=tmp_path/'q.tsv';r=tmp_path/'r.tsv';prefix=tmp_path/'empty'
     pl.DataFrame([dict(query_id=str(i),junction_aa=s,v_call='TRBV1',j_call='TRBJ1-1',locus='TRB',**CONTEXT)
         for i,s in enumerate([None,'C?F','CASSF'])]).write_csv(q,separator='\t')
@@ -78,7 +78,7 @@ def test_trained_cli_reuses_source_boundary_and_writes_flat_provenance(tmp_path,
     import types
     import pytest
     from argparse import Namespace
-    from vdjmatch.cli.fixed_scope import main
+    from vdjmatch.replay.fixed_scope import main
 
     q=tmp_path/'q.tsv';r=tmp_path/'r.tsv';prefix=tmp_path/'trained'
     pl.DataFrame([dict(query_id=str(i),junction_aa=s,v_call='TRBV1',j_call='TRBJ1-1',

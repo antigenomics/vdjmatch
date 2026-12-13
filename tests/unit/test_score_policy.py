@@ -1,7 +1,7 @@
 """A single runnable contract for blind selection, fallbacks and input validation."""
 import polars as pl
 import pytest
-from vdjmatch.cli import score_policy as policy_module
+from vdjmatch.replay import score_policy as policy_module
 
 def test_policy_preserves_rows_and_fallbacks():
     policy=pl.DataFrame(dict(species=['HomoSapiens']*4,locus=['TRA','TRB','paired','TRA'],

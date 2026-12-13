@@ -330,22 +330,20 @@ for PAM250 and 47 for MJ. In a direct comparison on those 78
 endpoints, clipped won 33, tied 2 and lost 43 against unclipped
 BLOSUM62. The unclipped arm lowered 30 of the 72 fixed-reference human endpoints
 relative to frozen VDJmatch and lowered measured NLV TRB average precision
-by 0.02108. Clipped costs remain the reference-ranked choice under
-the priority nonregression requirement. The direct endpoint tally
-supports a trade-off between gains and losses across tasks.
+by 0.02108. The archived replay retained clipped costs under its
+nonregression criterion. The current scorer uses the empirical VDJAM table.
 
-For target key :math:`r`, order hits by
+In the historical competitive reducer, for target key :math:`r`, order hits by
 :math:`d(q,r;e)=D_w(q,r)-a\log_2\max(1,n_{er})`, where :math:`n_{er}` counts
 distinct reference IDs supporting that target key. Only TRB uses a nonzero
 :math:`a`, a discount of :math:`9/32` units per doubling of support. The
 discount is zero for zero or one source ID. Its logarithm gives each
 doubling the same effect. A reference ID identifies recorded support.
 The archived benchmark takes the maximum distinct-ID count among
-compatible raw keys mapping to a native key. Ordinary annotation and
-its generated null count distinct IDs across the compatible rows for
-a native key. The archived replay falls back to the native distance
-when its loop correction is unavailable. The installed VDJmatch scorer
-requires a resolved, modeled V allele on each observed chain.
+compatible raw keys mapping to a native key. Its annotation and
+generated null counted distinct IDs across compatible rows for a native
+key. Its fixed-target replay used the native distance where the loop
+correction was unavailable.
 
 When both chain corrections are available, for a pair :math:`q=(q_\alpha,q_\beta)` and a paired-chain key
 :math:`r=(r_\alpha,r_\beta)`, use
@@ -1036,7 +1034,8 @@ reuse the same shell evidence at each occupied rank. The target and
 control exposure denominators and half-key smoothing stay fixed.
 This experimental rule requires its own complete-search calibration.
 
-The default ``--neighborhood-distance native`` uses three-loop geometry.
+The default ``--neighborhood-distance native`` uses the resolved
+VDJmatch geometry, with ``cdr12-fmu`` as its default region set.
 Choose ``hamming`` or ``levenshtein`` for full-junction unit distances
 plus one per resolved V-allele mismatch. Hamming leaves unequal junction
 lengths ineligible. For pairs, both chain distances contribute.

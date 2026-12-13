@@ -6,8 +6,9 @@ Motif overlap is a kernel, not a product of supposedly independent motif hits.
 import polars as pl
 import numpy as np
 
+from ..match.scoring import IMGT_CLASSES as IMGT_CLASSES
+
 MOTIFS=('exact3','imgt3','wild4','imgt_wild4')
-IMGT_CLASSES={a:group[0] for group in ('AILV','RHK','CM','ST','DE','NQ','G','F','P','W','Y') for a in group}
 
 
 def _tokens(frame, axes, mode, *, full_junction=False, wildcard_positions=(1,2)):

@@ -5,15 +5,16 @@ query denominators. This reduction does not establish out-of-sample biological c
 """
 from pathlib import Path
 import math
-from ..runner.calibration import (
+from ..replay.stem4_binding import (
     PAIRED_STATISTIC as PAIRED_STATISTIC,
     paired_call_event as paired_call_event,
     paired_pipeline_sources as paired_pipeline_sources,
     _bound_score_columns as _bound_score_columns,
     pipeline_binding as pipeline_binding,
-    apply_calibration as apply_calibration,
-    null_tail_probabilities as null_tail_probabilities,
 )
+from ..runner.calibration import apply_calibration as apply_calibration
+from ..runner.calibration import null_tail_probabilities as null_tail_probabilities
+
 
 
 

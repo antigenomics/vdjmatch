@@ -1,5 +1,4 @@
 """Score receptor sequences against peptide–MHC targets in a reference catalogue."""
-from functools import wraps
 from pathlib import Path
 
 from . import cpu_budget
@@ -7,27 +6,18 @@ from .rule_options import add_rule_options
 from ..config import (BACKGROUND_SEED, DEFAULT_NEIGHBORHOOD, MAX_BACKGROUND_PROBES, MIN_BACKGROUND_PROBES,
                       MIN_TAIL_SAMPLES, NEIGHBORHOOD_ARMS, NEIGHBORHOOD_CENTRING, TARGET_PRIORS)
 from ..reference import VDJDB_SPECIES, mark_valid_junctions as _all_valid
-# Replay scripts also import these calculations by their historical CLI names.
-from ..runner.scoring import (  # noqa: F401
-    CHAINS, REGION_WEIGHTS, _reference_keys, _declared_targets, _reference_catalogue, _catalogue,
-    _regional_corrections, _experimental_distances, _junction_codes, _coded, _prior_penalties,
-    _endpoint_penalties, _distance_blocks, _source_exact_masks, _search_target_indices,
-    _background_probes, _background_distances, _finish_scores, _panel_channel, _panel_bits,
-    resolve_scoring_rule, _neighborhood_blocks as _score_neighborhood, _collect_neighborhood,
-    _paired_neighborhood_catalogues, _paired_neighborhood_components,
-    _combine_paired_neighborhood, _paired_neighborhood_blocks, _winning_scores, _call_table,
-    _target_axis, _score_sources, _score_binding,
+from ..runner.scoring import (
+    CHAINS, _reference_keys, _reference_catalogue, _catalogue,
+    _source_exact_masks, _search_target_indices, resolve_scoring_rule,
+    _neighborhood_blocks, _collect_neighborhood, _paired_neighborhood_catalogues,
+    _paired_neighborhood_blocks, _target_axis, _score_binding,
 )
+# Retained for the assay-neighbour replay, which imports this helper directly.
+from ..runner.scoring import _distance_blocks as _distance_blocks
 
 
 JUNCTION_COLUMNS = {"a": "junction_aa_alpha", "b": "junction_aa_beta"}
 V_CALL_COLUMNS = {"a": "v_call_alpha", "b": "v_call_beta"}
-
-
-@wraps(_score_neighborhood)
-def _neighborhood_blocks(*args, **kwargs):
-    # Historical replay scripts intercept the distance blocks through this module.
-    return _score_neighborhood(*args, distance_blocks=_distance_blocks, **kwargs)
 
 
 def register(subparsers):
@@ -106,7 +96,7 @@ def main(args):
 
     import numpy as np
     import polars as pl
-    from .equal_tail import _queries
+    from ..runner.score_queries import _queries
     from .. import db
     from ..db.cache import sha256
     from ..evalue.v_alleles import _prepare

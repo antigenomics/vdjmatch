@@ -11,8 +11,8 @@ from vdjmatch.aggregate.candidates import PMHC
 @pytest.mark.parametrize('exclude',[False,True])
 @pytest.mark.parametrize('species',['human','mouse'])
 def test_numeric_bank_matches_materialized_components_and_keeps_repeated_sources(monkeypatch,paired,exclude,species):
-    from vdjmatch.runner import combined
-    from vdjmatch.runner import component_bank
+    from vdjmatch.replay import combined
+    from vdjmatch.replay import component_bank
     q=pl.DataFrame({'query_id':['q','copy','missing','far'],
         'cdr3':['CASSMGQETQYF','CASSMGQETQYF','CASSLGQETQYF','W'*200],
         'v':['TRBV1','TRBV1',None,'TRBV1'],'j':['TRBJ1-1']*4,'locus':['TRB']*4})
@@ -53,7 +53,7 @@ def test_numeric_bank_matches_materialized_components_and_keeps_repeated_sources
 
 
 def test_component_array_budget_fails_before_scoring(monkeypatch):
-    from vdjmatch.runner import component_bank,combined
+    from vdjmatch.replay import component_bank,combined
     q=pl.DataFrame({'query_id':['q'],'cdr3':['CASSF'],'v':['TRBV1'],'j':['TRBJ1-1']})
     r=pl.DataFrame({'cdr3':['CASSF'],'v':['TRBV1'],'j':['TRBJ1-1'],'gene':['TRB'],'epitope':['A']})
     monkeypatch.setattr(component_bank,'_ARRAY_LIMIT_BYTES',1)

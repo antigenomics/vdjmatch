@@ -166,7 +166,7 @@ class VxMockPanels:
         for identity in self.inventory.iter_rows():
             rows = groups.get(identity, prepared.head(0))
             members.append(rows["key"].to_numpy())
-        from ..runner.scoring import _regional_corrections
+        from ..match.score_rule import _regional_corrections
 
         if not keys.height:
             raise ValueError("no resolved receptor key in any VDJmatch reference panel")

@@ -61,7 +61,7 @@ def test_labeled_reference_is_searched_like_the_release_catalogue(tmp_path):
     """
     import polars as pl
 
-    from vdjmatch.cli.score import _reference_keys, _declared_targets
+    from vdjmatch.runner.scoring import _reference_keys, _declared_targets
     from vdjmatch.db.schema import normalize
     from vdjmatch.db.vdjdb import _select_reference
     from vdjmatch.evalue.control import _organism
@@ -101,7 +101,7 @@ def test_labeled_reference_is_searched_like_the_release_catalogue(tmp_path):
 def test_every_scoring_path_takes_the_runs_declared_rule(function):
     from inspect import signature
 
-    from vdjmatch.cli import score
+    from vdjmatch.runner import scoring as score
 
     assert "distance_options" in signature(getattr(score, function)).parameters, (
         f"{function} drops the declared scoring rule; its distances would use the "
@@ -139,7 +139,7 @@ def test_no_distance_block_is_opened_without_the_rule():
     ("cdr12-fmu", (1, 0, 1)), ("cdr12plus-mhc", (1, 1, 1)),
 ])
 def test_region_receipt_agrees_with_direct_and_prepared_distances(selection, expected):
-    from vdjmatch.cli.score import _score_binding
+    from vdjmatch.runner.scoring import _score_binding
     from vdjmatch.match.geometry import distance_matrix
 
     context = precompute_v_loop_distances(species="human", v_regions=selection)

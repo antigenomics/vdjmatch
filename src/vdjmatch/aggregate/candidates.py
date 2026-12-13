@@ -90,8 +90,9 @@ def candidates(
 
     ``controls``: hit table query_id/edits, one row per unique control sequence match.
     Counts use unique (junction,V,J) keys; study support excludes empty identifiers.
-    ``control_size=None`` requests explicitly uncalibrated ranking. Soft V uses existing
-    germline-loop similarity (weight 0.25 across families); unknown/missing calls are neutral.
+    ``control_size=None`` requests explicitly uncalibrated ranking. The retained
+    fixed-scope matcher uses historical soft V similarity (weight 0.25 across families);
+    unknown and missing calls are neutral.
     Exact-hit filtering does not decrement reference or control model populations.
     The legacy ``fixed_ball_punctured`` label denotes hit exclusion only.
     """

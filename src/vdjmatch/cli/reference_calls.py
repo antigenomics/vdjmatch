@@ -331,7 +331,8 @@ def _stem4_paired(args,reference,valid,started):
     import seqtree.gapblock as wrapper
     import seqtree._core as native
     sources={name:hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
-        for name,module in [('kernel',kernel),('geometry',geometry_module),('seqtree_python',wrapper),('seqtree_native',native)]}
+        for name,module in [('kernel',kernel),('seqtree_python',wrapper),('seqtree_native',native)]}
+    sources['geometry'] = geometry_module.geometry_source_sha256()
     provenance=db.provenance(args.vdjdb)
     from ..db.cache import sha256
     manifest=dict(calls_sha256=sha256(Path(str(prefix)+'.calls.tsv')),

@@ -260,7 +260,7 @@ def test_native_rank_aggregates_preserve_the_dense_score(arm, control):
 def test_native_rank_replay_matches_legacy_blocks(monkeypatch, selected, arm, fractional, weighted, masked):
     import polars as pl
     from seqtree import gapblock
-    from vdjmatch.cli import score as replay
+    from vdjmatch.runner import scoring as replay
 
     rng = np.random.default_rng(23)
     distances = rng.integers(0, 10, size=(5, 48)).astype(float)
@@ -274,10 +274,8 @@ def test_native_rank_replay_matches_legacy_blocks(monkeypatch, selected, arm, fr
     groups = [np.arange(0, 16), np.arange(16, 32)]
     others = [np.arange(0, 48)] * 2
     source_masks = [([0], [16]), ([16], [0])] if masked else None
-    monkeypatch.setattr(replay, "_distance_blocks",
-                        lambda _queries, fixed, *_args, **_kw: iter(
-                            [(np.arange(5), np.ascontiguousarray(distances[:, fixed["ref_index"]]), None)]
-                        ))
+    def distance_blocks(_queries, fixed, *_args, **_kw):
+        yield np.arange(5), np.ascontiguousarray(distances[:, fixed["ref_index"]]), None
 
     def pool_weights(_fixed, _targets, members, controls, *_):
         return [dict(target_weights=np.arange(1, len(own) + 1) / 7,
@@ -291,6 +289,7 @@ def test_native_rank_replay_matches_legacy_blocks(monkeypatch, selected, arm, fr
             source_masks=source_masks, target_indices=selected,
             distance_options={"cost_table_scale": 3.1} if fractional else None,
             pool_weights=pool_weights if weighted else None, parallel_reduction=weighted,
+            distance_blocks=distance_blocks,
         ))[0][1]
 
     serial, parallel = run(1), run(2)

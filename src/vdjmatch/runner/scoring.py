@@ -3,10 +3,6 @@ from pathlib import Path
 
 from ..config import (BACKGROUND_SEED, DEFAULT_NEIGHBORHOOD, DEFAULT_RULE, MAX_BACKGROUND_PROBES,
                       MIN_BACKGROUND_PROBES, MIN_TAIL_SAMPLES, V_REGION_COPIES, resolve_matrix)
-
-# V-loop correction used by fixed rectangles without measured contact weights,
-# including mock-panel replays.
-REGION_WEIGHTS = {"cdr1": 1 + 1 / 256, "cdr2": 3 / 4 + 1 / 256, "cdr25": 3 / 2 + 1 / 256}
 CHAINS = {"paired": "ab", "TRA": "a", "TRB": "b"}
 
 
@@ -95,35 +91,6 @@ def _catalogue(rows, fixed, *, species, locus, background_memberships=False,
             backgrounds.append(unique_keys[sole != excluded])
     shared = None if background_memberships else (pool_keys, pool_of, dropped_positions)
     return fixed, declared.select(PMHC), groups, backgrounds, sources, shared
-def _regional_corrections(context, locus):
-    """Adjust a comparator's V-loop distances for the fixed-target rectangle.
-
-    The rectangle uses per-loop coefficients or, for a unit-weighted comparator,
-    the difference introduced by measured contact weights. Ordinary catalogue
-    searches use the selected native V-region table directly.
-    """
-    from ..match.geometry import _v_loop_groups
-
-    alleles = context["tables"][locus][0]
-    if context.get("contact_partner"):
-        weights = context["contact_weights"][locus]
-        shaped, indices = _v_loop_groups(alleles.tolist(), context["model"],
-                                         context["costs"], column_weights=weights)
-        flat, flat_indices = _v_loop_groups(alleles.tolist(), context["model"],
-                                            context["costs"])
-        if not (indices == flat_indices).all():
-            raise AssertionError("weighted and unit V-loop tables disagree on allele order")
-        difference = shaped.astype(float) - flat.astype(float)
-        return alleles, difference[indices[:, None], indices]
-    correction = 0
-    for region, weight in REGION_WEIGHTS.items():
-        if region == "cdr25" and not V_REGION_COPIES[context["v_regions"]][1]:
-            continue
-        partial = {gene: {name: entry[name] if name == region else "" for name in REGION_WEIGHTS}
-                   for gene, entry in context["model"].items()}
-        distance, indices = _v_loop_groups(alleles.tolist(), partial, context["costs"])
-        correction = correction + (weight - 1) * distance[indices[:, None], indices]
-    return alleles, correction
 
 
 def _experimental_distances(sequences, refs, alleles, ref_alleles, native_options, rule, affine_options):
@@ -181,7 +148,7 @@ def _prior_penalties(table, species, locus):
     """The base substitution table the junction prior rescales, over the twenty residues."""
     if table in (None, "vdjam"):
         return None
-    from ..match.geometry import REARRANGEMENT_PREFIX
+    from ..match.scoring import REARRANGEMENT_PREFIX
     if table != "rearrangement" and not (isinstance(table, str) and table.startswith(REARRANGEMENT_PREFIX)):
         raise ValueError("--junction-prior scales the vdjam or the rearrangement table")
     from vdjtools.model import load_bundled
@@ -221,6 +188,7 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     the ordinary search scores what a matched comparison scores.
     """
     import numpy as np
+    from ..match.score_rule import _regional_corrections
     from ..evalue.v_alleles import _eligible
     from ..match.geometry import distance_matrix, paired_distance_matrix, static_endpoint_rows
     from ..match.geometry import _trimmed_weight_rows
@@ -926,15 +894,18 @@ def _target_axis(targets):
 def _score_sources():
     """The modules whose code decides a score, digested into every manifest."""
     from seqtree import _core
-    from ..evalue import neighborhood as reducer
+    from ..evalue import neighborhood as reducer, v_alleles
     from ..match import geometry
 
     from .. import config, reference
     from ..aggregate import assayed_targets
-    from . import paired_input, scoring
-    from ..match import contacts, score_rule
+    from ..io import airr, columns
+    from . import paired_input, score_queries, scoring
+    from ..match import contacts, score_rule, scoring as substitution, v_loop_model
 
-    return (reducer, geometry, config, contacts, score_rule, scoring, reference, assayed_targets, paired_input, _core)
+    return (reducer, geometry, config, contacts, score_rule, scoring, substitution,
+            v_loop_model, v_alleles, reference, assayed_targets, paired_input, score_queries,
+            airr, columns, _core)
 
 
 def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", locus="paired",
@@ -993,7 +964,7 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
         "score_geometry": geometry,
         "software": {package: version(package) for package in ("vdjmatch", "seqtree", "vdjtools")},
         "v_loop_model_sha256": sha256(Path(str(files("vdjmatch.resources") / "vloops" / f"{species}_v_loops.tsv"))),
-        "source_sha256": sha256(Path(str(files("vdjmatch") / "cli" / "score.py"))),
+        "source_sha256": sha256(Path(__file__)),
         "region_weights": weights,
         # Historical key name, kept because recorded receipts assert on it.
         "competitive_rule": {"neighborhood": neighborhood, "distance_unit": 1,

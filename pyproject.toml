@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vdjmatch"
-version = "1.6.1"
+version = "1.7.0"
 description = "Fast, control-calibrated annotation of T-cell receptor antigen specificity"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -91,7 +91,7 @@ line-length = 120
 select = ["E9", "F"]
 [tool.ruff.lint.per-file-ignores]
 # These callbacks close over buffers that are explicitly released after each batch.
-"src/vdjmatch/evalue/{combined,compact_combined}.py" = ["F821"]
+"src/vdjmatch/replay/{combined_calibration,compact_combined}.py" = ["F821"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/vdjmatch"]
