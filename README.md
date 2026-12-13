@@ -19,6 +19,7 @@
 <p align="center"><b>
   <a href="https://docs.isalgo.dev/vdjmatch/tutorial.html">Get started</a> ·
   <a href="https://docs.isalgo.dev/vdjmatch/how-to.html">Guides</a> ·
+  <a href="https://docs.isalgo.dev/vdjmatch/reproducing.html">Paper replay</a> ·
   <a href="https://docs.isalgo.dev/vdjmatch/cli.html">Commands</a> ·
   <a href="https://docs.isalgo.dev/vdjmatch/api.html">API</a> ·
   <a href="https://docs.isalgo.dev/vdjmatch/examples.html">Examples</a>

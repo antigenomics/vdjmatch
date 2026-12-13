@@ -11,18 +11,12 @@ The contract (from cluster_results.score_labels): labels[i] = cluster id of clon
 """
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent  # repo root
-# manuscript scripts expose the exact sets + scorer
-sys.path.insert(0, "/Users/mikesh/vcs/manuscripts/2026-vdjmatch/benchmarks/scripts")
-sys.path.insert(0, str(ROOT / "bench"))
-sys.path.insert(0, str(ROOT / "src"))
+import benchmark as B
+import cluster_results as CR
 
-import cluster_results as CR  # noqa: E402
-import benchmark as B  # noqa: E402
-
+ROOT = Path(__file__).resolve().parent.parent
 PRED = ROOT / "bench" / "predictions"
 
 

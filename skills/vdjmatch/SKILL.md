@@ -5,6 +5,13 @@ description: Rank peptide–MHC evidence for human and mouse TCRs using inverse-
 
 # VDJmatch repertoire annotation
 
+## Reproduce a run
+
+Use the latest corrected scorer and rebuild calibration from the raw query banks
+with the same reference and settings. Record the source revision, input digests
+and invocation. Keep superseded benchmark values in ignored local Markdown
+(`BASELINES_local.md`). Keep run directories out of version control.
+
 ## Choose the reference
 
 Start with `vdjmatch annotate` or `annotate_repertoires`. Omit the reference

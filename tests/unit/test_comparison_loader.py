@@ -19,6 +19,10 @@ def test_wrapper_imports_and_portable_export(tmp_path, monkeypatch):
     spec.loader.exec_module(loader)
     root = tmp_path/'source'
     (root/'comparisons').mkdir(parents=True)
+    monkeypatch.setattr(loader, 'ROOT', root)
+    with pytest.raises(FileNotFoundError, match="Missing comparison notebooks"):
+        loader.export(tmp_path/'portable')
+    assert not (tmp_path/'portable').exists()
     tool = root/'external'/'tool'
     tool.parent.mkdir()
     tool.write_text('tool payload')
@@ -29,7 +33,6 @@ def test_wrapper_imports_and_portable_export(tmp_path, monkeypatch):
         (root/'comparisons'/(name+'.ipynb')).write_text(json.dumps({
             'metadata': {'legacy_filename':name+'.py', 'program_cell_type':'code'},
             'cells':[{'cell_type':'code','metadata':{'program':True},'source':[source]}]}))
-    monkeypatch.setattr(loader, 'ROOT', root)
     monkeypatch.setattr(sys, 'path', sys.path.copy())
     namespace = {'__name__':'entry', '__file__':str(root/'entry.py')}
     try:

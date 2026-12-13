@@ -10,9 +10,12 @@ Recorded results and new runs
 -----------------------------
 
 The six functional views and the calibration replay use the pair-relative
-VDJAM rule from VDJmatch ``e1a422d62b1a378ab3dc138b88d68ed847ab47db`` with
-seqtree 1.5.2. The analysis receipt ``analysis/receipts/publication-20261212.md``
-records the equivalent explicit-prior producer and input checks. The
+VDJAM rule from VDJmatch ``afae56e2694011de4db51044f341731a6d11faa9`` with
+seqtree 1.5.2. Use analysis revision ``5aaba94171f49fa0859cfddc261e5b392ce4520b``
+for the replay commands. The deposited assay README gives the commands and
+identifies the raw query banks and junction prior. The separate
+``paper_ka`` stage verifies the twelve 20,000-query banks used for the tail
+fits. Keep them separate from the 1,000-query final-call banks. The
 manuscript's ``ANALYSIS_SCRIPTS.md`` identifies the separate versions used for
 clustering, repertoire studies and historical comparisons.
 

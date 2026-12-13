@@ -66,6 +66,8 @@ sys.meta_path.append(_NotebookModules())
 
 def export(destination):
     """Export a fresh executable comparison bundle; no prediction is computed."""
+    if not any((ROOT / "comparisons").glob("*.ipynb")):
+        raise FileNotFoundError("Missing comparison notebooks. See bench/EXTERNAL_TOOLS.md.")
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=False)
     for path in ROOT.iterdir():
