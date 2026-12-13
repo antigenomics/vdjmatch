@@ -18,14 +18,23 @@ For clustering, ``vdjmatch.cluster`` provides fuzzy overlap functions,
 ``vdjmatch.match.cluster`` implements receptor DBSCAN, and vdjtools
 handles clustering of repertoire samples.
 
+Receptor distances and sample coverage
+--------------------------------------
+
+See :doc:`distances` for the same workflow in Python and the CLI.
+These functions are available in the current checkout.
+
+.. autofunction:: vdjmatch.receptor_distances
+
+.. autofunction:: vdjmatch.summarize_neighborhoods
+
 CPU budgets
 -----------
 
 ``Annotator`` search methods default to ``threads=0`` (all allocated physical cores);
 ``threads=1`` selects serial work, and a positive count selects an explicit budget within the allocation.
 The shared VDJtools resolver respects scheduler/affinity/container limits and
-keeps inner native batches serial inside its sample workers. Excessive explicit
-counts raise. Searches remain one native batch per population, not a query pool.
+keeps inner native batches serial inside its sample workers. Oversized positive requests are capped at the allocated CPU count. Searches remain one native batch per population, not a query pool.
 The API loads the shared runtime before Polars without importing NumPy or the
 recombination model. Import the annotation API before initializing numerical
 libraries in a fresh process; an existing Polars pool cannot be resized. Reference

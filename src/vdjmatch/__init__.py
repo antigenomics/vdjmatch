@@ -20,9 +20,15 @@ def __getattr__(name):
     if name in {"Annotator", "annotate", "TcrnetMatcher"}:
         from .api import Annotator, annotate, TcrnetMatcher
         return {"Annotator": Annotator, "annotate": annotate, "TcrnetMatcher": TcrnetMatcher}[name]
+    if name == "receptor_distances":
+        from .distances import receptor_distances
+        return receptor_distances
+    if name == "summarize_neighborhoods":
+        from .aggregate.neighborhoods import summarize_neighborhoods
+        return summarize_neighborhoods
     if name == "annotate_repertoires":
         from .runner.annotation import annotate_repertoires
         return annotate_repertoires
     raise AttributeError(name)
 
-__all__ = ["annotate_repertoires", "Annotator", "annotate", "TcrnetMatcher", "__version__"]
+__all__ = ["receptor_distances", "summarize_neighborhoods", "annotate_repertoires", "Annotator", "annotate", "TcrnetMatcher", "__version__"]

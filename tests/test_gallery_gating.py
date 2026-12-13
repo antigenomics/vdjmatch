@@ -43,7 +43,7 @@ def test_gallery_links_to_executed_lessons():
     gallery = (root / "docs/notebooks.rst").read_text()
     lessons = re.findall(r'href="notebooks/(\w+)\.html"', gallery)
     assert set(lessons) == {"annotation", "comparison", "clustering",
-                            "repertoire_evidence", "vdjdb_annotation"}
+                            "repertoire_evidence", "vdjdb_annotation", "gene_usage", "paired_neighbors"}
     for lesson in lessons:
         page = root / "docs/notebooks" / f"{lesson}.ipynb"
         assert page.read_bytes() == (root / "examples" / page.name).read_bytes()

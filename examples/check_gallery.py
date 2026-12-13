@@ -23,7 +23,7 @@ root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('output', type=Path)
 parser.add_argument('--vdjdb-reference', type=Path, metavar='ZIP',
-                    help='also run the VDJdb notebook with this official release ZIP')
+                    help='also run the three VDJdb notebooks with this official release ZIP')
 parser.add_argument('--scientific', action='store_true', help='also run biological notebooks from local raw mirrors')
 args = parser.parse_args()
 if args.vdjdb_reference is not None:
@@ -86,7 +86,8 @@ for name in ("annotation", "comparison", "clustering", "repertoire_evidence"):
     path = f"examples/{name}.ipynb"
     run(path, lambda path=path: notebook(path))
 if args.vdjdb_reference is not None:
-    run("examples/vdjdb_annotation.ipynb", lambda: notebook("examples/vdjdb_annotation.ipynb"))
+    for name in ("vdjdb_annotation", "gene_usage", "paired_neighbors"):
+        run(f"examples/{name}.ipynb", lambda name=name: notebook(f"examples/{name}.ipynb"))
 if args.scientific:
     for name in ('vaccination', 'precursor_estimates'):
         run(f'examples/{name}.ipynb', lambda name=name: notebook(f'examples/{name}.ipynb'))

@@ -38,10 +38,10 @@ release an unpinned run resolves.
    $ vdjmatch --version
    vdjmatch 1.7.2
      seqtree 1.5.2
-     vdjtools 5.9.3
+     vdjtools 5.10.0
      arda-mapper 2.38.8
-     polars 1.41.2
-     scipy 1.18.0
+     polars 1.44.2
+     scipy 1.18.1
      vdjdb reference 2026-11-06
 
 **An unpinned run resolves a fixed release, not the newest one.** ``vdjmatch update``
@@ -2934,10 +2934,20 @@ V genes too, so what it reports is the geometry the score is actually built on:
      --id-col clone_id --reference-id-col reference_key \
      --threads 8 --output pairs.tsv
 
-Both inputs are TSVs naming a junction column and a V-call column; ``--locus
+Omit ``--reference`` for a within-table search. Use ``--exclude-self``
+to remove the diagonal while retaining other rows with the same sequence.
+The two ID columns default to zero-based row numbers. For one input,
+``--id-col`` labels both axes unless ``--reference-id-col`` overrides it.
+Use unique, nonempty IDs. With ``--nearest K`` each query retains all
+ties at rank K within the optional inclusive radius. Add ``--keep-unmatched``
+to report a query without a hit once with blank reference and distance.
+The CLI streams output in blocks to a fresh TSV file. The examples in
+:doc:`distances` explain the Python equivalent.
+
+Supply TSV, CSV or Parquet inputs with junction and V-call columns; ``--locus
 paired`` reads a second pair of columns for the alpha chain. Output is one row per
 surviving pair --- ``query``, ``reference``, ``distance`` --- and ``--radius`` keeps
-only pairs at most that far apart, with no radius keeping the whole plane. Queries
+only pairs at most that far apart. Without either limit all finite pairs are kept. Queries
 are streamed in blocks sized so one distance plane stays bounded whatever the
 reference size, and each block is a single native batch.
 
@@ -3229,6 +3239,26 @@ cdr12-fmu --score-position-weighting auto`` names that same rule explicitly, for
 a replay that wants it on the record. Calibrate the resulting scores against a
 null scored with the same rule: a null directory built under a different one is
 refused rather than applied.
+
+vdjmatch summarize
+------------------
+
+Count neighborhoods across samples using an edge table from ``vdjmatch dist``.
+Provide both original tables and repeat the ID options from the search.
+This preserves empty groups and the full reference denominator.
+
+.. code-block:: sh
+
+   vdjmatch summarize --edges pairs.tsv --queries queries.tsv --reference catalogue.tsv \
+     --id-col clone_id --reference-id-col reference_key --group-col panel \
+     --sample-col sample_id --count-col duplicate_count --output coverage.tsv
+
+Each query group and sample contributes one row. Omit ``--group-col`` for
+one panel containing all queries. The sample column defaults to ``sample_id``.
+Omit ``--count-col`` to count each reference row once. The result uses the
+pairs supplied, so a nearest-only table reports selection as a nearest
+neighbor, not every pair within a radius. See :doc:`distances` for column
+definitions and the distinction between links and selected rows.
 
 ``vdjmatch cluster``
 --------------------

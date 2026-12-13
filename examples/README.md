@@ -1,12 +1,14 @@
 # Worked notebooks and CLI examples
 
-Run from an isolated installation with `vdjmatch` on PATH. The five Jupyter lessons use synthetic queries. Only the first needs an official VDJdb release.
+Run from an isolated installation with `vdjmatch` on PATH. Two of the seven Jupyter lessons use published receptor panels. The other five use synthetic queries or report tables. The first three lessons require an official VDJdb release.
 
 Browse the [examples gallery](https://docs.isalgo.dev/vdjmatch/examples.html) and
 [notebooks gallery](https://docs.isalgo.dev/vdjmatch/notebooks.html).
 
 | Workflow | Read online | Notebook source | Shell script |
 | --- | --- | --- | --- |
+| Human TRB gene usage and junction lengths | [Preview](https://docs.isalgo.dev/vdjmatch/notebooks/gene_usage.html) | [gene_usage.ipynb](gene_usage.ipynb) | Python with VDJtools |
+| Paired mouse receptor neighborhoods | [Preview](https://docs.isalgo.dev/vdjmatch/notebooks/paired_neighbors.html) | [paired_neighbors.ipynb](paired_neighbors.ipynb) | `vdjmatch dist` and `vdjmatch summarize` |
 | Official VDJdb annotation | [Preview](https://docs.isalgo.dev/vdjmatch/notebooks/vdjdb_annotation.html) | [vdjdb_annotation.ipynb](vdjdb_annotation.ipynb) | `vdjmatch annotate` |
 | Custom complete pMHC and opaque labels | [Preview](https://docs.isalgo.dev/vdjmatch/notebooks/annotation.html) | [annotation.ipynb](annotation.ipynb) | [annotate.sh](annotate.sh) |
 | Exact-hit policy | [Preview](https://docs.isalgo.dev/vdjmatch/notebooks/comparison.html) | [comparison.ipynb](comparison.ipynb) | [compare.sh](compare.sh) |
@@ -27,7 +29,7 @@ threads and require a fresh output directory. The optional second argument to
 must provide receptor species for species-filtered annotation.
 
 Ordinary annotation uses VDJmatch on supported human and mouse lanes and retains
-exact junction hits. The official VDJdb notebook uses the default reference
+exact junction hits. The three VDJdb notebooks use the default reference
 fetch. Set `VDJMATCH_EXAMPLE_VDJDB` to an official release ZIP for an offline
 run. The saved output uses the [6 November 2026 archive](https://github.com/antigenomics/vdjdb-db/releases/download/2026-11-06/vdjdb-legacy-2026-11-06.zip). The custom-reference notebook checks a four-row AIRR cohort and two wide
 pairs, including a missing beta chain. It also demonstrates direct lookup for
@@ -69,7 +71,7 @@ with cell timings in the new output directory and exits nonzero on failure.
 Use the same Git checkout for source, scripts and documentation. Released
 packages need the examples from their matching release tag.
 The default check needs no downloads. Add `--vdjdb-reference /path/to/release.zip`
-to execute the official VDJdb annotation example. Add `--scientific` to
+to execute all three VDJdb lessons. Add `--scientific` to
 include the biological notebooks and the interactive compendium export, which
 need their documented inputs and may download public data. Shell examples
 have a 120-second limit. Ordinary notebook cells and the compendium export

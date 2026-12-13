@@ -1,10 +1,27 @@
 Worked notebooks
 ================
 
-Follow a receptor from an AIRR table to a candidate peptide–MHC target,
-group receptors without labels, or read a repertoire enrichment report.
-Each of the five lessons below opens as a rendered Jupyter notebook with
-its results and a source download. The demonstration queries are synthetic.
+Explore two published receptor panels, then use small synthetic examples
+to learn annotation, clustering and repertoire reporting. Each of the seven
+Jupyter notebooks includes its results and a source download.
+
+Published receptor panels
+-------------------------
+
+.. raw:: html
+
+   <div class="proj-card-grid">
+     <a class="proj-card" href="notebooks/gene_usage.html">
+       <span class="proj-card__type">Human TRB · VDJdb</span>
+       <h3>Which V genes and junction lengths are common?</h3>
+       <p>Count all 16,424 GILGFVFTL records for HLA-A*02:01. Distinguish repeated records from distinct junctions.</p>
+     </a>
+     <a class="proj-card" href="notebooks/paired_neighbors.html">
+       <span class="proj-card__type">Mouse TRA + TRB · VDJdb</span>
+       <h3>Which paired receptors are nearest to others?</h3>
+       <p>Link 178 chains into 89 pairs from the TVYGFCLL panel. Keep ties and count each selected pair once.</p>
+     </a>
+   </div>
 
 Receptor annotation
 -------------------
@@ -65,8 +82,7 @@ These questions recur in studies of
 `specificity groups <https://pubmed.ncbi.nlm.nih.gov/28636589/>`_
 (doi:10.1038/nature22976) and
 `clonal responses after vaccination <https://pubmed.ncbi.nlm.nih.gov/32081129/>`_
-(doi:10.7554/eLife.53704). The notebooks illustrate the workflows with
-small inputs, independently of those studies’ cohorts.
+(doi:10.7554/eLife.53704). Each public-data lesson identifies its source and counting unit.
 
 Run the lessons
 ---------------
@@ -85,10 +101,10 @@ from the repository root or the examples directory.
 
 The :download:`checker <../examples/check_gallery.py>` runs four offline
 notebooks and three shell workflows. It saves fresh outputs and per-cell
-timings. Add ``--vdjdb-reference /path/to/release.zip`` to run the VDJdb
-lesson with the `6 November 2026 archive <https://github.com/antigenomics/vdjdb-db/releases/download/2026-11-06/vdjdb-legacy-2026-11-06.zip>`_
+timings. Add ``--vdjdb-reference /path/to/release.zip`` to run all three VDJdb
+lessons with the `6 November 2026 archive <https://github.com/antigenomics/vdjdb-db/releases/download/2026-11-06/vdjdb-legacy-2026-11-06.zip>`_
 used for the saved output. In Jupyter set ``VDJMATCH_EXAMPLE_VDJDB`` to
-the ZIP path or let the CLI fetch its default release. The other lessons
+the ZIP path or let VDJmatch fetch its default release. The other lessons
 need no downloads after installation. Sphinx renders saved outputs and
 never executes cells. See :doc:`examples` for shell commands and inputs.
 
@@ -100,13 +116,15 @@ The :doc:`precursor method <notebooks/precursor>`,
 :doc:`interactive compendium <compendium>` cover precursor frequency.
 The :doc:`full vaccination workflow <notebooks/vaccination>` is an
 unexecuted cohort draft. These larger workflows are separate from the
-five lessons. Only use ``--scientific`` with the required data mirrors
+seven lessons. Only use ``--scientific`` with the required data mirrors
 (``AIRR_BENCHMARK`` and ``AIRR_YFV19``) and network access.
 See :doc:`performance` for measured resource requirements.
 
 .. toctree::
    :hidden:
 
+   Human TRB gene usage <notebooks/gene_usage>
+   Paired receptor neighbors <notebooks/paired_neighbors>
    VDJdb annotation <notebooks/vdjdb_annotation>
    Custom reference annotation <notebooks/annotation>
    Exact-hit policy <notebooks/comparison>

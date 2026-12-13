@@ -30,7 +30,10 @@ The command fetches the pinned VDJdb release on first use. Open
 command searches within an edit budget.
 Use ``--vdjdb reference.zip`` to pin a release or
 ``--vdjdb reference.tsv`` for a compatible local table. Start with the
-synthetic inputs in :doc:`examples`.
+synthetic inputs in :doc:`examples` or explore :doc:`published receptor data <notebooks>`.
+For distances within a sample or between two tables, start with
+:doc:`distances`. You can retain tied neighbors and count overlapping
+matches once per sample.
 
 .. raw:: html
 
@@ -69,7 +72,7 @@ Explore a worked example
      </a>
      <a class="proj-card" href="notebooks.html">
        <h3>Notebooks gallery</h3>
-       <p>Read worked notebooks with figures, results and downloadable source.</p>
+       <p>Explore human gene usage and paired mouse receptors in published data.</p>
      </a>
    </div>
 
@@ -105,6 +108,7 @@ Algorithm overview
    :caption: How-to guides
 
    Workflows <how-to>
+   Find nearby receptors <distances>
    Examples <examples>
    Laptop resources <performance>
 

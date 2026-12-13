@@ -208,6 +208,8 @@ complete Python example.
 
 ## Documentation
 
+- Explore [16,424 human TRB records](examples/gene_usage.ipynb) or [89 paired mouse receptors](examples/paired_neighbors.ipynb) from VDJdb.
+- From this checkout, use `vdjmatch dist --exclude-self --nearest 1` to keep all closest neighbors and `vdjmatch summarize` to count overlapping hits once per sample. See the [Python and CLI guide](docs/distances.rst).
 - Learn the workflow in [Getting started](https://docs.isalgo.dev/vdjmatch/tutorial.html) and the [rendered notebooks](https://docs.isalgo.dev/vdjmatch/notebooks.html).
 - Annotate a cohort or use an offline reference with the [how-to guides](https://docs.isalgo.dev/vdjmatch/how-to.html) and [runnable examples](https://docs.isalgo.dev/vdjmatch/examples.html).
 - Look up inputs, options and outputs in the [CLI reference](https://docs.isalgo.dev/vdjmatch/cli.html) and [Python API](https://docs.isalgo.dev/vdjmatch/api.html).

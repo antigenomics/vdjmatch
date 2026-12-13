@@ -751,7 +751,7 @@ def build_parser() -> argparse.ArgumentParser:
                             help='any-call false-positive rate with --score-null-dir (default: 0.01)')
     annotation.set_defaults(func=_cmd_annotate)
     from . import (
-        dist, cohort, cluster, evalue, matrix_scale, pgen, calibration as calibration_cli,
+        dist, cohort, cluster, summarize, evalue, matrix_scale, pgen, calibration as calibration_cli,
         ordered_calls, reference_calls, reference_confusion, reference_profiles,
         reference_rule_scores, paired_labels, paired_score, paired_order, graph_noise,
         radius, support, structure, coverage, diagnostics, control_model, competitive,
@@ -759,7 +759,7 @@ def build_parser() -> argparse.ArgumentParser:
         repertoire_tcrnet, repertoire_exact, repertoire_report,
     )
     for command in (
-        dist, cohort, cluster, evalue, matrix_scale, pgen, calibration_cli,
+        dist, cohort, cluster, summarize, evalue, matrix_scale, pgen, calibration_cli,
         ordered_calls, reference_calls, reference_confusion, reference_profiles,
         reference_rule_scores, paired_labels, paired_score, paired_order, graph_noise,
         radius, support, structure, coverage, diagnostics, control_model, competitive,
@@ -768,7 +768,7 @@ def build_parser() -> argparse.ArgumentParser:
     ):
         command.register(sub)
 
-    primary = ("update", "annotate", "score", "dist", "match", "cluster")
+    primary = ("update", "annotate", "score", "dist", "match", "cluster", "summarize")
     entries = {item.dest: item for item in sub._choices_actions}
     sub._choices_actions[:] = [entries[name] for name in primary]
     advanced = [item for name, item in entries.items() if name not in primary]

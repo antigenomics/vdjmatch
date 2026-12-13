@@ -1,6 +1,11 @@
 Examples
 ========
 
+For published data, start with :doc:`human TRB gene usage <notebooks/gene_usage>`
+or :doc:`paired mouse receptors <notebooks/paired_neighbors>`. To find the
+nearest receptors in your own table and count their abundance by sample,
+follow :doc:`distances`.
+
 Run three small offline workflows from raw inputs to CLI tables. For longer
 lessons with rendered code, figures and results, continue to :doc:`notebooks`.
 
