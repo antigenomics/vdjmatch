@@ -16,11 +16,12 @@ def _run(tmp_path, monkeypatch, rows, *, min_records, cap,
                            cap=cap, mhc_class=mhc_class, layout=layout, output=out)
 
     import vdjmatch.db as db
-    from vdjmatch.cli import score
+    from vdjmatch import reference
+    from vdjmatch.runner import scoring
     if all_valid is not None:
-        monkeypatch.setattr(score, "_all_valid", all_valid)
+        monkeypatch.setattr(reference, "mark_valid_junctions", all_valid)
     monkeypatch.setattr(db, "load", lambda *a, **k: frame)
-    monkeypatch.setattr(score, "_reference_keys", lambda raw, model, locus: (raw, None))
+    monkeypatch.setattr(scoring, "_reference_keys", lambda raw, model, locus: (raw, None))
     monkeypatch.setattr("vdjmatch.match.geometry.load_v_loops", lambda species: None)
     cohort.run(args)
     return pl.read_csv(out, separator="\t", infer_schema_length=None)

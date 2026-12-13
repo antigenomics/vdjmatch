@@ -6,14 +6,11 @@ from .rule_options import add_rule_options
 from ..config import (BACKGROUND_SEED, DEFAULT_NEIGHBORHOOD, MAX_BACKGROUND_PROBES, MIN_BACKGROUND_PROBES,
                       MIN_TAIL_SAMPLES, NEIGHBORHOOD_ARMS, NEIGHBORHOOD_CENTRING, TARGET_PRIORS)
 from ..reference import VDJDB_SPECIES, mark_valid_junctions as _all_valid
-from ..runner.scoring import (
-    CHAINS, _reference_keys, _reference_catalogue, _catalogue,
-    _source_exact_masks, _search_target_indices, resolve_scoring_rule,
-    _neighborhood_blocks, _collect_neighborhood, _paired_neighborhood_catalogues,
-    _paired_neighborhood_blocks, _target_axis, _score_binding,
-)
-# Retained for the assay-neighbour replay, which imports this helper directly.
-from ..runner.scoring import _distance_blocks as _distance_blocks
+from ..runner import scoring
+from ..runner.scoring import CHAINS, resolve_scoring_rule
+
+# Compatibility imports for the assay-neighbour and origin-rank replays.
+from ..runner.scoring import _distance_blocks as _distance_blocks, _neighborhood_blocks
 
 
 JUNCTION_COLUMNS = {"a": "junction_aa_alpha", "b": "junction_aa_beta"}
@@ -87,7 +84,7 @@ def register(subparsers):
     parser.add_argument("--paired-marginals", action="store_true",
                         help="Add one-third same-target marginal support to the paired neighborhood score")
     parser.add_argument("--threads", type=cpu_budget, default="0")
-    parser.add_argument("--output-dir", type=Path, required=True, help="Fresh directory for paired motif rank inputs")
+    parser.add_argument("--output-dir", type=Path, required=True, help="Fresh directory for target scores, maxima and the run manifest")
     parser.set_defaults(func=main)
 
 
@@ -119,19 +116,17 @@ def main(args):
     distance_rule = getattr(args, "neighborhood_distance", None)
     cost_table = getattr(args, "neighborhood_cost_table", None)
     search_targets = getattr(args, "search_targets", None)
-    if distance_rule and not neighborhood:
-        raise ValueError("--neighborhood-distance requires a neighborhood replay")
-    if cost_table is not None and (not neighborhood or distance_rule not in (None, "native")):
+    if cost_table is not None and distance_rule not in (None, "native"):
         raise ValueError("--neighborhood-cost-table requires native neighborhood geometry")
     reference_balanced = getattr(args, "reference_balanced", False)
     if reference_balanced and (species != "human" or neighborhood != "inverse-rank" or
                                distance_rule not in (None, "native") or cost_table is None):
         raise ValueError("--reference-balanced requires human inverse-rank with an explicit native cost table")
     paired_marginals = getattr(args, "paired_marginals", False) or (reference_balanced and locus == "paired")
-    if paired_marginals and (not neighborhood or locus != "paired"):
+    if paired_marginals and locus != "paired":
         raise ValueError("--paired-marginals requires a paired neighborhood replay")
     source_exact = getattr(args, "exclude_source_exact", None)
-    if source_exact is not None and (not neighborhood or locus == "paired" or args.exclude_exact
+    if source_exact is not None and (locus == "paired" or args.exclude_exact
                                      or not source_exact.strip()):
         raise ValueError("--exclude-source-exact requires a single-chain neighborhood replay and one reference ID")
     if tie_policy != "abstain":
@@ -156,7 +151,7 @@ def main(args):
     # `mouse-paired-rank` is the one in the package -- used to fall through to the
     # geometry's own argument defaults instead, which left its distances in native cost
     # units and so in a different scale from the enrichment they were added to.
-    context, distance_options, _, table = resolve_scoring_rule(
+    context, distance_options, _, _ = resolve_scoring_rule(
         species=species, locus=locus, chains=chains,
         regions=getattr(args, "score_regions", None),
         matrix=getattr(args, "score_matrix", None),
@@ -196,14 +191,14 @@ def main(args):
     if reference_population == "all-valid":
         raw = _all_valid(raw)
     if paired_marginals:
-        catalogues = _paired_neighborhood_catalogues(raw, context["model"], species)
+        catalogues = scoring._paired_neighborhood_catalogues(raw, context["model"], species)
         fixed, targets, groups, backgrounds, _, shared = catalogues["paired"]
     elif reference_balanced:
-        reference_rows, reference_keys = _reference_keys(raw, context["model"], locus)
-        fixed, targets, groups, backgrounds, _, shared = _catalogue(
+        reference_rows, reference_keys = scoring._reference_keys(raw, context["model"], locus)
+        fixed, targets, groups, backgrounds, _, shared = scoring._catalogue(
             reference_rows, reference_keys, species=species, locus=locus, source_counts=False)
     else:
-        fixed, targets, groups, backgrounds, _, shared = _reference_catalogue(
+        fixed, targets, groups, backgrounds, _, shared = scoring._reference_catalogue(
             raw, context["model"], species=species, locus=locus,
             background_memberships=False, source_counts=False)
     queries, ingestion = _queries(args.queries, locus, species, declared=False)
@@ -212,18 +207,9 @@ def main(args):
     ).all()).item():
         raise ValueError(f"provide complete {species} {locus} queries with canonical junctions")
     queries = _prepare(queries, chains, context["model"])
-    base = None
-    target_indices = None if search_targets is None else _search_target_indices(search_targets, targets)
-    target_axis = _target_axis(targets if target_indices is None else targets[target_indices])
+    target_indices = None if search_targets is None else scoring._search_target_indices(search_targets, targets)
+    target_axis = scoring._target_axis(targets if target_indices is None else targets[target_indices])
     labels = target_axis["target"].to_list()
-    if target_indices is not None and not neighborhood:
-        groups = [groups[i] for i in target_indices]
-        backgrounds = [backgrounds[i] for i in target_indices]
-        if shared is not None:
-            pool_keys, pool_of, dropped = shared
-            shared = (pool_keys, [pool_of[i] for i in target_indices],
-                      [dropped[i] for i in target_indices])
-        target_indices = None
     from ..evalue.neighborhood import paths_taken, reset_paths_taken
 
     # The 1.3.2/1.3.3 fast paths are gated on properties of the run, so the
@@ -231,13 +217,13 @@ def main(args):
     reset_paths_taken()
     source_masks = None
     if paired_marginals:
-        blocks = _paired_neighborhood_blocks(queries, catalogues, context, arm=neighborhood,
-                                             threads=args.threads, exclude_exact=args.exclude_exact,
-                                             distance_options=distance_options, target_indices=target_indices,
-                                             reference_balanced=reference_balanced)
-        base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
+        blocks = scoring._paired_neighborhood_blocks(
+            queries, catalogues, context, arm=neighborhood, threads=args.threads,
+            exclude_exact=args.exclude_exact, distance_options=distance_options,
+            target_indices=target_indices, reference_balanced=reference_balanced,
+        )
     else:
-        source_masks = None if source_exact is None else _source_exact_masks(
+        source_masks = None if source_exact is None else scoring._source_exact_masks(
             raw, context["model"], fixed, targets, groups, backgrounds, species=species, locus=locus,
             source=source_exact,
         )
@@ -261,7 +247,7 @@ def main(args):
         )
         if reference_balanced:
             blocks = ((rows, scores, median_offset(scores)) for rows, scores in blocks)
-        base, maxima = _collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
+    base, maxima = scoring._collect_neighborhood(queries, blocks, labels, null_source, maxima_only=maxima_only)
     if digests != {name: sha256(path) for name, path in inputs.items()}:
         raise ValueError("score inputs changed during replay")
     out.mkdir(parents=True, exist_ok=False)
@@ -294,21 +280,22 @@ def main(args):
         maxima = maxima.with_columns(
             pl.Series("relative_support", relative_support(maxima["score"].to_numpy())).fill_nan(None))
     maxima.write_csv(out / "maxima.tsv", separator="\t")
-    binding = _score_binding(fixed.height, args.exclude_exact, context=context, species=species, locus=locus,
-                             distance_options=distance_options,
-                             reference_population=reference_population, tie_policy=tie_policy,
-                             neighborhood=neighborhood)
+    binding = scoring._score_binding(
+        fixed.height, args.exclude_exact, context=context, species=species, locus=locus,
+        distance_options=distance_options, reference_population=reference_population,
+        tie_policy=tie_policy, neighborhood=neighborhood,
+    )
     if source_exact is not None:
         binding["competitive_rule"]["exact_only_source"] = source_exact
     if cost_table is not None:
-        from ..match import scoring
+        from ..match import scoring as matrix_scoring
 
         binding["competitive_rule"]["cost_table"] = {
             "sha256": digests["neighborhood_cost_table"],
             "native_maximum": context["distance_units"][0],
             "normalized_maximum": 4,
         }
-        binding["score_sources_sha256"][scoring.__name__] = sha256(Path(scoring.__file__))
+        binding["score_sources_sha256"][matrix_scoring.__name__] = sha256(Path(matrix_scoring.__file__))
     if distance_rule and distance_rule != "native":
         from ..match import alignment
 

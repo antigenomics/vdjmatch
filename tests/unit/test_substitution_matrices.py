@@ -228,7 +228,7 @@ def test_the_score_verb_resolves_the_rearrangement_name_per_run():
     import argparse
 
     from vdjmatch.cli.rule_options import add_rule_options, resolve_matrix
-    from vdjmatch.cli.score import resolve_scoring_rule
+    from vdjmatch.runner.scoring import resolve_scoring_rule
 
     # Resolved where every entry point reads the rule, so the name reaches the geometry
     # already routed to this run's species and locus.

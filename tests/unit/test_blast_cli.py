@@ -10,7 +10,7 @@ from vdjmatch.db.cache import sha256
 def test_score_winners_and_blast_keep_adjacent_binary64_values(tmp_path):
     import numpy as np
     from vdjmatch.cli.blast import _write_calls
-    from vdjmatch.cli.score import _collect_neighborhood
+    from vdjmatch.runner.scoring import _collect_neighborhood
 
     low, high = 1.0, np.nextafter(1.0, np.inf)
     queries = pl.DataFrame({"query_id": ["higher", "lower", "tie", "unplaced"]})

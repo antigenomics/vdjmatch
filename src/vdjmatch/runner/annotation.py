@@ -388,19 +388,14 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     # before: annotation named the table and nothing else, so its distances reached the
     # reducer in native cost units -- hundreds -- and were added to an enrichment in bits
     # with a coefficient of one, which made the enrichment term numerically invisible.
-    from .scoring import resolve_scoring_rule
-    from ..config import DEFAULT_RULE
+    from .scoring import CHAINS, resolve_scoring_rule
 
-    rule = {name: options.get(option)
-            for name, option in (("matrix", "score_matrix"), ("regions", "score_regions"),
-                                 ("weighting", "score_position_weighting"))}
-    from .scoring import CHAINS
     lanes = set(cohort["locus"].to_list())
     chains = "ab" if paired_rows.height or len(lanes) > 1 else CHAINS[next(iter(lanes), "TRB")]
     v_loop_distances, score_distance_options, _, _ = resolve_scoring_rule(
         species=organism, locus=locus, chains=chains,
-        matrix=rule["matrix"], regions=rule["regions"] or DEFAULT_RULE["regions"],
-        weighting=rule["weighting"] or DEFAULT_RULE["weighting"])
+        matrix=options.get("score_matrix"), regions=options.get("score_regions"),
+        weighting=options.get("score_position_weighting"))
     normalized_reference = None
     def reference_loader():
         nonlocal normalized_reference

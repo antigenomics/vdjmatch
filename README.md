@@ -5,7 +5,7 @@
   <a href="https://github.com/antigenomics/vdjmatch/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/antigenomics/vdjmatch/actions/workflows/tests.yml/badge.svg"></a>
   <a href="https://docs.isalgo.dev/vdjmatch/"><img alt="docs" src="https://github.com/antigenomics/vdjmatch/actions/workflows/docs.yml/badge.svg"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-blue">
-  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Academic%20%26%20Non--Commercial-green"></a>
+  <a href="https://github.com/antigenomics/vdjmatch/blob/master/LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Academic%20%26%20Non--Commercial-green"></a>
 </p>
 
 <p align="center"><b>
@@ -23,13 +23,15 @@ targets. It supports TRA, TRB and paired-chain receptors and preserves unsupport
 queries and ambiguous rankings.
 [VDJdb](https://github.com/antigenomics/vdjdb-db) · [Score and calibration](https://docs.isalgo.dev/vdjmatch/score-formalism.html)
 
-<a href="https://raw.githubusercontent.com/antigenomics/vdjmatch/v1.7.1/algorithm-overview.png">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="algorithm-overview-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="algorithm-overview.svg">
-  <img alt="VDJmatch workflow and scoring: receptor annotation uses pair-relative VDJAM and inverse-rank neighbourhood evidence. Repertoire enrichment compares a target reference panel with matched mock panels." src="https://raw.githubusercontent.com/antigenomics/vdjmatch/v1.7.1/algorithm-overview.png" width="100%">
-</picture>
-</a>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/antigenomics/vdjmatch/v1.7.1/algorithm-overview-dark.svg">
+    <source srcset="https://raw.githubusercontent.com/antigenomics/vdjmatch/v1.7.1/algorithm-overview.svg">
+    <img alt="VDJmatch workflow and scoring. Receptor annotation uses pair-relative VDJAM and inverse-rank neighbourhood evidence. Repertoire enrichment compares a target reference panel with matched mock panels." src="https://raw.githubusercontent.com/antigenomics/vdjmatch/v1.7.1/algorithm-overview.png" width="100%">
+  </picture>
+</p>
+
+[Open the full-size workflow diagram](https://raw.githubusercontent.com/antigenomics/vdjmatch/v1.7.1/algorithm-overview.png)
 
 ## Quick start
 
@@ -49,7 +51,7 @@ Add `--vdjdb reference.zip` to pin a local release. The `*.selection.tsv` table
 reports scores and ranking status. Supply matching `--score-null-dir` banks for
 calibrated calls. Ordinary annotation retains exact hits.
 
-For a small offline example, download the [examples directory](examples/) and run
+For a small offline example, download the [examples directory](https://github.com/antigenomics/vdjmatch/tree/master/examples) and run
 `sh examples/annotate.sh annotation-demo` from the repository root.
 
 ## Choose a command
@@ -143,7 +145,7 @@ Labeled references are indexed directly without VDJdb-specific curation or
 reference-diagnostic preparation. Their labels are opaque class names, reported
 in the existing `epitope` output fields. They default to uncalibrated matching;
 request `--evalue` with the appropriate organism/controls for calibration.
-Run [the synthetic single/paired example](examples/labeled_references.py) for a
+Run [the synthetic single/paired example](https://github.com/antigenomics/vdjmatch/blob/master/examples/labeled_references.py) for a
 complete Python example.
 
 ## Documentation
@@ -170,4 +172,4 @@ Sample workers keep their inner numerical kernels serial.
 
 ## License
 
-ISALGO LAB Academic and Non-Commercial Research License v1.0. See [LICENSE](LICENSE).
+ISALGO LAB Academic and Non-Commercial Research License v1.0. See [LICENSE](https://github.com/antigenomics/vdjmatch/blob/master/LICENSE).

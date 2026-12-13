@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vdjmatch"
-version = "1.7.1"
+version = "1.7.2"
 description = "Fast, control-calibrated annotation of T-cell receptor antigen specificity"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -44,7 +44,7 @@ vdjmatch = "vdjmatch.cli.__main__:main"
 [project.urls]
 Homepage = "https://github.com/antigenomics/vdjmatch"
 Repository = "https://github.com/antigenomics/vdjmatch"
-Documentation = "https://antigenomics.github.io/vdjmatch/"
+Documentation = "https://docs.isalgo.dev/vdjmatch/"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -29,7 +29,7 @@ def test_common_offset_preserves_well_separated_target_ranks_and_moves_cutoffs()
 
 def test_historical_reference_balanced_ranks_precede_median_offset():
     import polars as pl
-    from vdjmatch.cli.score import _collect_neighborhood
+    from vdjmatch.runner.scoring import _collect_neighborhood
 
     scores = np.array([[-12.0, -12.0, -12.0, np.nextafter(1.0, 0), 1.0]])
     blocks = [(np.array([0]), scores, median_offset(scores))]

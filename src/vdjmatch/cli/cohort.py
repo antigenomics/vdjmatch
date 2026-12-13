@@ -52,13 +52,14 @@ def run(args):
     import polars as pl
 
     from .. import db
-    from .score import _all_valid, _reference_keys
+    from ..reference import mark_valid_junctions
+    from ..runner.scoring import _reference_keys
     from ..match.geometry import load_v_loops
 
     chains = CHAINS[args.locus]
     raw = db.load(args.vdjdb, species=VDJDB_SPECIES[args.species])
     if args.reference_population == "all-valid":
-        raw = _all_valid(raw)
+        raw = mark_valid_junctions(raw)
     # The V-loop table is the model the reference keys are resolved against; it is a
     # downloaded immutable input, not a computed one.
     model = load_v_loops(args.species)
