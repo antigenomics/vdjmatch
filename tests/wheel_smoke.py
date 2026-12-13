@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -89,12 +90,11 @@ def human():
     for table in (retained, masked):
         assert [(row["score_model"], row["selected_epitope"]) for row in table] == [("vdjmatch", "DEMO_A")] * 2
     assert all(float(row["score"]) > 0 for row in retained)
-    # ONE SCORING ROUTE: ordinary annotation and the benchmarked rule must return the same
-    # number for the same receptors, or a user's annotation is not the method the published
-    # comparison measured. Pinned, because a pinned number is what caught the two drifting:
-    # annotation named the substitution table and nothing else, so its distances reached the
-    # reducer in native cost units and this pair scored -976.4 instead of -0.0169.
-    assert [float(row["score"]) for row in masked] == [-0.01694575641949503] * 2
+    # The pair-relative VDJAM rule changed this result before the reuse refactor.
+    # Allow binary64 library differences while keeping the same-install CLI check exact.
+    expected = -0.47744411498048045
+    assert all(math.isclose(float(row["score"]), expected, rel_tol=0, abs_tol=2e-15)
+               for row in masked)
     queries = Path("deployed-queries.tsv")
     queries.write_text("query_id\tjunction_aa\tv_call\tlocus\n"
                        "0\tCASSIRSSYEQYF\tTRBV19\tTRB\n1\tCASSIRSSYDQYF\tTRBV19\tTRB\n")

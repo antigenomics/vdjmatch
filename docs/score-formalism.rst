@@ -11,16 +11,13 @@ amino-acid junction and mapped V allele. Distinct search keys can carry
 multiple source observations. A paired-chain key records two chains observed
 in the same reference receptor.
 
-The VDJmatch contribution is the receptor-to-database evidence score defined
-here. It combines a weighted receptor distance with a target's first
-two eligible hits and an explicit comparison against HLA-compatible
-other-peptide references. The same construction applies to single
-chains and genuine paired-chain keys, with chain-specific settings.
-The published comparator supplies the native distance baseline. Fixed-site gaps, movable
-single-block gaps and Smith–Waterman are existing alignment choices.
-The contribution is how distance and reference evidence
-are combined into a target score. The sections below also record the
-separately evaluated motif, structural and neighborhood extensions.
+The default :ref:`inverse-rank score <inverse-rank-score>` combines weighted
+receptor distance with enrichment across successive target neighbourhoods.
+Each ranked radius includes all tied keys in the target and in the compatible
+other-peptide pool. Single and paired receptors use the same reducer. A paired
+distance compares both chains to the same linked receptor. The historical
+competitive score and the separately evaluated motif, structural and
+neighbourhood variants are retained below for interpreting archived results.
 
 Benchmark provenance
 --------------------
@@ -57,12 +54,14 @@ The gap scale is the largest
 substitution penalty in the table, :math:`G=1453.2629253072748` native
 units between two real residues (every cysteine exchange, under the
 cysteine rule). The neighbourhood reducer and ``dist`` report deployed
-units. Since 1.5.3 the competitive reducer selected by ``score`` without
-``--neighborhood`` uses the same float64 endpoint kernel and source-precision
-geometry; the tagged 1.5.2 release is the one that rounded similarities to
-integer centi-units. The neighborhood score records its geometry in the
-calibration manifest and requires a seqtree build providing the float64
-endpoint kernel.
+units. The default ``annotate``, ``score`` and ``dist`` paths use the
+source-precision geometry and float64 endpoint kernel. The historical 1.5.2
+release rounds similarities to integer centi-units. The neighbourhood score
+records its exact geometry and producer in the calibration manifest.
+
+The live junction distance uses N-terminal trim three and C-terminal trim two.
+The retained nearest-reference helper, stem4/kernel and reference-rule paths
+also have a symmetric three-residue trim used by their own recorded producers.
 
 The current codon-derived alternative, ``rearrangement-<species>-<locus>``,
 uses the locus-specific insertion model described in :doc:`scoring`. The
@@ -207,7 +206,7 @@ CDR2.5 block.
 Evidence scores, dissimilarities and metrics
 --------------------------------------------
 
-The competitive score :math:`S(q,e)` ranks a query against a fixed
+The historical competitive score :math:`S(q,e)` ranks a query against a fixed
 peptide–MHC catalogue. It depends on other receptors and their labels,
 so it is evidence rather than a distance between two receptors.
 The underlying weighted pairwise geometry :math:`D_w` is nonnegative,
@@ -331,22 +330,20 @@ for PAM250 and 47 for MJ. In a direct comparison on those 78
 endpoints, clipped won 33, tied 2 and lost 43 against unclipped
 BLOSUM62. The unclipped arm lowered 30 of the 72 fixed-reference human endpoints
 relative to frozen VDJmatch and lowered measured NLV TRB average precision
-by 0.02108. Clipped costs remain the reference-ranked choice under
-the priority nonregression requirement. The direct endpoint tally
-supports a trade-off between gains and losses across tasks.
+by 0.02108. The archived replay retained clipped costs under its
+nonregression criterion. The current scorer uses the empirical VDJAM table.
 
-For target key :math:`r`, order hits by
+In the historical competitive reducer, for target key :math:`r`, order hits by
 :math:`d(q,r;e)=D_w(q,r)-a\log_2\max(1,n_{er})`, where :math:`n_{er}` counts
 distinct reference IDs supporting that target key. Only TRB uses a nonzero
 :math:`a`, a discount of :math:`9/32` units per doubling of support. The
 discount is zero for zero or one source ID. Its logarithm gives each
 doubling the same effect. A reference ID identifies recorded support.
 The archived benchmark takes the maximum distinct-ID count among
-compatible raw keys mapping to a native key. Ordinary annotation and
-its generated null count distinct IDs across the compatible rows for
-a native key. The archived replay falls back to the native distance
-when its loop correction is unavailable. The installed VDJmatch scorer
-requires a resolved, modeled V allele on each observed chain.
+compatible raw keys mapping to a native key. Its annotation and
+generated null counted distinct IDs across compatible rows for a native
+key. Its fixed-target replay used the native distance where the loop
+correction was unavailable.
 
 When both chain corrections are available, for a pair :math:`q=(q_\alpha,q_\beta)` and a paired-chain key
 :math:`r=(r_\alpha,r_\beta)`, use
@@ -394,7 +391,7 @@ gap residue. Limit the total difference between the first and second
 hit distances to :math:`4LC`, the same cost as four maximum-cost
 junction edits per observed chain. This sets the scale of the cap
 and allows the hit distances to include loop costs. The midpoint cap
-is :math:`g_\star=2LC`. The implemented score is
+is :math:`g_\star=2LC`. The archived competitive score was
 
 .. math::
 
@@ -491,8 +488,8 @@ These interpretations do not require fitting a new parameter.
 
 The common :math:`1/256` increment on the three V-loop weights is empirical.
 
-Single-chain scores
--------------------
+Historical single-chain competitive scores
+------------------------------------------
 
 Set :math:`g=\min(24,[(d_1+d_2)/2-d_1]_+)` for the two ordered hits
 from one chain. Use the target-hit distances for the appropriate locus
@@ -515,7 +512,7 @@ Paired-chain score and neighborhood decisions
 ------------------------------------------------
 
 For a genuine paired-chain reference, first add the two chain distances.
-Let :math:`d_1,d_2` be the first two ordered distances to the same target
+In the historical competitive reducer, let :math:`d_1,d_2` be the first two ordered distances to the same target
 and :math:`c_1` the nearest compatible native other-peptide distance.
 The paired score applies the competitive terms once to those joint
 distances:
@@ -958,7 +955,13 @@ distance unit per bit. The search considers every declared pMHC target and
 abstains on winning-score ties. The generic benchmark exact-hit mask removes
 hits across all pMHC labels while preserving the catalogue pools.
 
-``score --neighborhood inverse-rank`` reads evidence across successive
+.. _inverse-rank-score:
+
+Inverse-rank neighbourhood score
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The default ``annotate`` and ``score`` reducer (also selected explicitly with
+``score --neighborhood inverse-rank``) reads evidence across successive
 tie-inclusive target balls. For rank :math:`i`, let :math:`r_i` be
 the eligible target distance at that rank and let :math:`h_i,b_i` count
 eligible target and control keys within :math:`r_i`. With fixed pool sizes
@@ -969,6 +972,7 @@ distance unit :math:`\lambda` per bit, the rank score is
 
    s_i=-\mu_i+\lambda\log_2\frac{(h_i+1/2)/(N+1)}{(b_i+1/2)/(M+1)}.
 
+The one-half terms are Jeffreys pseudocounts for the two within-radius proportions.
 Use a neutral enrichment term for an empty control pool. Let :math:`q` be
 the smaller of the eligible target count and :math:`\max(1,\lceil\ln N\rceil)`.
 The combined score is :math:`\sum_{i=1}^q s_i/i\, /\, \sum_{i=1}^q 1/i`.
@@ -1030,7 +1034,8 @@ reuse the same shell evidence at each occupied rank. The target and
 control exposure denominators and half-key smoothing stay fixed.
 This experimental rule requires its own complete-search calibration.
 
-The default ``--neighborhood-distance native`` uses three-loop geometry.
+The default ``--neighborhood-distance native`` uses the resolved
+VDJmatch geometry, with ``cdr12-fmu`` as its default region set.
 Choose ``hamming`` or ``levenshtein`` for full-junction unit distances
 plus one per resolved V-allele mismatch. Hamming leaves unequal junction
 lengths ineligible. For pairs, both chain distances contribute.

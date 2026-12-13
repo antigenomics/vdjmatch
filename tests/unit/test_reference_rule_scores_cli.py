@@ -173,7 +173,7 @@ def test_component_options_require_explicit_prior(tmp_path, invalid):
 @pytest.mark.parametrize('mutation', [None, 'control', 'prior', 'duplicate'])
 def test_component_completion_and_raw_input_freeze(tmp_path, monkeypatch, mutation):
     from vdjmatch.evalue import control
-    from vdjmatch.runner import retrieval_components
+    from vdjmatch.replay import retrieval_components
     from vdjmatch import io
     from vdjmatch.db.cache import sha256
     raw = pl.DataFrame({'cdr3': ['CASSLGQAYEQYF', 'CASSLGRAYEQYF', 'CASF', 'CASSLGQAYEQYF'],
@@ -247,7 +247,7 @@ def test_component_completion_and_raw_input_freeze(tmp_path, monkeypatch, mutati
 def test_bundled_control_identity_and_all_valid_component_population(tmp_path, monkeypatch):
     from importlib.resources import files
     from vdjmatch.evalue import control
-    from vdjmatch.runner import retrieval_components
+    from vdjmatch.replay import retrieval_components
     from vdjmatch import io
     from vdjmatch.db.cache import sha256
     raw = pl.DataFrame({'cdr3': ['CASSLGQAYEQYF', 'CASSLGRAYEQYF'], 'v': ['TRBV19']*2,

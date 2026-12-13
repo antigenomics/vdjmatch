@@ -52,9 +52,9 @@ def main(a):
     matrix_scale = distance_units(costs)[0]
     radii, nearest = [], []
     if a.targets_from_sample:
-        from ..io.airr import _read_table
+        from ..io.airr import read_table
         from ..aggregate.assayed_targets import assayed_targets
-        targets = _read_table(a.targets_from_sample)
+        targets = read_table(a.targets_from_sample)
         if 'query_id' not in targets.columns:
             targets = targets.with_row_index('query_id')
         groups = ((tuple(task[c] for c in PMHC), selected) for task, _, selected in

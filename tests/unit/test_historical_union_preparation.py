@@ -161,7 +161,7 @@ def test_union_budget_rejects_before_search_and_before_join(monkeypatch):
 
 
 def test_streamed_all_six_scores_equal_old_per_target_preparation(monkeypatch):
-    from vdjmatch.runner.retrieval_components import stream_components
+    from vdjmatch.replay.retrieval_components import stream_components
     query,reference,control=_inputs()
     motif=pl.concat([reference.head(1)]*7).with_columns(pl.Series('cdr3',['CASSAAAA'+a+'F' for a in 'AILVDEN']))
     reference=pl.concat([reference,motif])

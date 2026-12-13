@@ -299,7 +299,7 @@ def test_reference_lookup_zero_and_one_mismatch_memberships(mismatches,expected)
 @pytest.mark.parametrize("kernel", ["stem4", "gapblock"])
 @pytest.mark.parametrize("fuzzy_locus", ["TRA", "TRB"])
 def test_strict_beta_with_fuzzy_alpha_preserves_pairing(monkeypatch, fuzzy_locus, kernel):
-    from vdjmatch.runner import combined
+    from vdjmatch.replay import combined
     original=combined._kernel;scopes=[]
     def capture(queries,reference,cases,**options):
         scopes.append((queries.height,cases is not None))
@@ -417,7 +417,7 @@ def test_fixed_kernel_panel_counts_keep_cohort_rows_and_other_peptide_context(mo
     full=pl.DataFrame(dict(cdr3=['CASSIIDAYEQYF','CWWWWWWWWWWWF'],v=['TRBV19']*2,j=['TRBJ2-7']*2,locus=['TRB']*2,epitope=['LLWNGPMAV','OTHER'],mhc_a=['HLA-A*02:01']*2,mhc_b=['B2M']*2,mhc_class=['MHCI']*2))
     far='C'+'W'*70+'F'
     obs=pl.concat([obs,obs.head(1).with_columns(pl.lit('B').alias('sample_id'),pl.lit(far).alias('junction_aa'),pl.lit(17,dtype=pl.Int64).alias('count'))])
-    import vdjmatch.runner.combined as combined
+    import vdjmatch.replay.combined as combined
     original_kernel=combined._kernel;seen=[]
     def capture(queries,*args,**kwargs):
         seen.extend(queries['cdr3'].to_list())
@@ -445,7 +445,7 @@ def test_fixed_kernel_panel_counts_keep_cohort_rows_and_other_peptide_context(mo
 @pytest.mark.parametrize('target_groups',[None,['X']])
 def test_fuzzy_preserves_peptide_background_across_mhc_restrictions(anchored,target_groups):
     from vdjmatch.aggregate.bet import reference_enrichment
-    from vdjmatch.runner.combined import _kernel
+    from vdjmatch.replay.combined import _kernel
     from vdjmatch.match.geometry import precompute_v_loop_distances
     from vdjmatch.aggregate.candidates import PMHC
     sample=pl.DataFrame(dict(receptor_id=['q'],locus=['TRB'],junction_aa=['CASSLGRAYEQYF'],v=['TRBV19*01'],j=['TRBJ2-7*01'],count=[3]))

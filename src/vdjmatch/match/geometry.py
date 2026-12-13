@@ -1,113 +1,46 @@
 """Human, mouse and rhesus alpha/beta junction and V-loop distances using native gap-block scoring.
 
-Reproduces 3*CDR3 + aligned CDR1/CDR2/CDR2.5, using the VDJAM
-BLOSUM matrix and restricted gap positions. This distance is not calibrated evidence.
+The live rule combines a gap-block junction distance with aligned germline
+regions. It uses continuous VDJAM costs and can project a junction-specific loss.
 """
 from __future__ import annotations
-
-import csv
-from importlib import resources
 
 import numpy as np
 from seqtree import SubstitutionMatrix, amino_acids, gapblock
 
 from ..config import V_REGION_COPIES
+from .radius import kneedle_radius as kneedle_radius
+from .radius import kneedle_strength as kneedle_strength
+from .radius import regularize_reference_radii as regularize_reference_radii
+from .scoring import (
+    NAMED_MATRICES as NAMED_MATRICES,
+    REARRANGEMENT_MODELS as REARRANGEMENT_MODELS,
+    REARRANGEMENT_PREFIX as REARRANGEMENT_PREFIX,
+    _is_cost_table,
+    _rearrangement_costs as _rearrangement_costs,
+    _substitution_costs,
+    distance_cutoff as distance_cutoff,
+    distance_units,
+    graded_costs as graded_costs,
+)
+from .v_loop_model import (
+    _resolved_v_calls,
+    _v_allele_aliases as _v_allele_aliases,
+    _v_allele_lookup,
+    impute_reference_v_alleles as impute_reference_v_alleles,
+    load_v_loops,
+    resolve_v_alleles,
+)
 
 
-def _kneedle_difference(distances):
-    """Sorted curve and its convex difference ``x - y`` in the unit square, or None.
+def geometry_source_sha256():
+    """Identify the implementation files used by the retained kernel geometry."""
+    from hashlib import sha256
+    from pathlib import Path
+    from . import scoring, v_loop_model
 
-    The one place this package normalises a distance curve for Kneedle.
-    :func:`kneedle_radius` takes its local maxima and :func:`kneedle_strength` its
-    maximum; both read the same array so they cannot disagree about the curve.
-    """
-    values = np.asarray(distances, dtype=float)
-    if values.ndim != 1 or not np.isfinite(values).all() or np.any(values < 0):
-        raise ValueError('nearest distances must be a finite nonnegative vector')
-    if len(values) < 3 or np.ptp(values) == 0:
-        return None
-    values = np.sort(values)
-    return values, np.linspace(0, 1, len(values)) - (values-values[0])/np.ptp(values)
-
-
-def kneedle_strength(distances):
-    """Maximum deviation of the curve below its chord, in [0, 1]; 0.0 for a straight line.
-
-    Kneedle's difference curve carries its own confidence: ``max(x - y)`` is exactly
-    zero for a line and rises with how sharp the corner is, so "there is no knee" is
-    reported by the same number that locates one. A knee selected from a near-straight
-    curve is the argmax of numerical noise, and on an increasing curve that lands near
-    the right-hand end -- which is where the search radius truncated it, not a feature
-    of the data.
-
-    Measured on the twelve VDJdb clustering lanes at ``minPts = 4`` and search radius
-    24: ten lanes deviate 0.069 to 0.182, while human TRB class II deviates 0.007 and
-    selects 23.175, and mouse paired class II deviates 0.012 and selects 22.109 -- both
-    within 4% of the search cap, which merges the population into one cluster. The
-    separation between the two groups is a factor of six, so the boundary is not tuned.
-
-    The same guard, with the same justification, is ``vdjdb.motifs.tcremp.knee``'s
-    ``strength``; see antigenomics/arda#171 on giving this one owner.
-    """
-    prepared = _kneedle_difference(distances)
-    return 0. if prepared is None else float(np.max(prepared[1]))
-
-
-def kneedle_radius(distances):
-    """Strongest confirmed knee of sorted nearest distances, or None.
-
-    Offline Kneedle on an increasing distance curve: unit-square normalization,
-    convex-curve difference x-y, local maxima and fixed sensitivity S=1. The
-    observed monotone curve is used without smoothing or fitted parameters.
-    Multiplying all distances by c>0 multiplies the returned radius by c.
-    Flat/linear/short curves have no boundary; endpoints cannot be knees.
-
-    This locates a knee; it does not say whether the curve has one. Pair it with
-    :func:`kneedle_strength` wherever a curve may be near-straight.
-    """
-    from scipy.signal import find_peaks
-
-    prepared = _kneedle_difference(distances)
-    if prepared is None:
-        return None
-    values, difference = prepared
-    peaks = find_peaks(difference)[0]
-    minima = find_peaks(-difference)[0]
-    step = 1/(len(values)-1)
-    for peak in sorted(peaks, key=lambda i: difference[i], reverse=True):
-        if difference[peak] <= 8*np.finfo(float).eps:
-            continue
-        following = minima[minima > peak]
-        end = int(following[0]) if len(following) else len(values)-1
-        if np.any(difference[peak+1:end+1] < difference[peak]-step):
-            return float(values[peak])
-    return None
-
-
-def regularize_reference_radii(radii, nearest_distances, *, factor=.5):
-    """Floor knees within one species/locus/geometry; leave absent knees absent.
-
-    Use factor times the median positive knee, falling back to positive nearest
-    distances when all knees are zero. Both scales transform with distance units.
-    Without any positive scale a zero knee is unavailable, never an exact-only ball.
-    """
-    raw = np.asarray(radii, dtype=float)
-    distances = np.asarray(nearest_distances, dtype=float)
-    if (raw.ndim != 1 or distances.ndim != 1 or np.isinf(raw).any()
-            or np.isinf(distances).any() or np.any(raw < 0) or np.any(distances < 0)
-            or not np.isfinite(factor) or factor <= 0):
-        raise ValueError('nonnegative vectors and a finite positive knee floor factor required')
-    positive = raw[np.isfinite(raw) & (raw > 0)]
-    source = 'positive_knee_median'
-    if not len(positive):
-        positive = distances[np.isfinite(distances) & (distances > 0)]
-        source = 'positive_nearest_median'
-    if not len(positive):
-        return np.full_like(raw, np.nan), None, 'no_positive_scale'
-    floor = float(factor*np.median(positive))
-    if not np.isfinite(floor) or floor <= 0:
-        raise ValueError('knee floor must be finite and positive')
-    return np.maximum(raw, floor), floor, source
+    parts = (__file__, scoring.__file__, v_loop_model.__file__)
+    return sha256(b"".join(sha256(Path(path).read_bytes()).digest() for path in parts)).hexdigest()
 
 
 def reference_structure(distances, *, radius_factor=22.5, costs=None):
@@ -214,103 +147,6 @@ def _full_gap_prior(i, gap, width):
     return _gap_window(i, gap, width, 0, ntrim=0)
 
 
-def load_v_loops(species='human'):
-    """Bundled, source-pinned aligned loop templates keyed by exact allele."""
-    if species not in ('human','mouse','rhesus'):
-        raise ValueError('species must be human, mouse or rhesus')
-    path=resources.files('vdjmatch.resources')/'vloops'/f'{species}_v_loops.tsv'
-    with path.open() as f:
-        return {r['allele']:r for r in csv.DictReader(f,delimiter='\t')}
-
-
-def resolve_v_alleles(calls, model, *, locus=None):
-    """Resolve exact/model-proven co-locus spellings, preserving callers' raw calls.
-
-    Omitted allele means *01. Only a unique modeled co-locus gene can supply an
-    omitted /DV suffix or slash, or an underscore in place of /DV;
-    no gene-family prefix or first comma call is chosen.
-    Unknown alleles, missing inputs, cross-locus calls and ambiguous aliases are null.
-    Mouse -DV and /DV spellings merge only when their aligned templates agree.
-    """
-    import polars as pl
-    aliases,exact_targets=_v_allele_aliases(model)
-    values=pl.Series(calls,dtype=pl.String)
-    unique=values.drop_nulls().unique()
-    resolved=[]
-    for raw in unique:
-        token=raw.strip()
-        exact=token if '*' in token else token+'*01'
-        candidates={exact_targets[exact]} if exact in model else aliases.get(token,set())
-        target=next(iter(candidates)) if len(candidates)==1 else None
-        resolved.append(target if target is not None and (locus is None or model[target]['locus']==locus) else None)
-    return values.replace_strict(unique,pl.Series(resolved,dtype=pl.String),default=None,return_dtype=pl.String)
-
-
-
-def impute_reference_v_alleles(calls, model, *, locus, cdr_loops=('cdr1', 'cdr2', 'cdr25'), impute=True):
-    """Fixed-population loop templates; preserve raw keys and flag every fallback.
-
-    Use the first complete co-locus template in lexical order for unresolved
-    calls. This fixed model choice cannot change when queries or mocks change.
-    No target labels enter.
-    """
-    import polars as pl
-    if not impute:
-        alleles = resolve_v_alleles(calls, model, locus=locus)
-        return alleles, pl.repeat(False, len(alleles), eager=True).alias('v_geometry_imputed')
-    complete = {a: row for a, row in model.items() if row['locus'] == locus and all(
-        row[loop].replace('.', '') and set(row[loop].replace('.', '')) <= set('ACDEFGHIKLMNPQRSTVWY')
-        for loop in cdr_loops)}
-    alleles = resolve_v_alleles(calls, complete, locus=locus)
-    missing = alleles.is_null().rename('v_geometry_imputed')
-    if missing.any():
-        if not complete:
-            raise ValueError('no complete co-locus V-loop template for reference imputation')
-        alleles = alleles.fill_null(min(complete))
-    return alleles, missing
-
-
-def _v_allele_aliases(model):
-    """Model-proven spelling map; independent of query/reference populations."""
-    aliases={};exact_targets={}
-    for key,meta in model.items():
-        gene,allele=key.split('*')
-        canonical=gene.replace('-DV','/DV')+'*'+allele
-        if canonical not in model or any(meta[c]!=model[canonical][c] for c in ('locus','cdr1','cdr2','cdr25')):
-            canonical=key
-        exact_targets[key]=canonical
-        forms={gene}
-        if '/DV' in canonical:
-            full=canonical.split('*')[0]
-            forms.update([full,full.replace('/DV','_DV'),full.replace('/',''),full.split('/DV')[0]])
-        for form in forms:
-            tokens=[form+'*'+allele]+([form] if allele=='01' else [])
-            for token in tokens:
-                aliases.setdefault(token,set()).add(canonical)
-    return aliases,exact_targets
-
-
-def _v_allele_lookup(model):
-    aliases,exact_targets=_v_allele_aliases(model)
-    tokens=set(aliases)|set(exact_targets)
-    lookup={}
-    for token in tokens:
-        exact=token if '*' in token else token+'*01'
-        candidates={exact_targets[exact]} if exact in model else aliases.get(token,set())
-        lookup[token]=next(iter(candidates)) if len(candidates)==1 else None
-    return lookup
-
-
-def _resolved_v_calls(calls,model,v_loop_distances=None,*,locus=None):
-    if v_loop_distances is None or 'resolved_calls' not in v_loop_distances:
-        return resolve_v_alleles(calls,model,locus=locus).to_list()
-    lookup=v_loop_distances['resolved_calls']
-    genes=[lookup.get(v.strip()) if isinstance(v,str) else None for v in calls]
-    if locus is not None:
-        genes=[g if g is not None and model[g]['locus']==locus else None for g in genes]
-    return genes
-
-
 def _prepared_costs(alphabet,matrix,v_loop_distances):
     if (v_loop_distances is not None and v_loop_distances.get('alphabet')==alphabet
             and v_loop_distances.get('matrix')==matrix):
@@ -328,160 +164,6 @@ def static_endpoint_rows(junctions, costs, *, ctrim=2):
     if np.any(codes < 0):
         raise ValueError("unrecognized amino acid in the junction")
     return costs[codes]
-
-
-def _is_cost_table(matrix):
-    """An explicit substitution-cost table, given as a filesystem path."""
-    from pathlib import Path
-    return isinstance(matrix, (str, Path)) and str(matrix) and Path(matrix).is_file()
-
-
-#: ``rearrangement-<species>-<locus>`` reads the substitution log-odds off the bundled
-#: recombination model of that locus. The table is derived from an immutable bundled model
-#: on every call rather than shipped, so there is nothing on disk to go stale.
-REARRANGEMENT_PREFIX = 'rearrangement-'
-#: Every built-in table name. ``vdjam`` is the deployed one; the rest are ablation
-#: comparators and the discrete endpoint of the graded axis. A caller resolving a
-#: ``--matrix`` argument must test against this before treating the string as a file
-#: path, or a file of the same name in the working directory silently wins.
-NAMED_MATRICES = ('vdjam', 'blosum62', 'pam250', 'mj', 'unit')
-#: Each entry is the ``(locus, organism)`` pair :func:`vdjtools.model.load_bundled` takes.
-#: Not the bundled directory name: ``mouse_TRA`` is vdjtools' internal key, and passing it
-#: as ``locus`` builds the key ``MOUSE_TRA``, which resolves only on a case-insensitive
-#: filesystem and raises on Linux.
-REARRANGEMENT_MODELS = {('human', 'TRA'): ('TRA', 'human'), ('human', 'TRB'): ('TRB', 'human'),
-                        ('mouse', 'TRA'): ('TRA', 'mouse'), ('mouse', 'TRB'): ('TRB', 'mouse')}
-
-
-def _rearrangement_costs(name):
-    """Costs for a ``rearrangement-<species>-<locus>`` matrix name, or None."""
-    if not isinstance(name, str) or not name.startswith(REARRANGEMENT_PREFIX):
-        return None
-    parts = name[len(REARRANGEMENT_PREFIX):].split('-')
-    bundled = REARRANGEMENT_MODELS.get(tuple(parts)) if len(parts) == 2 else None
-    if bundled is None:
-        raise ValueError(f'{name} must name one of '
-                         + ', '.join(f'{REARRANGEMENT_PREFIX}{s}-{l}'
-                                     for s, l in sorted(REARRANGEMENT_MODELS)))
-    from vdjtools.model import load_bundled
-    from seqtree import amino_acids
-    from .rearrangement import RESOLVED_SCALE, STANDARD, cost_table
-    # Scored at the resolved scale, not the half-bit printing unit, so this table is not
-    # tying a fifth of its residue pairs; and padded with the ceiling, like the empirical
-    # table, so a symbol no junction contains can never set the geometry's distance unit.
-    table = cost_table(load_bundled(bundled[0], organism=bundled[1]), scale=RESOLVED_SCALE)
-    symbols = amino_acids()
-    costs = np.full((len(symbols), len(symbols)), int(table.max()), dtype=np.int32)
-    index = [symbols.index(a) for a in STANDARD]
-    costs[np.ix_(index, index)] = table.astype(np.int32)
-    np.fill_diagonal(costs, 0)
-    return costs
-
-
-def _substitution_costs(alphabet='full', matrix='vdjam'):
-    """Original costs or their ordered IMGT-class compatibility projection.
-
-    Keep raw sequence encodings: zero class cost does not imply raw identity.
-    The same matrix supplies CDR3, V loops, gaps and radius/bin units.
-    """
-    if alphabet not in ('full', 'imgt'):
-        raise ValueError('alphabet must be full or imgt')
-    named = NAMED_MATRICES
-    derived = isinstance(matrix, str) and matrix.startswith(REARRANGEMENT_PREFIX)
-    explicit = not derived and matrix not in named and _is_cost_table(matrix)
-    if not explicit and not derived and matrix not in named:
-        raise ValueError('matrix must be vdjam, blosum62, pam250, mj, unit, '
-                         f'{REARRANGEMENT_PREFIX}<species>-<locus> or a cost-table path')
-    symbols=amino_acids()
-    if matrix == 'unit':
-        # The discrete end of the family: every non-identity substitution costs the
-        # same, so the junction term is the Hamming distance in units of that cost.
-        # The cost is the deployed scale, not 1, so a radius expressed in distance
-        # units means the same number of residues on either table.
-        scale = int(np.max(_substitution_costs(alphabet)))
-        return (scale * (1 - np.eye(len(symbols), dtype=np.int32))).astype(np.int32)
-    if derived:
-        return _rearrangement_costs(matrix)
-    if explicit:
-        # An explicit table is already a cost matrix; it is NOT put through the Gram transform,
-        # which is lossy and would not reproduce the costs it was derived as.
-        from .scoring import load_cost_table
-        return np.asarray(load_cost_table(matrix), dtype=np.int32)
-    if matrix == 'vdjam':
-        # One derivation, from the one canonical table. seqtree's alphabet carries the
-        # IUPAC ambiguity codes and the stop so an alignment can read any sequence; no
-        # junction contains them, and they take the ceiling rather than a neutral fill,
-        # which previously let an invented (C,B) entry set the whole geometry's unit.
-        from .scoring import _full_vdjam_costs, load_vdjam_penalties
-        costs = _full_vdjam_costs(load_vdjam_penalties())
-    else:
-        b=getattr(SubstitutionMatrix, {'mj':'structural'}.get(matrix,matrix))()
-        costs=np.asarray([[b.penalty(a,c) for c in symbols] for a in symbols],dtype=np.int32)
-    if alphabet=='full':return costs
-    from ..evalue.epitope_rules import IMGT_CLASSES
-    groups={}
-    for i,a in enumerate(symbols):groups.setdefault(IMGT_CLASSES.get(a,a),[]).append(i)
-    result=costs.copy()
-    for a,ai in groups.items():
-        for b,bi in groups.items():
-            block=np.ix_(ai,bi)
-            result[block]=0 if a==b else costs[block].min()
-    return result
-
-
-def distance_units(costs=None):
-    """Maximum cost and integer quantum of the shared CDR3/V-loop matrix.
-
-    Radius and bin factors use this common distance unit. It is the table's largest
-    substitution -- every cysteine exchange, which VDJAM puts at 1,453 -- and the
-    ordinary CDR3 gap cost is three such units.
-    """
-    costs=_substitution_costs() if costs is None else costs
-    if not np.isfinite(costs).all() or np.any(costs<0) or np.any(costs!=np.floor(costs)):
-        raise ValueError('substitution matrix requires a finite positive distance scale')
-    scale=np.max(costs)
-    if scale<=0:
-        raise ValueError('substitution matrix requires a finite positive distance scale')
-    return int(scale),int(np.gcd.reduce(costs[costs>0].astype(np.int64)))
-
-
-def graded_costs(discreteness, alphabet='full', matrix='vdjam'):
-    """One axis from the deployed substitution geometry to plain mismatch counting.
-
-    ``discreteness`` is a fraction. At 0 the table is the deployed geometry. At 1
-    every non-identity substitution costs the same maximum, which makes the
-    junction term the Hamming distance in units of that maximum, so an integer
-    radius accepts exactly the same hits as Hamming matching at that radius --
-    and a radius of zero accepts exactly the identical junctions. Between the two
-    the table is the rounded convex combination, which stays integral so that
-    :func:`distance_units` keeps reporting one scale for both ends.
-
-    This is the parameter that makes exact matching, one-mismatch matching and the
-    full score three settings of one rule rather than three different programs.
-    """
-    import math
-    if isinstance(discreteness, bool) or not isinstance(discreteness, (int, float)):
-        raise ValueError('discreteness must be a number')
-    if not math.isfinite(discreteness) or not 0 <= discreteness <= 1:
-        raise ValueError('discreteness must lie between 0 and 1')
-    graded = _substitution_costs(alphabet, matrix)
-    # The discrete endpoint charges every non-identity substitution the maximum of the table
-    # being graded, so the axis stays inside one distance scale whatever that table is. For the
-    # deployed table that maximum is 4 and this is the shared 'unit' table.
-    discrete = (int(np.max(graded))*(1-np.eye(len(graded),dtype=np.int32))).astype(np.int32)
-    if discreteness == 0:
-        return graded
-    if discreteness == 1:
-        return discrete
-    return np.rint((1 - discreteness) * graded + discreteness * discrete).astype(np.int32)
-
-
-def distance_cutoff(radius):
-    """Floor a decimal distance to native units, without repeated float rounding."""
-    from decimal import Decimal, ROUND_FLOOR
-    if not np.isfinite(radius) or radius<0:
-        raise ValueError('radius must be finite and nonnegative')
-    return int((Decimal(str(radius))*200).to_integral_value(rounding=ROUND_FLOOR))
 
 
 def _cdr3_options(threads=1, costs=None, ctrim=2, v_loop_distances=None):

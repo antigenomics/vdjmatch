@@ -1,4 +1,4 @@
-r"""Karlin-Altschul E-values for a query set, and the check that they are calibrated.
+r"""Estimate expected neighbour counts from a finite control repertoire.
 
 The BLAST claim is that the number of database neighbours a query has can be predicted
 from a background: with :math:`N` target keys and :math:`M` control keys, a query with

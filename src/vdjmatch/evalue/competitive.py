@@ -1,4 +1,4 @@
-"""Evidence reduction for the VDJmatch score."""
+"""Rank-weighted peer evidence for the archived paired-assay replay."""
 
 from collections import Counter
 

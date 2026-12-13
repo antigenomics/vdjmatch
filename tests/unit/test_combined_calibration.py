@@ -4,8 +4,8 @@ import polars as pl
 
 def test_complete_score_two_directions_keep_source_roles_and_nohits(monkeypatch):
     import weakref
-    from vdjmatch.evalue import combined as module
-    from vdjmatch.runner import combined as runner
+    from vdjmatch.replay import combined_calibration as module
+    from vdjmatch.replay import combined as runner
     from vdjmatch.match import historical
     from vdjmatch.evalue.mock_reference import control_events, iter_mock_models
     query = pl.DataFrame({'query_id': ['q', 'far'],
@@ -67,7 +67,7 @@ def test_complete_score_two_directions_keep_source_roles_and_nohits(monkeypatch)
 
 
 def test_query_banks_are_separate_and_pairs_are_random_joint_events():
-    from vdjmatch.evalue.combined import _query_banks
+    from vdjmatch.replay.combined_calibration import _query_banks
     from vdjmatch.evalue.mock_reference import control_events
     query = pl.DataFrame({'query_id': ['q'], 'cdr3a': ['CAVRDSNYQLIW'],
         'cdr3b': ['CASSLGQETQYF'], 'va': ['TRAV1-2'], 'vb': ['TRBV1'], 'ja': ['TRAJ33'], 'jb': ['TRBJ1-1']})
@@ -87,8 +87,8 @@ def test_query_banks_are_separate_and_pairs_are_random_joint_events():
 
 
 def test_hand_enumerated_complete_score_tails_repeat_label_selection(monkeypatch):
-    from vdjmatch.evalue import combined as module
-    from vdjmatch.runner import combined as runner
+    from vdjmatch.replay import combined_calibration as module
+    from vdjmatch.replay import combined as runner
     query = pl.DataFrame({'query_id': ['q', 'none'], 'cdr3': ['CAAF', 'CACF'],
                          'v': ['TRBV1'] * 2, 'j': ['TRBJ1-1'] * 2, 'locus': ['TRB'] * 2})
     reference = pl.DataFrame({'cdr3': ['CADF', 'CAEF'], 'v': ['TRBV1'] * 2,
@@ -179,8 +179,8 @@ def test_hand_enumerated_complete_score_tails_repeat_label_selection(monkeypatch
 
 def test_current_model_graph_matches_union_induced_weights_and_tails(monkeypatch):
     """Unused control vertices cannot join components or enlarge graph searches."""
-    from vdjmatch.evalue import combined as module
-    from vdjmatch.runner import combined as runner
+    from vdjmatch.replay import combined_calibration as module
+    from vdjmatch.replay import combined as runner
     monkeypatch.setattr(runner, '_COMBINATION_BATCH_ROWS', 1)
     from vdjmatch import cluster
     from vdjmatch.aggregate.candidates import PMHC
@@ -236,8 +236,8 @@ def test_case_budget_rejects_before_pgen_and_before_density_index(monkeypatch):
     import pytest
     import seqtree
     from types import SimpleNamespace
-    from vdjmatch.evalue import combined as module
-    from vdjmatch.runner import combined as runner
+    from vdjmatch.replay import combined_calibration as module
+    from vdjmatch.replay import combined as runner
     queries = pl.DataFrame({'query_id': ['q'], 'cdr3': ['CASSMGQETQYF'],
         'v': ['TRBV1'], 'j': ['TRBJ1-1'], 'locus': ['TRB']})
     reference = pl.DataFrame({'cdr3': ['CASSLGQETQYF', 'CASSIGQETQYF'],

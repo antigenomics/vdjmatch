@@ -101,7 +101,7 @@ def main(a):
     from ..aggregate.bet import matched_enrichment
     from ..db.cache import file_digests, sha256
     from ..evalue.mock_reference import control_events,compute_pgen,load_pgen_features,_pgen_model_identity,EVENT_SAMPLER
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     from ..io.columns import _resolve
     from ..match.engine import VdjdbIndex
     from ..match.scope import search_params
@@ -109,7 +109,7 @@ def main(a):
     start=time.monotonic();stages={}
     if type(a.threads) is not int or a.threads<1 or a.mock_replicates<200 or a.seed<0:
         raise ValueError('positive threads, at least200mocks and nonnegative seed required')
-    metadata_path=Path(a.metadata).expanduser().resolve();metadata=_read_table(metadata_path)
+    metadata_path=Path(a.metadata).expanduser().resolve();metadata=read_table(metadata_path)
     if not {'sample_id','path'}<=set(metadata.columns) or metadata['sample_id'].n_unique()!=metadata.height or not metadata.height:
         raise ValueError('metadata requires nonempty unique sample_id and path')
     if metadata.select(pl.any_horizontal(pl.col(c).is_null()|(pl.col(c).str.strip_chars()=='') for c in ['sample_id','path']).any()).item():
@@ -125,7 +125,7 @@ def main(a):
     def identities():return {str(p):db.provenance(p) if p.is_dir() else sha256(p) for p in inputs}
     source_files=[*Path(__file__).resolve().parents[1].rglob('*.py'),Path(search_native.__file__),Path(pgen_native.__file__),Path(converter.__file__),*Path(model_io.__file__).parent.rglob('*.py')]
     before,source_before=identities(),file_digests(source_files);model_before=_pgen_model_identity(a.species,a.locus)
-    raw_control=_read_table(inputs[1]);v_column=_resolve(raw_control).get('v')
+    raw_control=read_table(inputs[1]);v_column=_resolve(raw_control).get('v')
     if v_column:raw_control=_single_v(raw_control,v_column,impute=False)
     controls=_single_v(control_events(raw_control,species=a.species,locus=a.locus),'v',impute=False);del raw_control
     control_v_imputed=int(controls['v_imputed'].sum()) if 'v_imputed' in controls.columns else 0

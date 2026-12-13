@@ -11,9 +11,9 @@ def reference_groups(raw, a):
     import polars as pl
     from ..aggregate.candidates import PMHC
     if a.targets_from_sample:
-        from ..io.airr import _read_table
+        from ..io.airr import read_table
         from ..aggregate.assayed_targets import assayed_targets
-        targets = _read_table(a.targets_from_sample)
+        targets = read_table(a.targets_from_sample)
         if a.epitope:
             targets = targets.filter(pl.col('epitope').is_in(a.epitope))
         if 'query_id' not in targets.columns:

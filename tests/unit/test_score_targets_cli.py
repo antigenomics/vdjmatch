@@ -75,7 +75,7 @@ def test_score_targets_rejects_mismatched_axes_before_export(tmp_path):
 
 def test_mock_panel_shortlist_preserves_inclusive_cutoff_and_empty_panel():
     from vdjmatch.aggregate.panels import _PanelScorer
-    from vdjmatch.cli.score import _regional_corrections
+    from vdjmatch.match.score_rule import _regional_corrections
     from vdjmatch.match.geometry import precompute_v_loop_distances
 
     context = precompute_v_loop_distances(species="human")
@@ -183,7 +183,7 @@ def test_observed_and_mock_panels_count_the_same_receptor_at_the_same_distance()
 
 
 def test_fixed_target_adjustment_skips_cdr25_when_excluded(monkeypatch):
-    from vdjmatch.cli.score import REGION_WEIGHTS, _regional_corrections
+    from vdjmatch.match.score_rule import REGION_WEIGHTS, _regional_corrections
     from vdjmatch.match.geometry import precompute_v_loop_distances
 
     full = precompute_v_loop_distances(v_regions="cdr12plus")

@@ -586,7 +586,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--asset",
         default="default",
         choices=["slim", "full", "default", "primary", "legacy", "airr"],
-        help="bundle/table role (default: primary, historical long fallback)",
+        help="reference asset (default: automatic selection with legacy fallback)",
     )
     up.add_argument("--cache", default=None, help="reference download directory")
     up.add_argument("--threads", type=int, default=0, help="native indexing threads (0 = automatic, all allocated physical cores)")
@@ -598,7 +598,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     up.set_defaults(func=_cmd_update)
 
-    ix = sub.add_parser("index", help="prepare a saved native reference index and epitope/pMHC classes")
+    ix = sub.add_parser("index", help="publish a checksummed reference bundle with native indexes and profile tables")
     ix.add_argument("--vdjdb", help="custom reference table, archive or directory; otherwise fetch VDJdb")
     ix.add_argument("--asset", default="default", choices=["slim", "full", "default", "primary", "legacy", "airr"])
     ix.add_argument("--species", default=None, help="optional reference species filter")
@@ -632,7 +632,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--asset",
         default="default",
         choices=["slim", "full", "default", "primary", "legacy", "airr"],
-        help="bundle/table role (default: primary, historical long fallback)",
+        help="reference asset (default: automatic selection with legacy fallback)",
     )
     m.add_argument("--cache", default=None, help="reference download directory")
     m.add_argument(
@@ -715,10 +715,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="search budget as substitutions,insertions,deletions,total-edits (default: 1,0,0,1)",
     )
     m.add_argument(
-        "--matrix",
+        "--score-matrix", "--matrix", dest="matrix",
         default=argparse.SUPPRESS,
         choices=["vdjam", "none"],
-        help="substitution matrix: vdjam (TCR-specific, bundled) or none (unit edit cost)",
+        help="edit-search substitution matrix: vdjam or none (unit edits); --matrix is a compatibility alias",
     )
     m.add_argument(
         "--min-score",

@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 — 13 December 2026
+
+- vdjtools 5.10.0 handles repertoire overlap and TCRnet directly through seqtree.
+  VDJmatch preserves its overlap and finite-control E-value entry points.
+- `annotate`, `score` and `dist` share the current scoring geometry. Historical
+  producers remain available for replay. `match --score-matrix` is the documented
+  spelling and `--matrix` remains accepted.
+- `vdjmatch.io.read_table` provides unnormalized repertoire table input. AIRR
+  scoring requires anchor-inclusive `junction_aa`. Historical non-AIRR columns
+  follow their producer conventions.
+- Contact and aligned V-region resources are checksum-tested. Calibration banks
+  remain bound to their exact scorer and reference.
 
 - Native VDJAM scoring in `score`, `annotate` and `dist` uses the bundled AIRR Control
   junction counts by default. Recalibrate null scores before applying cutoffs from
@@ -31,8 +42,6 @@
 - `repertoire-exact --matcher vdjmatch` uses each observed or mock panel and the
   supplied cutoff. Remove `--competitors` and `--competitor-mhc` from older commands.
 
-
-## Unreleased
 
 - **A catalogue search no longer recomputes what the query does not change.** Three
   pieces of the search depend only on the reference and were being derived again for

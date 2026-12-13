@@ -17,5 +17,15 @@
       "alleles": 188,
       "source_selected_rows": 188
     }
+  },
+  "mir_region_annotation_comparison": {
+    "review_date": "2026-12-13",
+    "compared_fields": [
+      "cdr1",
+      "cdr2"
+    ],
+    "shared_alleles": 452,
+    "identical_shared_alleles": 450,
+    "note": "The allele sets differ. Both shared-allele discrepancies are mouse TRA. VDJmatch ships its own aligned loop snapshot."
   }
 }

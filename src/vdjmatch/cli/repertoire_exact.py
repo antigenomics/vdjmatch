@@ -147,7 +147,7 @@ def main(a):
     import polars as pl
     from .. import db
     from ..db.cache import file_digests, sha256
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     from ..aggregate.candidates import PMHC
     from ..aggregate.bet import exact_reference_counts,kernel_reference_counts
     from ..evalue.mock_reference import compiled_reference_strata,sample_stratified_panels,_pgen_model_identity
@@ -178,7 +178,7 @@ def main(a):
         from ..match.scope import graded_family_params
         graded_family_params(a.matcher,a.mismatches,factor)
     elif factor is not None:raise ValueError('--radius-factor requires a BLOSUM or graded family matcher')
-    start=time.monotonic();meta_path=Path(a.metadata).expanduser().resolve();meta=_read_table(meta_path)
+    start=time.monotonic();meta_path=Path(a.metadata).expanduser().resolve();meta=read_table(meta_path)
     stages={};sample_timings=[];mark=start
     needed=['sample_id','path',*a.fdr_group]
     if not set(needed)<=set(meta.columns) or not meta.height or meta['sample_id'].n_unique()!=meta.height:
@@ -264,7 +264,7 @@ def main(a):
     if marginal:
         from .repertoire_reference import _read_control
         probes=_read_control(inputs[2],species=a.species,locus=a.locus)
-    else:probes=_read_table(inputs[2])
+    else:probes=read_table(inputs[2])
     now=time.monotonic();stages['reference_and_probe_loading']=now-mark;mark=now
     model_identity=None
     shape=None
@@ -360,9 +360,9 @@ def main(a):
         audit=pl.concat(vj).group_by('v','j').agg(pl.col('records').sum())
     elif model_probabilities:
         probes,audit=compiled_reference_strata(probes,pl.concat(vj),selection_q=a.selection_q,
-            model_vj_probabilities=_read_table(Path(model_probabilities).expanduser().resolve()),model_informed_prior=a.model_informed_prior)
+            model_vj_probabilities=read_table(Path(model_probabilities).expanduser().resolve()),model_informed_prior=a.model_informed_prior)
     elif shape is None:
-        model=_read_table(Path(a.model_vj_counts).expanduser().resolve())
+        model=read_table(Path(a.model_vj_counts).expanduser().resolve())
         probes,audit=compiled_reference_strata(probes,pl.concat(vj),model,selection_q=a.selection_q,model_informed_prior=a.model_informed_prior)
     else:
         selected=pl.DataFrame(shape['selected_vj']).rename({'v_call':'v','j_call':'j'})

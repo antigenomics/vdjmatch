@@ -19,74 +19,83 @@ def _grouped_detailed_eligible(a,kernel,selection_only,groups,references):
 
 
 def register(subparsers):
-    p=subparsers.add_parser('evidence',help='VDJmatch neighbourhood evidence')
+    p = subparsers.add_parser(
+        'evidence', help='replay retained neighbourhood and kernel evidence',
+        usage='%(prog)s SAMPLE --vdjdb REFERENCE --locus {TRA,TRB,paired} --output-prefix PREFIX [options]',
+        description='Produce retained neighbourhood and kernel evidence for manuscript replays. '
+                    'Use annotate for ordinary inverse-rank peptide–MHC calls.',
+    )
+    targets = p.add_argument_group('target selection')
+    tables = p.add_argument_group('output tables')
+    geometry = p.add_argument_group('replay geometry')
+    estimators = p.add_argument_group('replay estimators and diagnostics')
     p.add_argument('sample')
     p.add_argument('--vdjdb',required=True)
     p.add_argument('--locus',choices=['TRA','TRB','paired'],required=True)
     p.add_argument('--species',default='HomoSapiens')
-    p.add_argument('--reference-population',choices=['all-valid','curated-benchmark'],
+    targets.add_argument('--reference-population',choices=['all-valid','curated-benchmark'],
                    help='reference population (default: curated-benchmark); all-valid reproduces the accepted uncurated baseline')
-    p.add_argument('--epitope',action='append')
-    p.add_argument('--mhc-a')
-    p.add_argument('--mhc-b')
-    p.add_argument('--mhc-match',choices=['exact','compatible'])
-    p.add_argument('--targets-from-sample',action='store_true',help='score only each row\'s declared assayed pMHC with compatible MHC resolution')
-    exports=p.add_mutually_exclusive_group()
+    targets.add_argument('--epitope',action='append')
+    targets.add_argument('--mhc-a')
+    targets.add_argument('--mhc-b')
+    targets.add_argument('--mhc-match',choices=['exact','compatible'])
+    targets.add_argument('--targets-from-sample',action='store_true',help='score only each row\'s declared assayed pMHC with compatible MHC resolution')
+    exports = tables.add_mutually_exclusive_group()
     exports.add_argument('--selection-only',action='store_true',help='kernel selection with bounded table retention; omit detailed candidate and all-label evidence tables')
     exports.add_argument('--evidence-only',action='store_true',help='export all kernel evidence and query dispositions without candidate distance matrices')
-    p.add_argument('--stream-evidence',action='store_true',help='stream full evidence rows; paired axes remain separate final tables without an eager wide merge')
-    p.add_argument('--gzip-evidence',action='store_true',help='with --evidence-only: gzip enrichment and paired-evidence TSVs at level1')
-    p.add_argument('--all-targets',action='store_true',help='emit separate evidence for every full pMHC; query target labels are ignored')
-    p.add_argument('--withhold-epitope',action='append',help='hide this peptide from candidate hits at every MHC restriction; keep the full background model fixed')
+    tables.add_argument('--stream-evidence',action='store_true',help='stream full evidence rows; paired axes remain separate final tables without an eager wide merge')
+    tables.add_argument('--gzip-evidence',action='store_true',help='with --evidence-only: gzip enrichment and paired-evidence TSVs at level1')
+    targets.add_argument('--all-targets',action='store_true',help='emit separate evidence for every full pMHC; query target labels are ignored')
+    targets.add_argument('--withhold-epitope',action='append',help='hide this peptide from candidate hits at every MHC restriction; keep the full background model fixed')
     p.add_argument('--threads',type=cpu_budget, default="0",help='native threads (0 = automatic, all allocated physical cores)')
     p.add_argument('--verbose',action='store_true',help='report grouped query/reference workload and count progress')
-    p.add_argument('--distance-matrix',
+    geometry.add_argument('--distance-matrix',
                    help='vdjam, or an explicit aa.1/aa.2/cost TSV')
-    p.add_argument('--alphabet',choices=['full','imgt'],
+    geometry.add_argument('--alphabet',choices=['full','imgt'],
                    help='experimental ordered IMGT-class geometry; same projected matrix for CDR3/V loops, raw identities retained')
-    p.add_argument('--junction-ends',choices=['trim32','trim3'],
+    geometry.add_argument('--junction-ends',choices=['trim32','trim3'],
                    help='the VDJAM geometry trims 3 N/2 C residues; trim3 tests 3 residues at both ends')
-    p.add_argument('--v-loop-weight',type=int,choices=[0,1],
+    geometry.add_argument('--v-loop-weight',type=int,choices=[0,1],
                    help='fixed experimental CDR3-only(0) versus CDR3+V(1); identical V eligibility')
-    p.add_argument('--v-regions',choices=['cdr12plus','cdr12'],
+    geometry.add_argument('--v-regions',choices=['cdr12plus','cdr12'],
                    help='aligned V regions: cdr12plus includes CDR2.5; cdr12 omits it')
-    p.add_argument('--stem-depth',type=int,
+    geometry.add_argument('--stem-depth',type=int,
                    help='joint V-J hairpin stem levels added to the junction distance. '
                         'The CDR3 loop pairs position i with position L-1-i; a level counts '
                         'as matched only when both residues match. 0 reproduces '
                         'the VDJAM geometry exactly; 4 uses four stem levels. '
                         'Default: 4.')
-    p.add_argument('--stem-weight',type=float,
+    geometry.add_argument('--stem-weight',type=float,
                    help='weight of the joint stem term, in shared substitution-matrix cost '
                         'units; 1.0 is the measured arm and spans the same range as one '
                         'aligned residue')
-    p.add_argument('--background',choices=['real','generative','vdjdb-other'],
+    estimators.add_argument('--background',choices=['real','generative','vdjdb-other'],
                    help='experimental assayed-target ball enrichment; no P-value')
-    p.add_argument('--control',help='raw junction/V control table for real or generative background')
-    p.add_argument('--position-weighting',choices=['uniform','significance','significance-trimmed','ndn','retention'],
+    estimators.add_argument('--control',help='raw junction/V control table for real or generative background')
+    geometry.add_argument('--position-weighting',choices=['uniform','significance','significance-trimmed','ndn','retention'],
                    help='enrichment geometry; ndn uses fixed0.1V/J flanks and1NDN with verified ARDA boundaries; retention weights each position by its non-templated share times its informativeness')
-    p.add_argument('--neighbour-weighting',choices=['ball','linear','local-rank','kernel'],
+    estimators.add_argument('--neighbour-weighting',choices=['ball','linear','local-rank','kernel'],
                    help='ball/linear enrichment or experimental background-local rank evidence')
-    p.add_argument('--kernel-scorer', choices=['v-bounded','all-bounded','vonly-bounded',
+    estimators.add_argument('--kernel-scorer', choices=['v-bounded','all-bounded','vonly-bounded',
                    'v-rare','all-rare','vonly-rare','count-enrichment'],
                    help='advanced ladder alternative; v-bounded is the targeted default')
-    p.add_argument('--rank-signal-prior',type=float,
+    estimators.add_argument('--rank-signal-prior',type=float,
                    help='prior for the local-rank model only; not biological specificity prevalence')
-    radius=p.add_mutually_exclusive_group()
+    radius = geometry.add_mutually_exclusive_group()
     radius.add_argument('--radius',type=int,help='absolute maximum distance for historical reproduction; paired uses the linked alpha+beta sum')
     radius.add_argument('--radius-factor',type=float,help='radius / maximum effective matrix substitution cost; default22.5')
-    p.add_argument('--reference-radius',action='store_true',help='reference-only Kneedle radius per compatible target; uniform nearest-rank mode')
-    p.add_argument('--knee-floor-factor',type=float,help='positive-knee median floor within this species/locus/geometry')
-    p.add_argument('--exclude-exact',action='store_true',
+    geometry.add_argument('--reference-radius',action='store_true',help='reference-only Kneedle radius per compatible target; uniform nearest-rank mode')
+    geometry.add_argument('--knee-floor-factor',type=float,help='positive-knee median floor within this species/locus/geometry')
+    targets.add_argument('--exclude-exact',action='store_true',
                    help='opt-in evaluation/record-reliability mode; ordinary queries retain exact hits')
-    p.add_argument('--unbounded-nearest',action='store_true',help='exhaustive nearest reference for each sample-declared target; neighbour counts retain the radius')
-    p.add_argument('--conditional-j',action='store_true',help='experimental J usage conditional on V and junction length; ranking only')
-    p.add_argument('--epitope-rules',action='store_true',help='experimental joint V usage with V-conditioned CDR3/motif kernels; ranking only')
-    p.add_argument('--rules-only',action='store_true',help='declared-target unbounded rule evidence and query statuses; omit ordinary counts and candidate distances')
-    p.add_argument('--chemistry',action='store_true',help='experimental V-conditioned local KF4 mixture; requires the diagnostics extra; ranking only')
-    p.add_argument('--chemistry-bandwidth-factor',type=float,help='Gaussian bandwidth / amino-acid-table KF4 standard deviation')
-    p.add_argument('--nearest-rank',action='store_true',help='experimental background rank at the exhaustive nearest target distance; uniform geometry only')
-    p.add_argument('--shortlist-audit',action='store_true',help='audit actual CDR3-only radius retrieval and unchanged V costs; uniform single-chain only')
+    geometry.add_argument('--unbounded-nearest',action='store_true',help='exhaustive nearest reference for each sample-declared target; neighbour counts retain the radius')
+    estimators.add_argument('--conditional-j',action='store_true',help='experimental J usage conditional on V and junction length; ranking only')
+    estimators.add_argument('--epitope-rules',action='store_true',help='experimental joint V usage with V-conditioned CDR3/motif kernels; ranking only')
+    estimators.add_argument('--rules-only',action='store_true',help='declared-target unbounded rule evidence and query statuses; omit ordinary counts and candidate distances')
+    estimators.add_argument('--chemistry',action='store_true',help='experimental V-conditioned local KF4 mixture; requires the diagnostics extra; ranking only')
+    estimators.add_argument('--chemistry-bandwidth-factor',type=float,help='Gaussian bandwidth / amino-acid-table KF4 standard deviation')
+    estimators.add_argument('--nearest-rank',action='store_true',help='experimental background rank at the exhaustive nearest target distance; uniform geometry only')
+    estimators.add_argument('--shortlist-audit',action='store_true',help='audit actual CDR3-only radius retrieval and unchanged V costs; uniform single-chain only')
     p.add_argument('--output-prefix',required=True)
     p.set_defaults(func=main, **EVIDENCE_DEFAULTS)
     return p
@@ -104,10 +113,11 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
     from .. import db,io
     from ..api import _prepare
     from ..aggregate.candidates import PMHC
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     from ..db.cache import sha256
     from seqtree import _core,gapblock
-    from ..match.geometry import distance_matrix,paired_distance_matrix,impute_reference_v_alleles,distance_units,distance_cutoff,_substitution_costs
+    from ..match.geometry import (distance_matrix, paired_distance_matrix, impute_reference_v_alleles,
+                                  distance_units, distance_cutoff, _substitution_costs, geometry_source_sha256)
     from ..evalue.control import _organism
     start=time.perf_counter()
     j_geometry=False
@@ -238,7 +248,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         raise ValueError('--control is required only for --background real or generative')
     if a.position_weighting in ('significance','ndn','retention') and (not a.background or a.junction_ends!='trim32'):
         raise ValueError('full positional weighting requires --background and excludes an additional trim3')
-    raw=_read_table(a.sample)
+    raw=read_table(a.sample)
     if 'query_id' not in raw.columns:raw=raw.with_row_index('query_id')
     if raw['query_id'].null_count() or raw['query_id'].n_unique()!=raw.height:
         raise ValueError('query_id must be non-null and unique')
@@ -1029,7 +1039,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         'software':{'vdjmatch':version('vdjmatch'),'seqtree':version('seqtree'),
                     'seqtree_native_sha256':sha256(Path(_core.__file__)),
                     'seqtree_python_source_sha256':sha256(Path(gapblock.__file__)),
-                    'scorer_source_sha256':sha256(Path(distance_matrix.__code__.co_filename)),
+                    'scorer_source_sha256':geometry_source_sha256(),
                     **({'kernel_source_sha256':sha256(Path(kernel_ladder.__code__.co_filename))} if kernel else {}),
                     'cli_source_sha256':sha256(Path(__file__))},
         'reference':reference_provenance,'reference_population':a.reference_population,'ingestion':ingestion,'reference_observations':original,'withheld_reference_chain_records':withheld_records,

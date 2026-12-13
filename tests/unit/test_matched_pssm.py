@@ -3,7 +3,7 @@ import math
 import polars as pl
 import pytest
 from seqtree import Index
-from vdjmatch.match.pssm import historical_pssm_extension
+from vdjmatch.replay.pssm import historical_pssm_extension
 from test_historical_pssm_extension import _penalty
 
 

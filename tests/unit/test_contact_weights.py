@@ -8,6 +8,10 @@ the property that makes the arm comparable with the baseline at all -- that weig
 changes which allele pairs are far apart without changing how far apart alleles are in
 total.
 """
+from hashlib import sha256
+from importlib.resources import files
+import json
+
 import numpy as np
 import pytest
 
@@ -22,6 +26,18 @@ from vdjmatch.match.geometry import (
 WIDTHS = {"cdr1": 12, "cdr2": 10, "cdr25": 6}
 JUNCTIONS = ["CASSIRSSYEQYF", "CASSLAPGATNEKLFF", "CASSPGQGAYEQYF"]
 GENES = ["TRBV19*01", "TRBV7-9*01", "TRBV28*01"]
+
+
+def test_shipped_contact_assets_match_provenance():
+    contacts = files("vdjmatch.resources") / "contacts"
+    expected = json.loads((contacts / "provenance.json").read_text())["files"]
+    names = {
+        "imgt-contact-coverage.tsv", "imgt-contact-pairs.tsv",
+        "imgt-contact-positions.tsv", "imgt-aligned-v.tsv",
+    }
+    assert names == expected.keys()
+    for name in sorted(names):
+        assert sha256((contacts / name).read_bytes()).hexdigest() == expected[name], name
 
 
 def test_a_loop_column_is_an_imgt_position():
@@ -143,7 +159,7 @@ def test_the_weighting_does_not_depend_on_who_else_is_in_the_batch(partner):
 
 def test_the_measured_correction_replaces_the_region_weights_in_the_cli_path():
     """`scored-fixed-target --contact-partner` must reach a different correction, not the same one."""
-    from vdjmatch.cli.score import _regional_corrections
+    from vdjmatch.match.score_rule import _regional_corrections
 
     deployed = _regional_corrections(precompute_v_loop_distances(), "TRB")[1]
     measured = _regional_corrections(

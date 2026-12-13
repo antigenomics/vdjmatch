@@ -37,23 +37,10 @@ def load_model(locus: str = "TRB", source: str = "olga", organism: str = "human"
 
 
 def bundled_model_path(locus: str, source: str = "olga", organism: str = "human"):
-    """Locate installed model files for provenance using the public catalogue.
+    """Locate the same bundled model files that vdjtools reads."""
+    from vdjtools.model.bundled import bundled_model_path as model_path
 
-    Loading remains owned by ``vdjtools.model.load_bundled``. This resolver is
-    only for hashing the same immutable files, never for selecting old weights.
-    """
-    from importlib.resources import files
-    from vdjtools.model import list_bundled
-
-    family = {"olga": "olga-legacy", "learned": "isalgo", "arda": "isalgo"}.get(source, source)
-    catalogue = list_bundled()
-    if family not in catalogue or organism.lower() not in ("human", "mouse"):
-        raise ValueError(f"unsupported model source/organism: {source}/{organism}")
-    key = locus.upper() if organism.lower() == "human" else "mouse_" + locus.upper()
-    if key not in catalogue[family]:
-        raise FileNotFoundError(f"no bundled {family} model for {organism}/{locus}")
-    directory = "olga" if family == "olga-legacy" else family
-    return files("vdjtools.model") / "_bundled" / directory / key
+    return model_path(locus, source, organism=organism)
 
 
 def check_junctions(seqs):

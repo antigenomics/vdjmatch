@@ -5,7 +5,7 @@ from polars.testing import assert_frame_equal
 from seqtree import Index
 
 from vdjmatch.aggregate.candidates import PMHC
-from vdjmatch.runner.retrieval_components import stream_components
+from vdjmatch.replay.retrieval_components import stream_components
 
 
 def _inputs(species='human'):
@@ -26,7 +26,7 @@ def _inputs(species='human'):
 
 @pytest.mark.parametrize('species', ['human', 'mouse'])
 def test_stream_matches_scalar_oracle_fixed_exact_counts_and_batched_consumers(monkeypatch, species):
-    from vdjmatch.runner import combined
+    from vdjmatch.replay import combined
     from vdjmatch.match.historical import density, germline_prior, unpaired_score
 
     query, reference, control = _inputs(species)
@@ -94,7 +94,7 @@ def test_stream_matches_scalar_oracle_fixed_exact_counts_and_batched_consumers(m
 
 
 def test_dense_raw_law_uses_fixed_unique_count_not_log_or_punctured_count(monkeypatch):
-    from vdjmatch.runner import combined
+    from vdjmatch.replay import combined
 
     query, reference, control = _inputs()
     # Distinct canonical junctions create a 500-key fixed model including query 0.
@@ -133,7 +133,7 @@ def test_validation_and_explicit_paired_rejection_emit_nothing():
 
 
 def test_motif_adapter_calls_existing_all_label_consumer_once(monkeypatch):
-    from vdjmatch.runner import combined
+    from vdjmatch.replay import combined
     from vdjmatch.match import motifs
     query,reference,control=_inputs()
     reference=pl.concat([reference.head(1)]*7).with_columns(
@@ -164,7 +164,7 @@ def test_motif_adapter_calls_existing_all_label_consumer_once(monkeypatch):
 
 
 def test_missing_v_reference_is_excluded_only_from_fixed_motif_population(monkeypatch):
-    from vdjmatch.runner import combined
+    from vdjmatch.replay import combined
     from vdjmatch.match import motifs
     query,reference,control=_inputs()
     valid=pl.concat([reference.head(1)]*7).with_columns(

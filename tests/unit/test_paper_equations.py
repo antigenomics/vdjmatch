@@ -11,7 +11,7 @@ rather than against themselves.
 import numpy as np
 import pytest
 
-from vdjmatch.cli.score import _combine_paired_neighborhood
+from vdjmatch.runner.scoring import _combine_paired_neighborhood
 from vdjmatch.match.geometry import _substitution_costs, amino_acids, distance_units
 
 INF = float("inf")

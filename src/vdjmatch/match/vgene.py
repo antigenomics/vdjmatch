@@ -5,7 +5,8 @@ often than cross-V ones; see ``bench/vgene_strat.py`` (removed; in git history))
 (e.g. ``TRBV5-1`` ≈ ``TRBV5-8``) we compare V genes by their germline CDR1 and CDR2 loops — the two
 principal antigen/MHC-contacting regions outside CDR3 — bundled in ``resources/vgene/human_v_cdr12.tsv``
 (first allele per family, from ``mirpy``'s IMGT region annotation). The DE-loop / "CDR2.5" sits inside
-FWR3 and is not isolated here (it needs IMGT numbering of FWR3); it is a future refinement.
+FWR3. This historical similarity uses CDR1 and CDR2. The aligned geometry in
+``match.geometry`` can include CDR2.5.
 
 Similarity is the ``difflib`` ratio over the concatenated CDR1+CDR2 string (stdlib, length-robust);
 single-linkage clustering at a similarity cut yields fuzzy V groups.
@@ -57,6 +58,17 @@ def _similarity(f1, f2, loops):
     if not l1 or not l2:
         return 0.0
     return SequenceMatcher(None, l1, l2).ratio()
+
+
+def legacy_soft_v_weights(family_pairs):
+    """Fixed-scope weights for observed ordered V-family pairs."""
+    loops = load_v_cdr12()
+    return [
+        0.25 * _similarity(query, reference, loops)
+        if query != reference and query in loops and reference in loops
+        else 1.0
+        for query, reference in family_pairs
+    ]
 
 
 def precompute_v_similarities(query_genes, reference_genes=None, *, loops=None):

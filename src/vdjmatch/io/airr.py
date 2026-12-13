@@ -13,7 +13,8 @@ from . import columns
 _SEP = {".csv": ",", ".tsv": "\t", ".txt": "\t"}
 
 
-def _read_table(path: str | os.PathLike, *, columns=None) -> pl.DataFrame:
+def read_table(path: str | os.PathLike, *, columns=None) -> pl.DataFrame:
+    """Read a repertoire table without normalizing its rows or column names."""
     p = Path(path)
     suffix = p.with_suffix("").suffix if p.suffix.lower() == ".gz" else p.suffix
     if columns is not None:
@@ -28,6 +29,10 @@ def _read_table(path: str | os.PathLike, *, columns=None) -> pl.DataFrame:
         quote_char='"',
         infer_schema_length=0,
     )
+
+
+# Compatibility for callers of the old private table reader.
+_read_table = read_table
 
 
 def _is_wide(raw):
@@ -141,7 +146,7 @@ def normalize_annotation_input(path: str | os.PathLike, *, source="auto", sequen
     diagnostics count expanded chain rows, and ``output_rows`` counts raw rows
     returned, including missing/invalid sequences.
     """
-    original = _read_table(path)
+    original = read_table(path)
     raw = _annotation_frame(original, source=source, sequence_convention=sequence_convention)
     _, report = columns.normalize_query(raw, source="airr", return_report=True)
     original_names = {c.lower() for c in original.columns}
@@ -153,7 +158,7 @@ def normalize_annotation_input(path: str | os.PathLike, *, source="auto", sequen
 
 
 def _read_query(path, *, valid_aa, source, sequence_convention, raw=None, default_locus=None):
-    raw = _read_table(path) if raw is None else raw
+    raw = read_table(path) if raw is None else raw
     if default_locus is not None:
         if default_locus not in ("TRA", "TRB") or _is_wide(raw):
             raise ValueError("a locus hint requires a single-chain TRA/TRB query table")
@@ -293,7 +298,7 @@ def read_cell(
     """
     if ambiguity not in {"error", "first"}:
         raise ValueError("ambiguity must be 'error' or 'first'")
-    raw = _read_table(path)
+    raw = read_table(path)
     wide_input = _is_wide(raw)
     if wide_input:
         raw = _annotation_frame(raw, source=source, sequence_convention=sequence_convention)
@@ -368,7 +373,7 @@ def read_tcrvdb(
 ):
     """TCRvdb wide-form CSV: α/β CDR3s in one row. → ``cdr3a, va, ja, cdr3b, vb, jb,
     epitope, mhc`` (epitope/mhc kept as ground-truth labels for benchmarking)."""
-    df = _read_table(path)
+    df = read_table(path)
     columns.validate_counts(df)
     if "query_id" not in df.columns:
         df = df.with_row_index("query_id")
@@ -442,16 +447,9 @@ def iter_rearrangement(path, *, batch_size=65536, valid_aa=True, source='auto',
             raw = raw.with_row_index('query_id', offset=offset)
         offset += size
         if 'junction_aa' not in names and 'cdr3.amino.acid.sequence' in names:
-            # Same producer convention as vdjtools' MiTCR reader: lowercase
-            # noncoding markers are not translated into ordinary amino acids.
-            from vdjtools.io.convert import _unified_expr, _upper_expr
-            expressions = [_unified_expr(names['cdr3.amino.acid.sequence']).alias('junction_aa')]
-            for kind in ('v', 'j'):
-                col = next((names[n] for n in (kind+'.gene', 'best'+kind+'gene') if n in names), None)
-                if col is None:
-                    raise ValueError('MiTCR streaming requires V and J gene columns')
-                expressions.append(_upper_expr(col).alias(kind+'_call'))
-            raw = raw.with_columns(expressions)
+            from vdjtools.io.convert import mitcr_junction_expressions
+
+            raw = raw.with_columns(mitcr_junction_expressions(raw.columns))
         elif 'junction_aa' not in names and 'cdr3aa' in names:
             raw = raw.with_columns(pl.col(names['cdr3aa']).alias('junction_aa'))
         frame, report = columns.normalize_query(raw, valid_aa=valid_aa, source=source,

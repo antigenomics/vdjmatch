@@ -4,7 +4,7 @@ import polars as pl
 import pytest
 from seqtree import Index
 
-from vdjmatch.runner.combined import score_components
+from vdjmatch.replay.combined import score_components
 from vdjmatch.aggregate.candidates import PMHC
 
 
@@ -114,7 +114,7 @@ def test_paired_marginals_survive_absent_linked_model_and_original_is_log_sum(mo
 
 
 def test_actual_component_bank_combines_in_memory_with_graph_weights_and_nohit():
-    from vdjmatch.runner.combined import combine_components
+    from vdjmatch.replay.combined import combine_components
     query, reference, context = _single()
     query = query.with_columns(pl.lit(-20).alias('pgen_bin'))
     bank = pl.DataFrame({'query_id': ['normalizer1', 'normalizer2', 'normalizer3'],
@@ -155,8 +155,8 @@ def test_ordinary_exact_singleton_closed_form_retains_historical_density():
 
 
 def test_actual_paired_complete_calibration_retains_linked_roles_and_nohits(monkeypatch):
-    from vdjmatch.evalue import combined as calibration
-    from vdjmatch.runner import combined as runner
+    from vdjmatch.replay import combined_calibration as calibration
+    from vdjmatch.replay import combined as runner
     monkeypatch.setattr(runner, '_COMBINATION_BATCH_ROWS', 1)
     reference = pl.DataFrame({'cdr3': ['CAVRDSNYQLIW'] * 2 + ['CASSLGQETQYF'] * 2 + ['CAVRDTNYQLIW', 'CASSIGQETQYF'],
         'v': ['TRAV1-2'] * 2 + ['TRBV1'] * 2 + ['TRAV1-2', 'TRBV1'],
@@ -187,7 +187,7 @@ def test_actual_paired_complete_calibration_retains_linked_roles_and_nohits(monk
     assert set(tails['test_scope']) == {'epitope', 'database'}
     assert tails['p_both'].to_list() == tails.select(pl.max_horizontal('p_reference', 'p_query')).to_series().to_list()
     # Repeat the complete synthetic pipeline with the retained materialized oracle.
-    from vdjmatch.runner import combined as runner
+    from vdjmatch.replay import combined as runner
     from vdjmatch.evalue import kernel
     from polars.testing import assert_frame_equal
     monkeypatch.setattr(runner, '_select_axis_frames', lambda frames: _all_axis_oracle(list(frames)))
@@ -226,7 +226,7 @@ def test_benchmark_exact_mask_keeps_original_model_counts_and_priors_fixed():
 
 
 def test_benchmark_graph_weights_use_full_query_independent_reference():
-    from vdjmatch.runner.combined import _graph_weights, combine_components
+    from vdjmatch.replay.combined import _graph_weights, combine_components
     query, reference, context = _single()
     reference = reference.with_columns(pl.when(pl.col('cdr3') == 'CASSIGQETQYF')
         .then(pl.lit('CASSIGQETQYVF')).otherwise(pl.col('cdr3')).alias('cdr3'))
@@ -242,8 +242,8 @@ def test_benchmark_graph_weights_use_full_query_independent_reference():
 
 
 def test_paired_ranking_and_call_axes_are_selected_separately():
-    from vdjmatch.runner.combined import combine_components
-    from vdjmatch.evalue.combined import _with_overall
+    from vdjmatch.replay.combined import combine_components
+    from vdjmatch.replay.combined_calibration import _with_overall
     query = pl.DataFrame({'query_id': ['q'], 'cdr3a': ['CAAF'], 'cdr3b': ['CCCF'],
         'va': ['TRAV1-2'], 'vb': ['TRBV1'], 'ja': ['TRAJ33'], 'jb': ['TRBJ1-1']})
     reference = pl.DataFrame({'cdr3': ['CAAF', 'CCCF'], 'v': ['TRAV1-2', 'TRBV1'],
@@ -291,7 +291,7 @@ def _all_axis_oracle(frames):
 def test_axis_selection_matches_materialized_oracle_with_ties_missing_and_metadata():
     from itertools import permutations
     from polars.testing import assert_frame_equal
-    from vdjmatch.runner.combined import _select_axis_frames
+    from vdjmatch.replay.combined import _select_axis_frames
     base = pl.DataFrame({'query_id': ['all-missing', 'tie', 'prior', 'mixed', 'zero', 'negative'],
         'epitope': ['A'] * 6, 'mhc_a': [None] * 6, 'mhc_b': ['B2M'] * 6, 'mhc_class': ['MHCI'] * 6})
     values = {'linked': ([None, 3., 8., None, 0., -2.], [None, 2., None, None, 0., -2.]),

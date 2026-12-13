@@ -5,7 +5,7 @@ import polars as pl
 from scipy.sparse import coo_matrix
 from seqtree import Index, amino_acids
 
-from ..evalue.equal_tail import _eligible, _prepare
+from ..evalue.v_alleles import _eligible, _prepare
 from ..evalue.fixed_target import fixed_target_scores
 from ..match.geometry import distance_matrix, precompute_v_loop_distances
 from ..match.scope import search_params
@@ -166,7 +166,7 @@ class VxMockPanels:
         for identity in self.inventory.iter_rows():
             rows = groups.get(identity, prepared.head(0))
             members.append(rows["key"].to_numpy())
-        from ..runner.scoring import _regional_corrections
+        from ..match.score_rule import _regional_corrections
 
         if not keys.height:
             raise ValueError("no resolved receptor key in any VDJmatch reference panel")

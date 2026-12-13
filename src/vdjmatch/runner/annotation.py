@@ -157,7 +157,7 @@ def _score_population(sample, part, reference, context, threads, reference_popul
                              _reference_catalogue, _score_binding, _target_axis)
     from ..config import DEFAULT_NEIGHBORHOOD
     from ..db.vdjdb import _select_reference
-    from ..evalue.equal_tail import _eligible, _prepare
+    from ..evalue.v_alleles import _eligible, _prepare
 
     species = context["species"]
     organism = VDJDB_SPECIES[species]

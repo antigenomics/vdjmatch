@@ -94,3 +94,40 @@ def block_extras(shaped, chains, *, query=None, reference=None, reference_weight
         for name, profile in zip(names, profiles, strict=True):
             extras[name] = profile
     return extras
+
+
+# V-loop correction used by fixed rectangles without measured contact weights,
+# including mock-panel replays.
+REGION_WEIGHTS = {"cdr1": 1 + 1 / 256, "cdr2": 3 / 4 + 1 / 256, "cdr25": 3 / 2 + 1 / 256}
+
+
+def _regional_corrections(context, locus):
+    """Adjust a comparator's V-loop distances for the fixed-target rectangle.
+
+    The rectangle uses per-loop coefficients or, for a unit-weighted comparator,
+    the difference introduced by measured contact weights. Ordinary catalogue
+    searches use the selected native V-region table directly.
+    """
+    from ..config import V_REGION_COPIES
+    from .geometry import _v_loop_groups
+
+    alleles = context["tables"][locus][0]
+    if context.get("contact_partner"):
+        weights = context["contact_weights"][locus]
+        shaped, indices = _v_loop_groups(alleles.tolist(), context["model"],
+                                         context["costs"], column_weights=weights)
+        flat, flat_indices = _v_loop_groups(alleles.tolist(), context["model"],
+                                            context["costs"])
+        if not (indices == flat_indices).all():
+            raise AssertionError("weighted and unit V-loop tables disagree on allele order")
+        difference = shaped.astype(float) - flat.astype(float)
+        return alleles, difference[indices[:, None], indices]
+    correction = 0
+    for region, weight in REGION_WEIGHTS.items():
+        if region == "cdr25" and not V_REGION_COPIES[context["v_regions"]][1]:
+            continue
+        partial = {gene: {name: entry[name] if name == region else "" for name in REGION_WEIGHTS}
+                   for gene, entry in context["model"].items()}
+        distance, indices = _v_loop_groups(alleles.tolist(), partial, context["costs"])
+        correction = correction + (weight - 1) * distance[indices[:, None], indices]
+    return alleles, correction

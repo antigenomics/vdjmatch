@@ -8,10 +8,10 @@ alone. What remains is the raw-control reader its siblings still use.
 
 def _raw_control(path, *, retain_missing_genes=False):
     import polars as pl
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     from ..io.columns import validate_counts, _resolve
 
-    raw = _read_table(path)
+    raw = read_table(path)
     validate_counts(raw)
     source_rows = raw.height
     productive = next((c for c in raw.columns if c.lower() == 'productive'), None)

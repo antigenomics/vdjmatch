@@ -1,4 +1,4 @@
-"""Control-calibrated E-values (single-chain first-hit + paired α/β)."""
+"""Reference evidence, neighbourhood statistics and control calibration."""
 from .single import query_evalues
 from .control import background
 from .neighborhood import neighborhood_curve, relative_support

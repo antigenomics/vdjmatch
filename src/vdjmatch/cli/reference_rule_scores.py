@@ -275,7 +275,7 @@ def main(a):
     if a.components:
         from ..evalue.control import raw_background
         from ..io import read_rearrangement
-        from ..runner.retrieval_components import stream_components
+        from ..replay.retrieval_components import stream_components
         density_index, control_info = raw_background(a.locus, organism, path=a.control)
         if control_info['sha256'] != component_before['control']['sha256']:
             raise ValueError('raw control changed while loading')

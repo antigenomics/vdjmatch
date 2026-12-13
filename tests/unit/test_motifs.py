@@ -11,7 +11,7 @@ from vdjmatch.match.motifs import masked_motif_scores
 @pytest.mark.parametrize('source', ['sample', 'reference', 'directory', 'symlink', 'hardlink', 'prefix_symlink'])
 def test_motif_cli_rejects_output_input_overlap_before_reading(tmp_path, source):
     from argparse import Namespace
-    from vdjmatch.cli.motifs import main
+    from vdjmatch.replay.motifs import main
     sample=tmp_path/'sample.tsv'; reference=tmp_path/'reference.tsv'; prefix=tmp_path/'result'
     sample.write_text('raw sample'); reference.write_text('raw reference')
     if source=='sample':
@@ -78,7 +78,7 @@ def test_masked_motif_fixed_model_counts_and_exact_hit_exclusion():
 def test_motif_cli_compatible_union_and_repeated_queries(tmp_path,monkeypatch,directory):
     from argparse import Namespace
     from vdjmatch import db
-    from vdjmatch.cli.motifs import main
+    from vdjmatch.replay.motifs import main
     sequences=['CASSAAAA'+a+'F' for a in 'AILVDEN']
     r=pl.DataFrame({'cdr3':sequences,'v':['TRBV1']*7,'gene':['TRB']*7,
         'epitope':['NLV']*7,'mhc_a':['HLA-A*02:01']*3+['HLA-A*02:02']*4,

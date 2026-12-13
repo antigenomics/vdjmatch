@@ -81,11 +81,10 @@ def generative_position_contrast(positions, motifs, *, species, locus, threads=1
     Motif probabilities apply to each start separately; the overlapping
     anywhere union is deliberately unsupported, rather than summing starts.
     """
-    from importlib import import_module
     from pathlib import Path
     import numpy as np
     from vdjtools.model.bundled import load_bundled
-    from vdjtools.model.native import pack, pgen_aa_degenerate_batch
+    from vdjtools.model.native import alleles_for, pack, pgen_aa_degenerate_batch
     from ..db.cache import sha256
     from ..evalue.control import _organism
     from ..evalue.mock_reference import _pgen_model_identity
@@ -94,7 +93,6 @@ def generative_position_contrast(positions, motifs, *, species, locus, threads=1
         raise ValueError('positive native thread budget required')
     organism = _organism(species)
     model = load_bundled(locus, 'olga', organism=organism, collapse=False)
-    alleles_for = import_module('vdjtools.overlap.alice')._alleles_for
     _, vi, ji = pack(model)
     v_gene, j_gene, length = positions.select('v_gene', 'j_gene', 'junction_length').unique().row(0)
     vs, js = alleles_for(vi, v_gene), alleles_for(ji, j_gene)

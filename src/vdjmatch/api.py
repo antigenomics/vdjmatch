@@ -12,7 +12,7 @@ from .aggregate.candidates import (
     candidate_schema,
     PMHC,
 )
-from .io.columns import normalize_query
+from .io.columns import AIRR_JUNCTION_CONTEXT, normalize_query
 from .match.engine import VdjdbIndex, _empty_hits, _search_unique_junctions
 from .match.scope import search_params, graded_search_params
 from .match.scoring import load_vdjam, DEFAULT_SCALE
@@ -49,8 +49,8 @@ def _prepare(data, cdr3="cdr3", v=None, j=None, locus=None, sequence_convention=
         raise ValueError(
             f'no junction column {qcol!r}; pass cdr3="junction_aa" or the producer-specific junction column'
         )
-    if qcol == "cdr3_aa" and any(
-        c in data.columns for c in ["sequence_id", "productive", "v_call"]
+    if qcol.lower() == "cdr3_aa" and AIRR_JUNCTION_CONTEXT.intersection(
+        name.lower() for name in data.columns
     ):
         raise ValueError("AIRR cdr3_aa excludes anchors; provide junction_aa")
     if locus is None:
@@ -154,8 +154,8 @@ class Annotator:
         from os import PathLike
 
         if isinstance(reference, (str, PathLike)):
-            from .io.airr import _read_table
-            reference = _read_table(reference)
+            from .io.airr import read_table
+            reference = read_table(reference)
         elif not isinstance(reference, pl.DataFrame):
             rows = list(reference)
             width = len(rows[0]) if rows else 0

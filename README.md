@@ -1,14 +1,3 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/vdjmatch_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/vdjmatch_light.svg">
-    <!-- Absolute PNG fallback: PyPI strips <picture>/<source> and cannot render a relative or
-         raw-served SVG, so the logo must be an absolute-URL raster here. GitHub uses the SVG sources.
-         Use the light (dark-on-transparent) raster so it reads on PyPI's white page. -->
-    <img alt="vdjmatch" src="https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/vdjmatch_light.png" width="340">
-  </picture>
-</p>
-
 <h1 align="center">vdjmatch — TCR peptide–MHC annotation</h1>
 
 <p align="center">
@@ -34,14 +23,6 @@ targets. It supports TRA, TRB and paired-chain receptors and preserves unsupport
 queries and ambiguous rankings.
 [VDJdb](https://github.com/antigenomics/vdjdb-db) · [Score and calibration](https://docs.isalgo.dev/vdjmatch/score-formalism.html)
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/algorithm-overview-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/algorithm-overview.svg">
-  <img alt="VDJmatch workflow: shared receptor-table validation and curated VDJdb search, followed by receptor annotation or matched-reference repertoire enrichment" src="https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/algorithm-overview.png" width="100%">
-  </picture>
-</p>
-
 ## Quick start
 
 ```sh
@@ -62,6 +43,14 @@ calibrated calls. Ordinary annotation retains exact hits.
 
 For a small offline example, download the [examples directory](examples/) and run
 `sh examples/annotate.sh annotation-demo` from the repository root.
+
+## Choose a command
+
+Use `annotate` for peptide–MHC calls, `score` for per-target scores, and
+`dist` for receptor distances under the same geometry. Use `match` for
+fixed-scope sequence search. The `evidence`, `reference-*`, `repertoire-*`,
+`bet` and calibration commands produce manuscript and repertoire-level outputs.
+See the [command reference](https://docs.isalgo.dev/vdjmatch/cli.html).
 
 ## Is this sample positive?
 
