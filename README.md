@@ -1,14 +1,3 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/vdjmatch_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/vdjmatch_light.svg">
-    <!-- Absolute PNG fallback: PyPI strips <picture>/<source> and cannot render a relative or
-         raw-served SVG, so the logo must be an absolute-URL raster here. GitHub uses the SVG sources.
-         Use the light (dark-on-transparent) raster so it reads on PyPI's white page. -->
-    <img alt="vdjmatch" src="https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/vdjmatch_light.png" width="340">
-  </picture>
-</p>
-
 <h1 align="center">vdjmatch — TCR peptide–MHC annotation</h1>
 
 <p align="center">
@@ -33,14 +22,6 @@ junction and V-region distances with evidence from nearby references and competi
 targets. It supports TRA, TRB and paired-chain receptors and preserves unsupported
 queries and ambiguous rankings.
 [VDJdb](https://github.com/antigenomics/vdjdb-db) · [Score and calibration](https://docs.isalgo.dev/vdjmatch/score-formalism.html)
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/algorithm-overview-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/algorithm-overview.svg">
-  <img alt="VDJmatch workflow: shared receptor-table validation and curated VDJdb search, followed by receptor annotation or matched-reference repertoire enrichment" src="https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/algorithm-overview.png" width="100%">
-  </picture>
-</p>
 
 ## Quick start
 
