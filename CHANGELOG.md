@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.1 — 13 December 2026
+
+- Restore the workflow infographic in the README and documentation homepage.
+  The diagram uses the manuscript’s pair-relative VDJAM distance, inverse-rank
+  neighbourhood score and matched-reference repertoire workflow.
+
 ## 1.7.0 — 13 December 2026
 
 - vdjtools 5.10.0 handles repertoire overlap and TCRnet directly through seqtree.
