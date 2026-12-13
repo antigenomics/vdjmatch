@@ -16,16 +16,6 @@ vdjmatch
      </p>
    </div>
 
-.. image:: ../assets/algorithm-overview.svg
-   :alt: VDJmatch workflow and scoring for receptor annotation and repertoire enrichment.
-   :width: 100%
-   :class: only-light
-
-.. image:: ../assets/algorithm-overview-dark.svg
-   :alt: VDJmatch workflow and scoring for receptor annotation and repertoire enrichment.
-   :width: 100%
-   :class: only-dark
-
 Version |release|. Install the published package and annotate your AIRR table:
 
 .. code-block:: sh
@@ -83,6 +73,19 @@ Use the :doc:`api` to integrate annotation into Python, consult :doc:`releases`
 for release changes, and read :doc:`scoring` for the detailed score derivation.
 Native search uses `seqtree <https://github.com/antigenomics/seqtree>`_;
 ingestion uses `vdjtools <https://github.com/antigenomics/vdjtools>`_.
+
+Algorithm overview
+------------------
+
+.. image:: ../assets/algorithm-overview.svg
+   :alt: VDJmatch workflow and scoring for receptor annotation and repertoire enrichment.
+   :width: 100%
+   :class: only-light
+
+.. image:: ../assets/algorithm-overview-dark.svg
+   :alt: VDJmatch workflow and scoring for receptor annotation and repertoire enrichment.
+   :width: 100%
+   :class: only-dark
 
 .. toctree::
    :hidden:

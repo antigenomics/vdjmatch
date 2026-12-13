@@ -95,9 +95,10 @@ def main(args):
     import numpy as np
     import polars as pl
 
-    from ..match.cluster import (EPS_FACTOR, MIN_POINTS, NOISE, censored_fraction,
-                                 dbscan, k_distance_curve, kneedle, length_normalised,
-                                 mutual_reachability)
+    from ..cluster.density import (
+        EPS_FACTOR, MIN_POINTS, NOISE, censored_fraction, dbscan,
+        k_distance_curve, kneedle, length_normalised, mutual_reachability,
+    )
 
     population = pl.read_csv(args.population, separator="\t", infer_schema_length=None)
     if args.id_col not in population.columns:
@@ -175,7 +176,7 @@ def main(args):
                 f"Rebuild the edges at a larger `dist --radius`, or pass --eps and say so.")
         eps = kneedle(curve)
         if not np.isfinite(eps):
-            from ..match.cluster import MIN_STRENGTH
+            from ..cluster.density import MIN_STRENGTH
             from ..match.geometry import kneedle_strength
             finite = curve[np.isfinite(curve)]
             floor = float(np.min(finite)) if finite.size else float("nan")
@@ -210,7 +211,7 @@ def main(args):
             "built at, so the neighbourhoods are truncated")
 
     if getattr(args, "method", "dbscan") == "hdbscan":
-        from ..match.cluster import hdbscan
+        from ..cluster.density import hdbscan
         labels = hdbscan(distances, neighbours, eps, args.min_points)
     else:
         labels = dbscan(distances, neighbours, eps, args.min_points)
@@ -218,7 +219,7 @@ def main(args):
     table = population.select(args.id_col).with_columns(
         cluster=pl.Series("cluster", np.where(clustered, labels, NOISE)))
     if args.pgen_features is not None:
-        from ..match.cluster import cluster_enrichment, neighbourhood_enrichment
+        from ..cluster.density import cluster_enrichment, neighbourhood_enrichment
         if args.junction_col not in population.columns:
             raise ValueError(f"--pgen-features needs {args.junction_col} in --population "
                              "to join the prepared masses; name it with --junction-col")

@@ -83,7 +83,7 @@ def kth_distance(distances, k):
 
     ``k`` counts points of the population searched. A query that is itself in that
     population contributes a zero-distance self-match, which the caller strips before
-    this -- the same contract :func:`vdjmatch.match.cluster.k_distance_curve` states.
+    this -- the same contract :func:`vdjmatch.cluster.density.k_distance_curve` states.
     """
     return np.array([d[k - 1] if np.size(d) >= k else np.inf for d in distances],
                     dtype=float)

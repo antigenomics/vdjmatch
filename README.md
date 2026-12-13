@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/vdjmatch_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/vdjmatch_light.svg">
+    <img alt="VDJmatch" src="https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/vdjmatch_light.png" width="340">
+  </picture>
+</p>
+
 <h1 align="center">vdjmatch — TCR peptide–MHC annotation</h1>
 
 <p align="center">
@@ -22,16 +30,6 @@ junction and V-region distances with evidence from nearby references and competi
 targets. It supports TRA, TRB and paired-chain receptors and preserves unsupported
 queries and ambiguous rankings.
 [VDJdb](https://github.com/antigenomics/vdjdb-db) · [Score and calibration](https://docs.isalgo.dev/vdjmatch/score-formalism.html)
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/algorithm-overview-dark.svg">
-    <source srcset="https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/algorithm-overview.svg">
-    <img alt="VDJmatch workflow and scoring. Receptor annotation uses pair-relative VDJAM and inverse-rank neighbourhood evidence. Repertoire enrichment compares a target reference panel with matched mock panels." src="https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/algorithm-overview.png" width="100%">
-  </picture>
-</p>
-
-[Open the full-size workflow diagram](https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/algorithm-overview.png)
 
 ## Quick start
 
@@ -61,6 +59,16 @@ Use `annotate` for peptide–MHC calls, `score` for per-target scores, and
 fixed-scope sequence search. The `evidence`, `reference-*`, `repertoire-*`,
 `bet` and calibration commands produce manuscript and repertoire-level outputs.
 See the [command reference](https://docs.isalgo.dev/vdjmatch/cli.html).
+
+## Algorithm overview
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/algorithm-overview-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/algorithm-overview.svg">
+  <img alt="VDJmatch workflow and scoring. Receptor annotation uses pair-relative VDJAM and inverse-rank neighbourhood evidence. Repertoire enrichment compares a target reference panel with matched mock panels." src="https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/algorithm-overview.png" width="100%">
+</picture>
+
+[Open the full-size workflow diagram](https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/algorithm-overview.png)
 
 ## Is this sample positive?
 
@@ -160,6 +168,17 @@ complete Python example.
 The legacy Java/Groovy implementation remains on [`legacy-java`](https://github.com/antigenomics/vdjmatch/tree/legacy-java)
 and [Java tag 1.3.1](https://github.com/antigenomics/vdjmatch/tree/1.3.1), with
 JitPack artifact `com.github.antigenomics:vdjmatch:1.3.1`.
+
+## Repository layout
+
+- `src/vdjmatch/` contains the Python package. `cli/` defines
+  commands, `runner/` coordinates annotation and scoring, `match/` owns receptor
+  search and distance, `cluster/` owns clustering and overlap, and `replay/`
+  contains historical implementations used to reproduce earlier analyses.
+- `docs/`, `examples/`, and `assets/` hold the user
+  guides, runnable examples, and README artwork.
+- `scripts/` builds package inputs, `bench/` holds benchmark
+  tooling, and `tests/` checks the package.
 
 ## CPU budgets
 

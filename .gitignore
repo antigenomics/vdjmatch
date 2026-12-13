@@ -39,6 +39,13 @@ tmp/
 # obsidian memory sync (machine-local absolute paths)
 .claude/obsidian-sync.json
 
+# Local instructions, working notes and reviews
+AGENTS.md
+AGENTS.host.md
+*_local.md
+*.local.md
+/review/
+
 # Historical internal planning notes (retained locally)
 /roadmap-iter-1.md
 /INTEROP-vdjtools.md
