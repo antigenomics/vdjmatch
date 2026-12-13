@@ -19,7 +19,7 @@ classifiers = [
 ]
 dependencies = [
     "seqtree>=1.5.2",
-    "vdjtools>=5.9.3",    # ingestion, native Pgen and subset rarefaction/Hill APIs
+    "vdjtools>=5.10.0",    # ingestion, native Pgen and subset rarefaction/Hill APIs
     "polars>=1.41.2,<2",
     "scipy>=1.9",       # exact finite-control bounds and binomial tails for paired punctures
     "threadpoolctl",    # enforce BLAS limits for evidence combination

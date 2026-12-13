@@ -12,14 +12,14 @@ from scipy.spatial.distance import cdist
 
 
 def _windows(frame, axes):
-    from vdjtools.features.kmer import _explode_kmers
+    from vdjtools.features.kmer import explode_kmers
     from vdjtools.features.physchem import load_property_table
 
     table = load_property_table().select('amino_acid', 'kf4')
     scale = float(table['kf4'].std(ddof=0))
     result = frame.select('_id')
     for axis in axes:
-        t = _explode_kmers(frame.select('_id', pl.col(f'seq{axis}').alias('junction_aa')), 4, flank=3)
+        t = explode_kmers(frame.select('_id', pl.col(f'seq{axis}').alias('junction_aa')), 4, flank=3)
         for pos in range(4):
             name = f'x{axis}{pos}'
             t = t.with_columns(pl.col('kmer').str.slice(pos, 1).alias('amino_acid')).join(

@@ -14,20 +14,9 @@ from ..config import GRADED_FAMILIES
 
 def parse_scope(spec: str) -> tuple[int, int, int, int]:
     """Parse ``"s,i,d,t"`` / ``"s,id,t"`` / ``"s"`` → (subs, ins, dels, total)."""
-    parts = [int(x) for x in str(spec).split(",")]
-    if len(parts) not in {1, 2, 3, 4} or any(p < 0 for p in parts):
-        raise ValueError("scope needs 1 to 4 nonnegative integers")
-    if len(parts) == 1:
-        s = parts[0]
-        return s, 0, 0, s
-    if len(parts) == 2:
-        s, t = parts
-        return s, t, t, t
-    if len(parts) == 3:
-        s, idl, t = parts
-        return s, idl, idl, t
-    s, i, d, t = parts[:4]
-    return s, i, d, t
+    from vdjtools.overlap import parse_edit_scope
+
+    return parse_edit_scope(spec)
 
 
 def search_params(
