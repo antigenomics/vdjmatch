@@ -13,7 +13,7 @@ from vdjtools.cores import kernel_threads
 import polars as pl
 from seqtree import gapblock
 
-from ..aggregate.candidates import PMHC, candidates as reduce_candidates
+from ..aggregate.candidates import PMHC, candidates as reduce_candidates, competing_clones, rank_candidates
 from ..evalue.paired import build_paired_ref
 from ..evalue.ranked import order_statistic, paired_order_statistic
 
@@ -130,34 +130,36 @@ def _paired(annotator, q, k, control, exclude_exact, kwargs):
         raise ValueError("paired ranked queries require cdr3a and cdr3b")
     _, qa = _prepare(q, "cdr3a", locus="TRA")
     _, qb = _prepare(q, "cdr3b", locus="TRB")
-    shared = qa.select("query_id").join(qb.select("query_id"), on="query_id")
-    qa = shared.join(qa, on="query_id", maintain_order="left")
-    qb = shared.join(qb, on="query_id", maintain_order="left")
+    shared = qa.select("query_id", "cdr3").join(
+        qb.select("query_id", "cdr3"), on="query_id", suffix="_beta")
     observations = build_paired_ref(annotator._index.reference)
     keys = observations.select("alpha", "beta").unique().sort("alpha", "beta")
     ra, rb = keys["alpha"].to_list(), keys["beta"].to_list()
     if control is not None and (not isinstance(control, dict) or any(control.get(c) is None for c in ("TRA", "TRB"))):
         raise ValueError("paired controls require both TRA and TRB")
     ca, cb = (_refs(control[c]) if control is not None else None for c in ("TRA", "TRB"))
-    sa, sb = qa["cdr3"].to_list(), qb["cdr3"].to_list()
+    sa, sb = shared["cdr3"].to_list(), shared["cdr3_beta"].to_list()
     result = gapblock.paired_topk_batch(sa, sb, ra, rb, k=k, exclude_exact=exclude_exact, **kwargs)
     result = [[r for r in row if max(r[1], r[2]) < gapblock.UNREACHABLE] for row in result]
-    ta, tb = [[r[1] for r in row] for row in result], [[r[2] for r in row] for row in result]
-    # Include the max-chain threshold for the global rectangular CDF, separately
-    # from per-hit chain thresholds used by candidate ranking.
-    gta = [row + ([max(max(r[1], r[2]) for r in hits)] if hits else []) for row, hits in zip(ta, result)]
-    gtb = [row + ([max(max(r[1], r[2]) for r in hits)] if hits else []) for row, hits in zip(tb, result)]
-    na = gapblock.count_batch(sa, ca, gta, **kwargs) if ca is not None else [[0] * len(row) for row in gta]
-    nb = gapblock.count_batch(sb, cb, gtb, **kwargs) if cb is not None else [[0] * len(row) for row in gtb]
+    # Last cutoff is the common rectangle for the global test. The preceding
+    # cutoffs are chain-specific and contribute to individual candidate weights.
+    def counts(sequences, refs, axis):
+        if refs is None:
+            return [[0] * len(row) for row in result]
+        thresholds = [[hit[axis] for hit in row] + ([max(max(a, b) for _, a, b in row)] if row else [])
+                      for row in result]
+        return gapblock.count_batch(sequences, refs, thresholds, **kwargs)
+
+    na, nb = counts(sa, ca, 1), counts(sb, cb, 2)
     aset, bset = set(ca or []), set(cb or [])
     rows, stats = [], []
-    for i, (query, row) in enumerate(zip(qa.iter_rows(named=True), result)):
+    for i, (qid, row) in enumerate(zip(shared["query_id"], result)):
         za, zb = int(sa[i] in aset), int(sb[i] in bset)
         stat = paired_order_statistic(k, len(ra), na[i][-1], nb[i][-1], za, zb, len(ca), len(cb), exclude_exact) if ca is not None and len(row) == k else None
-        stats.append(_global(query["query_id"], k, len(ra), [max(a, b) for _, a, b in row], ca is not None, stat))
+        stats.append(_global(qid, k, len(ra), [max(a, b) for _, a, b in row], ca is not None, stat))
         for j, (rid, a, b) in enumerate(row):
             nc = na[i][j] * nb[i][j] - (za * zb if exclude_exact else 0)
-            rows.append({"query_id": query["query_id"], "query_cdr3_alpha": sa[i], "query_cdr3_beta": sb[i],
+            rows.append({"query_id": qid, "query_cdr3_alpha": sa[i], "query_cdr3_beta": sb[i],
                          "alpha": ra[rid], "beta": rb[rid], "score_alpha": a, "score_beta": b,
                          "score": max(a, b), "_weight": math.exp(-(a+b)/(400.0 if kwargs["matrix"] is not None else 1.0)) / (nc+1),
                          "_exact": sa[i] == ra[rid] and sb[i] == rb[rid]})
@@ -188,23 +190,17 @@ def _paired(annotator, q, k, control, exclude_exact, kwargs):
         support = support.join(detail.join(study, on="complex_id").group_by(groups).agg(pl.col("reference_id").filter(pl.col("reference_id").is_not_null() & (pl.col("reference_id") != "")).n_unique().alias("n_studies")), on=groups, nulls_equal=True)
     else:
         support = support.with_columns(pl.lit(0).alias("n_studies"))
-    out = out.join(support, on=groups, nulls_equal=True).sort(["query_id", "ned_score", *groups[1:]], descending=[False, True, *[False]*(len(groups)-1)], nulls_last=True)
+    out = out.join(support, on=groups, nulls_equal=True)
     coverage = observations.unique(subset=[*groups[1:], "alpha", "beta"]).group_by(groups[1:]).len().rename({"len": "n_reference"})
-    assignments = votes.group_by("query_id", "alpha", "beta").len().rename({"len": "_labels"})
-    total = assignments.group_by("query_id").len().rename({"len": "_total"})
-    exclusive = votes.join(assignments, on=["query_id", "alpha", "beta"]).group_by(groups).agg((pl.col("_labels") == 1).sum().alias("_exclusive"))
-    out = out.join(coverage, on=groups[1:], nulls_equal=True).join(exclusive, on=groups, nulls_equal=True).join(total, on="query_id").with_columns(
-        (pl.col("_total")-pl.col("_exclusive")).alias("n_competing_clonotypes"), pl.col("n_clonotypes").alias("n_target")).drop("_total", "_exclusive")
-    out = out.sort(["query_id", "ned_score", *groups[1:]], descending=[False, True, *[False]*(len(groups)-1)], nulls_last=True)
-    out = out.with_columns(pl.int_range(1, pl.len()+1).over("query_id").alias("rank"))
-    best = out.group_by("query_id").agg(pl.col("ned_score").first().alias("_best"),
-        pl.col("ned_score").get(1, null_on_oob=True).fill_null(0.0).alias("_second"))
-    out = out.join(best, on="query_id").with_columns(
-        pl.when(pl.col("rank") == 1).then(pl.col("_second")).otherwise(pl.col("_best")).alias("competing_score"),
+    out = out.join(coverage, on=groups[1:], nulls_equal=True).join(
+        competing_clones(votes, groups, ["alpha", "beta"]), on=groups, nulls_equal=True
+    ).with_columns(n_target=pl.col("n_clonotypes"))
+    out = rank_candidates(out, ["query_id"], groups[1:]).select(
+        *out.columns, "rank", "competing_score",
         pl.col("n_records").sum().over("query_id").alias("n_hits"),
-        pl.lit(False).alias("rule_of_three")).drop("_best", "_second")
-    out = out.with_columns((pl.col("ned_score")-pl.col("competing_score")).alias("score_margin"),
-                          pl.lit(ESTIMATOR).alias("estimator"), pl.lit("uncalibrated").alias("calibration"), pl.lit("gapblock_score").alias("distance_name"),
-                          *(pl.lit(None, dtype=pl.Float64).alias(c) for c in ("E", "p_enrichment", "p_any")),
-                          pl.lit(None, dtype=pl.UInt32).alias("nearest_edits"), pl.lit(None, dtype=pl.UInt64).alias("distance_sum"))
-    return detail.drop("_weight", "_exact"), out.sort("query_id", "rank"), _statistics(stats, qa.schema["query_id"])
+        pl.lit(False).alias("rule_of_three"), "score_margin",
+        pl.lit(ESTIMATOR).alias("estimator"), pl.lit("uncalibrated").alias("calibration"),
+        pl.lit("gapblock_score").alias("distance_name"),
+        *(pl.lit(None, dtype=pl.Float64).alias(c) for c in ("E", "p_enrichment", "p_any")),
+        pl.lit(None, dtype=pl.UInt32).alias("nearest_edits"), pl.lit(None, dtype=pl.UInt64).alias("distance_sum"))
+    return detail.drop("_weight", "_exact"), out, _statistics(stats, qa.schema["query_id"])

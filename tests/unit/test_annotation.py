@@ -509,3 +509,15 @@ def test_declared_target_uses_reference_conventions():
     for frame, expected in ((ref, 1), (ref.with_columns(label=pl.lit("PEP")), 0)):
         _, _, selected = next(assayed_targets(query.select("query_id"), query, frame, "human"))
         assert selected.height == expected
+
+
+def test_shared_clone_competes_for_both_targets_even_with_missing_genes():
+    ref = pl.DataFrame({
+        "gene": ["TRB"] * 4,
+        "cdr3": ["CASSF", "CASSF", "CASSF", "CASRF"],
+        "epitope": ["ONE", "ONE", "TWO", "ONE"],
+    })
+    candidates = Annotator.from_frame(ref).candidates(["CASSF"], scope="1", soft_v=False)
+    assert candidates.sort("epitope").select(
+        "epitope", "n_records", "n_clonotypes", "n_competing_clonotypes"
+    ).rows() == [("ONE", 3, 2, 1), ("TWO", 1, 1, 2)]

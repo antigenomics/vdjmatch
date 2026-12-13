@@ -12,7 +12,7 @@ import polars as pl
 from . import db
 from .aggregate.candidates import (
     candidates as reduce_candidates,
-    candidate_schema,
+    candidate_schema, rank_candidates,
     PMHC,
 )
 from .io.columns import AA_PATTERN, _resolve, junction_column, normalize_query
@@ -684,7 +684,7 @@ class Annotator:
 
         if not math.isfinite(score_scale) or score_scale <= 0:
             raise ValueError("score_scale must be finite and positive")
-        build_paired_ref(self._index.reference)
+        pairs = build_paired_ref(self._index.reference)
         if control is not None and (
             not isinstance(control, dict)
             or any(control.get(chain) is None for chain in ("TRA", "TRB"))
@@ -753,14 +753,19 @@ class Annotator:
             })
         if _linked_radii is not None:
             out_schema['radius'] = pl.UInt16
-        def summarize(joint):
+        def summarize(detail, radius=None):
+            joint = detail.select(
+                *keys, "alpha_score", "beta_score", "alpha_db_cdr3", "beta_db_cdr3"
+            ).unique()
+            if radius is not None:
+                joint = joint.with_columns(pl.lit(radius, dtype=pl.UInt16).alias("radius"))
             records = joint.group_by([*groups, *PMHC]).agg(
                 pl.col("complex_id").n_unique().alias("n_records")
             )
-            unique = joint.unique(subset=[*groups, *PMHC, "db_cdr3", "db_cdr3_beta"])
+            unique = joint.unique(subset=[*groups, *PMHC, "alpha_db_cdr3", "beta_db_cdr3"])
             out = unique.group_by([*groups, *PMHC]).agg(
                 pl.len().alias("n_hits"),
-                ((-(pl.col("score") + pl.col("score_beta")) / score_scale).exp())
+                ((-(pl.col("alpha_score") + pl.col("beta_score")) / score_scale).exp())
                 .sum()
                 .alias("ned_score"),
             )
@@ -788,11 +793,7 @@ class Annotator:
                 ["query_id", "complex_id", "alpha_record_id", "beta_record_id"])
             if not detail.height:
                 return detail, pl.DataFrame(schema=out_schema)
-            out = summarize(detail.select(
-                *keys, pl.col("alpha_score").alias("score"),
-                pl.col("beta_score").alias("score_beta"),
-                pl.col("alpha_db_cdr3").alias("db_cdr3"),
-                pl.col("beta_db_cdr3").alias("db_cdr3_beta")).unique())
+            out = summarize(detail)
         else:
             import numpy as np
             ia, ib = (self._index.index_for(gene) for gene in ("TRA", "TRB"))
@@ -829,10 +830,11 @@ class Annotator:
                 refs.append(pl.DataFrame({'ref_id':pl.Series(range(len(idx)), dtype=pl.UInt32),
                     'db_cdr3':pl.Series(idx.ref_seqs(),dtype=pl.String)}).join(records,on='db_cdr3'))
             outputs = []
+            metadata = [q.select('query_id', pl.col('v').alias('query_v'), pl.col('j').alias('query_j'),
+                                 pl.col('locus').alias('query_locus'), 'count') for q in (qa, qb)]
+
             def consume(start, stop, alpha, beta):
-                def expand(buffer, axis, records, queries):
-                    qfields = queries.select('query_id',pl.col('v').alias('query_v'),
-                        pl.col('j').alias('query_j'),pl.col('locus').alias('query_locus'),'count')
+                def expand(buffer, axis, records, qfields):
                     hits = (pl.DataFrame(np.asarray(buffer), schema=schemas, orient='row')
                         .with_columns(pl.col('score').cast(pl.Int32),pl.col('n_subs','n_ins','n_dels').cast(pl.UInt16))
                         .join(records, on='ref_id')
@@ -845,7 +847,7 @@ class Annotator:
                         for kind,flag in [('v',_match_v),('j',_match_j)]:
                             if flag:hits = hits.filter(_genefam(pl.col('db_'+kind)) == _genefam(pl.col('query_'+kind)))
                     return hits
-                ha,hb = expand(alpha,'_a',refs[0],qa),expand(beta,'_b',refs[1],qb)
+                ha,hb = expand(alpha,'_a',refs[0],metadata[0]),expand(beta,'_b',refs[1],metadata[1])
                 if _axis_consumers is not None:
                     for callback,hits in zip(_axis_consumers,(ha,hb)):
                         marginal = hits.filter(pl.col('query_cdr3')!=pl.col('db_cdr3')) if exclude_exact else hits
@@ -859,11 +861,7 @@ class Annotator:
                         return hits.select(*keys,'score','db_cdr3','query_cdr3').unique(maintain_order=True)
                     detail = linked(selected(ha), selected(hb))
                     if detail.height:
-                        joint = detail.select(*keys,pl.col('alpha_score').alias('score'),
-                            pl.col('beta_score').alias('score_beta'),pl.col('alpha_db_cdr3').alias('db_cdr3'),
-                            pl.col('beta_db_cdr3').alias('db_cdr3_beta')).unique()
-                        if radius is not None:joint = joint.with_columns(pl.lit(radius,dtype=pl.UInt16).alias('radius'))
-                        outputs.append(summarize(joint))
+                        outputs.append(summarize(detail, radius))
             if progress:
                 import sys
                 print(f'paired: searching {population.height:,} queries in one native population batch', file=sys.stderr)
@@ -875,24 +873,7 @@ class Annotator:
                 return pl.DataFrame(schema=out_schema)
             out = pl.concat(outputs)
         # Coverage uses unique paired junctions, rather than publication observations.
-        ra = self._index.records_for("TRA")
-        rb = self._index.records_for("TRB")
-        refkeys = ["complex_id", *PMHC]
-        ra = ra.with_columns(pl.col("complex_id").cast(pl.String)).filter(
-            ~pl.col("complex_id").is_in(["0", ""])
-        )
-        rb = rb.with_columns(pl.col("complex_id").cast(pl.String)).filter(
-            ~pl.col("complex_id").is_in(["0", ""])
-        )
-        refs = ra.select(*refkeys, "cdr3").join(
-            rb.select(*refkeys, "cdr3"), on=refkeys, nulls_equal=True, suffix="_beta"
-        )
-        cov = (
-            refs.unique(subset=[*PMHC, "cdr3", "cdr3_beta"])
-            .group_by(PMHC)
-            .len()
-            .rename({"len": "n_reference"})
-        )
+        cov = pairs.unique(subset=[*PMHC, "alpha", "beta"]).group_by(PMHC).len(name="n_reference")
         out = out.join(cov, on=PMHC, nulls_equal=True)
         counts = []
         exact_counts = []
@@ -974,28 +955,7 @@ class Annotator:
                     pl.lit(None, dtype=out_schema[k]).alias(k)
                     for k in ("n_control_joint", "E_raw", "p_poisson_raw", "p_upper", "finite_control_delta")
                 ])
-        out = out.sort(
-            [*groups, "ned_score", *PMHC],
-            descending=[False]*len(groups)+[True,False,False,False,False],
-            nulls_last=True,
-        )
-        out = out.with_columns(
-            pl.int_range(1, pl.len() + 1).over(groups).cast(pl.UInt32).alias("rank")
-        )
-        best = out.group_by(groups).agg(
-            pl.col("ned_score").first().alias("_best"),
-            pl.col("ned_score")
-            .get(1, null_on_oob=True)
-            .fill_null(0.0)
-            .alias("_second"),
-        )
-        out = out.join(best, on=groups).with_columns(
-            (
-                pl.col("ned_score")
-                - pl.when(pl.col("rank") == 1)
-                .then(pl.col("_second"))
-                .otherwise(pl.col("_best"))
-            ).alias("score_margin"),
+        out = rank_candidates(out, groups).with_columns(
             pl.lit(calibration).alias("calibration"),
             pl.lit("paired-reference-v1").alias("estimator"),
         )

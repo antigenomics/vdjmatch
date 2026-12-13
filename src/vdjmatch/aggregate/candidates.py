@@ -114,12 +114,10 @@ def candidates(
         ),
         pl.col("query_v").alias("_qv"),
         pl.col("db_v").alias("_dv"),
-    )
-    groups = ["query_id", *PMHC]
-    h = h.with_columns(
         pl.col("reference_id").cast(pl.String),
         pl.col("vdjdb_score").cast(pl.Int64, strict=False).fill_null(0),
     )
+    groups = ["query_id", *PMHC]
     obs = h.group_by(groups).agg(
         pl.len().alias("n_records"),
         pl.col("reference_id")
@@ -151,7 +149,7 @@ def candidates(
     else:
         u = u.with_columns(pl.lit(0, dtype=pl.UInt32).alias("_nc"))
     u = u.with_columns(pl.col("_nc").fill_null(0))
-    if soft_v and "_vweight" not in u.columns and not background_mass:
+    if soft_v and "_vweight" not in u.columns:
         from ..match.vgene import soft_v_weights
 
         pairs = u.select("_qv", "_dv").drop_nulls().unique()
@@ -160,19 +158,13 @@ def candidates(
         u = u.join(pairs, on=["_qv", "_dv"], how="left", validate="m:1").with_columns(
             pl.col("_vweight").fill_null(1.0)
         )
-    elif "_vweight" not in u.columns or not soft_v:
-        u = u.with_columns(pl.lit(1.0).alias("_vweight"))
-    u = u.with_columns(
-        (
-            pl.col("_vweight")
-            * (-pl.col("score") / score_scale).exp()
-            / (pl.col("_nc") + 1)
-        ).alias("_w")
-    )
     if background_mass:
-        # One vote per statistical search key, independent of gene/record multiplicity.
-        u = u.with_columns(
-            (1.0 / ((pl.col("_nc") + 1) * pl.len().over([*groups, "db_cdr3"]))).alias("_w"))
+        # Split one vote per junction across its V/J keys.
+        weight = 1.0 / ((pl.col("_nc") + 1) * pl.len().over([*groups, "db_cdr3"]))
+    else:
+        vweight = pl.col("_vweight") if soft_v else 1.0
+        weight = vweight * (-pl.col("score") / score_scale).exp() / (pl.col("_nc") + 1)
+    u = u.with_columns(_w=weight)
     out = u.group_by(groups).agg(
         pl.len().alias("n_clonotypes"),
         pl.col("db_cdr3").n_unique().alias("n_target"),
@@ -191,24 +183,8 @@ def candidates(
             pl.lit(None, dtype=pl.UInt32).alias("nearest_edits"),
             pl.lit(None, dtype=pl.UInt64).alias("distance_sum"),
         )
-    # Competitors may share a clone with this candidate. Subtract only exclusive clones.
-    assignments = u.group_by(["query_id", *CLONE]).len().rename({"len": "_labels"})
-    total = assignments.group_by("query_id").len().rename({"len": "_total"})
-    exclusive = (
-        u.join(assignments, on=["query_id", *CLONE], nulls_equal=True, validate="m:1")
-        .group_by(groups)
-        .agg((pl.col("_labels") == 1).sum().alias("_exclusive"))
-    )
-    out = (
-        out.join(obs, on=groups, nulls_equal=True, validate="1:1")
-        .join(exclusive, on=groups, nulls_equal=True)
-        .join(total, on="query_id")
-    )
-    out = out.with_columns(
-        (pl.col("_total") - pl.col("_exclusive"))
-        .cast(pl.UInt32)
-        .alias("n_competing_clonotypes")
-    )
+    out = out.join(obs, on=groups, nulls_equal=True, validate="1:1").join(
+        competing_clones(u, groups, CLONE), on=groups, nulls_equal=True)
     # Reference sizes obey the same V/J restrictions as target hits.
     r = reference.rename({"cdr3": "db_cdr3", "v": "db_v", "j": "db_j"})
     covkeys = PMHC.copy()
@@ -279,28 +255,30 @@ def candidates(
             pl.lit(False).alias("rule_of_three"),
             pl.lit("uncalibrated").alias("calibration"),
         )
-    out = out.sort(
-        ["query_id", "ned_score", "nearest_score", *PMHC],
-        descending=[False, True, False, *([False] * len(PMHC))],
-        nulls_last=True,
-    )
-    out = out.with_columns(
-        pl.int_range(1, pl.len() + 1).over("query_id").cast(pl.UInt32).alias("rank"),
+    out = rank_candidates(out, ["query_id"], ["nearest_score", *PMHC]).with_columns(
         pl.col("n_records").sum().over("query_id").cast(pl.UInt32).alias("n_hits"),
         pl.lit("background-mass-v1" if background_mass else ESTIMATOR).alias("estimator"),
     )
-    # Best alternative to each candidate; margin can be negative for non-top candidates.
-    best = out.group_by("query_id").agg(
-        pl.col("ned_score").first().alias("_best"),
-        pl.col("ned_score").get(1, null_on_oob=True).fill_null(0.0).alias("_second"),
-    )
-    out = out.join(best, on="query_id").with_columns(
-        pl.when(pl.col("rank") == 1)
-        .then(pl.col("_second"))
-        .otherwise(pl.col("_best"))
-        .alias("competing_score")
-    )
-    out = out.with_columns(
-        (pl.col("ned_score") - pl.col("competing_score")).alias("score_margin")
-    )
     return out.select([pl.col(c).cast(t) for c, t in candidate_schema(dtype).items()])
+
+
+def competing_clones(votes, groups, clone):
+    """Count all clones except those supporting only this target. Each clone votes once per target."""
+    return votes.select(
+        *groups,
+        total=pl.struct(clone).n_unique().over("query_id"),
+        exclusive=pl.len().over(["query_id", *clone]) == 1,
+    ).group_by(groups).agg(
+        n_competing_clonotypes=pl.col("total").first() - pl.col("exclusive").sum()
+    )
+
+
+def rank_candidates(frame, groups, secondary=PMHC):
+    """Rank by NED within each query or radius and subtract the best other score."""
+    order = [*groups, "ned_score", *secondary]
+    ranked = frame.sort(order, descending=[c == "ned_score" for c in order], nulls_last=True)
+    score = pl.col("ned_score")
+    rank = pl.int_range(1, pl.len() + 1).over(groups)
+    other = pl.when(rank == 1).then(score.shift(-1).over(groups).fill_null(0.0)).otherwise(score.first().over(groups))
+    return ranked.with_columns(rank=rank, competing_score=other).with_columns(
+        score_margin=score - pl.col("competing_score"))
