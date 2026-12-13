@@ -40,7 +40,7 @@ separately before any combination:
 
 ``peptide``
     The positions that touch the antigen. CDR1 dominates: IMGT 37 and 38 alone carry 300 of
-    the 711 peptide contacts of human TRB on class I.
+    the 694 peptide contacts of human TRB on class I.
 ``mhc``
     The positions that touch the restriction element. CDR2 is nine times more MHC-facing
     than peptide-facing (4,100 contacts against 455 over the whole atlas), which is the
@@ -292,7 +292,8 @@ def framework_contact_positions(species, locus, partner, widths,
     structures support rather than a mass chosen for it.
 
     Measured on the shipped atlas with CDR1 and CDR2 as the only loop fields,
-    :math:`F_\mu` is 7 positions in human TRA and TRB, 2 in mouse TRA and 4 in mouse TRB.
+    :math:`F_\mu` spans 9 positions in human TRA, 7 in human TRB, 2 in mouse TRA,
+    and 4 in mouse TRB.
     Position 55, immediately before CDR2, is selected in all four strata; 66 and 67,
     immediately after it, in three; and 82 and 84, flanking the old CDR2.5 window, carry the
     heaviest human TRA and the fourth-heaviest human TRB weight. Peptide-contacting

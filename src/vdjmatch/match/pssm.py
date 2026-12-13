@@ -1,5 +1,4 @@
-"""Historical PSSM-density extension, retained as a diagnostic for isolating the
-PSSM component. It is not an option to weigh against the VDJmatch score."""
+"""Historical PSSM-density baseline for manuscript replay and diagnostics."""
 from __future__ import annotations
 
 from vdjtools.cores import kernel_threads

@@ -12,12 +12,12 @@ def main(a):
     from ..aggregate.candidates import PMHC
     from ..db.cache import sha256
     from ..evalue.control import _organism
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     from ..match.motifs import masked_motif_scores
     from ..aggregate.assayed_targets import assayed_targets
     from ..runner.annotation import _validate_output_paths
     prefix=_validate_output_paths(a.output_prefix, [a.sample,a.vdjdb])
-    raw=_read_table(a.sample)
+    raw=read_table(a.sample)
     if 'query_id' not in raw.columns:raw=raw.with_row_index('query_id')
     queries,ingestion=io.read_rearrangement(a.sample,source='airr',valid_aa=False,return_report=True)
     aliases=io.columns._resolve(raw)

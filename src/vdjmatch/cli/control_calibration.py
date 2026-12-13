@@ -38,7 +38,7 @@ def main(a):
     from .. import db
     from ..db.cache import sha256
     from ..evalue.control import _organism
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     from ..match.scope import search_params
     from ..runner.annotation import _validate_output_paths
     from .database import prepare, exact_clonotypes
@@ -75,7 +75,7 @@ def main(a):
         raise ValueError('sample contains reserved calibration output columns')
     if 'pgen' in query.columns:
         query = query.rename({'pgen': 'source_pgen'})
-    control_raw = _read_table(a.control)
+    control_raw = read_table(a.control)
     control = normalize_control(control_raw, species=a.species, locus=a.locus)
     for column in _PMHC:
         if column not in reference.columns:

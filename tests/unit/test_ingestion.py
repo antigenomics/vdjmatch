@@ -42,6 +42,8 @@ def test_sequence_conventions_are_explicit(tmp_path):
     airr = pl.DataFrame({"cdr3_aa": ["ASS"], "v_call": ["TRBV1"], "j_call": ["TRBJ1"]})
     with pytest.raises(ValueError, match="junction_aa"):
         read_rearrangement(write_table(tmp_path, airr))
+    with pytest.raises(ValueError, match="junction_aa"):
+        read_rearrangement(write_table(tmp_path, airr.drop("v_call")))
     custom = pl.DataFrame({"cdr3_aa": ["CASSF"], "v_gene": ["TRBV1"]})
     with pytest.raises(ValueError, match="sequence_convention"):
         columns.normalize_query(custom, source="custom")

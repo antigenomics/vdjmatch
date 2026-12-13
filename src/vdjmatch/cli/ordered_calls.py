@@ -20,7 +20,7 @@ def main(args):
     import json
     from .calibration import _bound_score_columns, pipeline_binding
     from ..db.cache import sha256
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
 
     cases, output = Path(args.cases), Path(args.output)
     manifest = Path(args.input_manifest) if args.input_manifest else None
@@ -29,7 +29,7 @@ def main(args):
         inputs.add(manifest.resolve())
     if output.resolve() in inputs:
         raise ValueError('output must not overwrite inputs')
-    recipe = fit_ordered_calls(_read_table(cases), args.target_fpr, args.confidence,
+    recipe = fit_ordered_calls(read_table(cases), args.target_fpr, args.confidence,
                                higher_is_better=not args.lower_is_better,
                                score_column=args.score_column)
     recipe['input_sha256'] = sha256(cases)

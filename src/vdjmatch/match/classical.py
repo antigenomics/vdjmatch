@@ -1,4 +1,4 @@
-"""Frozen manuscript alignment model, without fitting or rounded matrices.
+"""Frozen manuscript alignment baseline with source-precision matrices.
 
 The bundled segment scores are already self-normalized. Junction alignments
 use raw double VDJAM similarities and a separate linear NW selection charge

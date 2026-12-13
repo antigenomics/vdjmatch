@@ -5,7 +5,7 @@ import polars as pl
 from scipy.sparse import coo_matrix
 from seqtree import Index, amino_acids
 
-from ..evalue.equal_tail import _eligible, _prepare
+from ..evalue.v_alleles import _eligible, _prepare
 from ..evalue.fixed_target import fixed_target_scores
 from ..match.geometry import distance_matrix, precompute_v_loop_distances
 from ..match.scope import search_params

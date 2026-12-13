@@ -44,9 +44,9 @@ def register(subparsers):
 
 def _sequences(path, column, role):
     import polars as pl
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
 
-    frame = _read_table(path)
+    frame = read_table(path)
     if column not in frame.columns:
         raise ValueError(f"{role} is missing sequence column {column!r}")
     sequences = frame[column].cast(pl.String)
@@ -133,11 +133,11 @@ def main(args):
     key_column = getattr(args, "same_key_col", None)
     query_keys = reference_keys = None
     if key_column:
-        from ..io.airr import _read_table
+        from ..io.airr import read_table
 
         keys = []
         for path, role in ((args.query, "query"), (args.reference, "reference")):
-            table = _read_table(path)
+            table = read_table(path)
             if key_column not in table.columns or table[key_column].null_count():
                 raise ValueError(f"{role} requires non-null {key_column!r} keys")
             keys.append(table[key_column].cast(pl.String).to_list())

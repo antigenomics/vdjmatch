@@ -12,10 +12,11 @@ Default VDJmatch annotation
 VDJmatch compares each receptor with the compatible reference catalogue using one
 distance construction for single and paired chains. The paired distance
 compares both chains with the same observed reference pair. For each candidate
-target, VDJmatch uses the first two eligible target hits and compares their support
-with HLA-compatible other-peptide hits. The complete selection ranks targets
-with a size adjustment and an explicit ambiguity policy. A matching null bank
-can add a whole-query empirical false-call tail to the selected result.
+target, the default inverse-rank reducer scores successive target neighbourhoods.
+At each target radius it combines mean target distance with the enrichment of
+target keys over compatible other-peptide keys. Each radius includes all boundary
+ties. VDJmatch ranks candidate targets and abstains when no unique finite winner
+passes the decision checks. A matching null bank can calibrate the selected call.
 See :doc:`score-formalism` for the distance, target score, selection and calibration
 equations.
 

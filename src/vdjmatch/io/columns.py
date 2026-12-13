@@ -5,6 +5,7 @@ from __future__ import annotations
 import polars as pl
 
 AA = set("ACDEFGHIKLMNPQRSTVWY")
+AIRR_JUNCTION_CONTEXT = frozenset({"v_call", "j_call", "sequence_id", "productive"})
 ALIASES: dict[str, tuple[str, ...]] = {
     "cdr3": ("junction_aa", "cdr3_aa", "cdr3"),
     "v": ("v_call", "v_gene", "v.segm", "v"),
@@ -80,8 +81,7 @@ def normalize_query(
 
     ``source='airr'`` requires ``junction_aa``. ``source='custom'`` requires an
     explicit ``sequence_convention='junction'`` for ambiguous sequence columns.
-    Auto accepts legacy short-form producers, but recognizes AIRR ``v_call`` or
-    ``sequence_id`` headers. Bare IMGT CDR3s cannot be converted without anchors.
+    Auto accepts legacy short-form producers and detects AIRR-specific fields. Bare IMGT CDR3s cannot be converted without anchors.
     ``return_report`` returns ``(frame, counts)`` with retained/dropped row counts.
     """
     if source not in {"auto", "airr", "legacy", "custom"}:
@@ -93,7 +93,7 @@ def normalize_query(
         raise ValueError(f"no junction amino-acid column found; have {df.columns}")
     lower = {c.lower() for c in df.columns}
     is_airr = source == "airr" or (
-        source == "auto" and bool(lower & {"v_call", "sequence_id"})
+        source == "auto" and bool(lower & AIRR_JUNCTION_CONTEXT)
     )
     junction = found["cdr3"].lower() == "junction_aa"
     if not junction:

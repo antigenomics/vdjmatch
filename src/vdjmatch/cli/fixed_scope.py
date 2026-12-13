@@ -12,7 +12,7 @@ def main(a):
     from ..aggregate.candidates import PMHC
     from ..db.cache import sha256
     from ..evalue.control import _organism
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     from ..io.columns import _resolve
     from ..runner.annotation import _validate_output_paths
     from ..runner.fixed_scope import fixed_scope_scores
@@ -22,7 +22,7 @@ def main(a):
     if a.threads<1:raise ValueError('positive threads required')
     organism=_organism(a.species)
     prefix=_validate_output_paths(a.output_prefix,[a.sample,a.vdjdb])
-    raw=_read_table(a.sample)
+    raw=read_table(a.sample)
     if trained and any(
             name.startswith(('classical_','_classical_')) for name in raw.columns):
         raise ValueError('query fields collide with reserved classical scorer outputs')

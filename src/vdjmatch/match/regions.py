@@ -5,8 +5,9 @@ gene choice, not antigen-driven selection; the non-template (NDN) core is where 
 variation lives (see the scoring appendix, and Shcherbinin et al. 2023 on contacting regions). We
 therefore weight each CDR3 position by ``1 - germline_retention`` — NDN positions get full weight,
 germline flanks little — and score substitutions with the NDN-derived VDJAM matrix. The per-gene
-germline-retention profiles are precomputed from the OLGA recombination model by ``mirpy``
-(``mir.basic.trimming``) and shipped as ``resources/trimming/human_vj_retention.tsv``.
+OLGA-derived germline-retention profiles ship in ``resources/trimming/human_vj_retention.tsv``.
+The table entered this repository in commit c81a5799 from the historical mirpy
+``mir.basic.trimming`` workflow.
 """
 from __future__ import annotations
 
@@ -172,19 +173,6 @@ def vdjam_penalties(path=None) -> dict[tuple[str, str], float]:
     costs = _empirical_costs(sim, residues, 1)
     return {(a, b): float(costs[i, j]) for i, a in enumerate(residues)
             for j, b in enumerate(residues)}
-
-
-def substitution_score(qseq: str, rseq: str, v: str | None, j: str | None, chain: str,
-                       ret: dict, pen: dict) -> float:
-    """Region-weighted substitution score between two equal-length CDR3s (the no-indel case, e.g.
-    scope ``s,0,0,s``). Sum over mismatched positions of ``weight(pos) * VDJAM_penalty``; lower =
-    more similar. For gapped alignments use :func:`aligned_score`."""
-    w = position_weights(len(qseq), v, j, chain, ret)
-    total = 0.0
-    for i, (a, b) in enumerate(zip(qseq, rseq)):
-        if a != b:
-            total += w[i] * pen.get((a, b), 0.0)
-    return total
 
 
 def aligned_score(aligned_query: str, aligned_ref: str, ops: str, v: str | None, j: str | None,

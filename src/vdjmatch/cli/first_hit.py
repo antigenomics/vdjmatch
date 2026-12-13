@@ -71,11 +71,11 @@ def main(args):
     from seqtree import Index
     from .. import db, io
     from ..evalue import first_hit
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     from ..match.scope import search_params
 
     params = search_params(args.scope)
-    raw = _read_table(args.sample).with_row_index("_input_row")
+    raw = read_table(args.sample).with_row_index("_input_row")
     query, ingestion = io.read_rearrangement(
         args.sample,
         valid_aa=False,

@@ -20,7 +20,7 @@ def _read_control(path,*,species,locus,batch_size=65536):
     import polars as pl
     import polars.selectors as cs
     from ..evalue.mock_reference import control_events
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     control_columns=cs.matches(r'(?i)^(junction_aa|cdr3aa|cdr3|cdr3_aa|v|j|v_call|j_call|v_gene|j_gene|v\.segm|j\.segm|locus|chain|species|organism|junction|cdr3nt|junction_nt|cdr3_nt|sequence_id|sample_id|sample|repertoire_id|occurrences|convergence|incidence|original_v|original_j|v_imputed|j_imputed)$')
     p=Path(path)
     suffix=p.with_suffix('').suffix if p.suffix.lower()=='.gz' else p.suffix
@@ -57,7 +57,7 @@ def _read_control(path,*,species,locus,batch_size=65536):
                 pl.lit(canonical_species).alias('species'),pl.lit(canonical_locus).alias('locus')).sort('junction_aa','v','j')
         del parts
 
-    return control_events(_read_table(path,columns=control_columns),species=species,locus=locus)
+    return control_events(read_table(path,columns=control_columns),species=species,locus=locus)
 
 def _observations(frame,*,locus,species,single_chain_unit='junction-vj'):
     import polars as pl
@@ -88,7 +88,7 @@ def main(a):
     from ..aggregate.candidates import PMHC
     from ..aggregate.bet import reference_enrichment
     from ..evalue.mock_reference import compute_pgen,load_pgen_features,_pgen_model_identity
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     from ..runner.annotation import _validate_output_paths
     from .bet import _repertoire_strata
 
@@ -102,7 +102,7 @@ def main(a):
             raise ValueError(f'mock resolution cannot reach {mode} threshold; increase --mock-replicates')
     if a.locus=='paired' and a.single_chain_unit!='junction-vj':raise ValueError('source-row counting requires single-chain input')
     metadata_path=Path(a.metadata).expanduser().resolve()
-    metadata=_read_table(metadata_path)
+    metadata=read_table(metadata_path)
     if not {'sample_id','path'}<=set(metadata.columns) or not metadata.height or metadata['sample_id'].n_unique()!=metadata.height:
         raise ValueError('nonempty unique sample_id/path metadata required')
     if any(metadata[c].null_count() or metadata[c].cast(pl.String).str.strip_chars().eq('').any() for c in ['sample_id','path']):

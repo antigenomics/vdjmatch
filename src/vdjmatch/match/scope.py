@@ -43,8 +43,8 @@ def search_params(
 ) -> SearchParams:
     """Build a seqtree ``SearchParams`` from a scope spec and scoring options.
 
-    ``pos_matrix`` is a settable attribute (not a constructor arg) in seqtree; result-count
-    limiting (top-k) is done in Python, as seqtree has no ``max_hits``. When a scaled matrix is
+    Set ``pos_matrix`` after construction. Callers can request native top-k results
+    via ``Index.search_top`` and ``mode="top"``. When a scaled matrix is
     used with indel scopes, set ``gap_open``/``gap_extend`` to the matrix scale (~a typical
     substitution penalty) so gaps aren't absurdly cheap relative to substitutions.
     """

@@ -63,6 +63,14 @@ calibrated calls. Ordinary annotation retains exact hits.
 For a small offline example, download the [examples directory](examples/) and run
 `sh examples/annotate.sh annotation-demo` from the repository root.
 
+## Choose a command
+
+Use `annotate` for peptide–MHC calls, `score` for per-target scores, and
+`dist` for receptor distances under the same geometry. Use `match` for
+fixed-scope sequence search. The `evidence`, `reference-*`, `repertoire-*`,
+`bet` and calibration commands produce manuscript and repertoire-level outputs.
+See the [command reference](https://docs.isalgo.dev/vdjmatch/cli.html).
+
 ## Is this sample positive?
 
 A specificity database is a panel of biomarkers, and the question a clinic or a

@@ -42,10 +42,11 @@ For the **VDJmatch score**, see the
 [score and decision equations](https://docs.isalgo.dev/vdjmatch/score-formalism.html).
 The benchmark neighbourhood score is `score --neighborhood inverse-rank
 --score-matrix vdjam --score-regions cdr12-fmu --score-position-weighting auto`;
-those three are the shipped defaults since 1.5.0, stated explicitly only for
-a replay that wants them on the record. Ordinary `annotate` uses the
-competitive reduction and resolves the same rule. Record the command,
-reference and receptor view when comparing results.
+These are the current defaults. Ordinary `annotate` resolves the same
+geometry and uses the inverse-rank reducer. Each rank combines mean target
+distance inside its tie-inclusive radius with Jeffreys-smoothed enrichment
+over compatible other-peptide keys. Combine rank scores with weight `1/i`
+at rank `i`. Record the command, reference and receptor view for comparisons.
 Evaluate TCRvdb with the final read-derived CD69 calls across all eight targets.
 Keep ambiguous assay outcomes in cohort accounting. An absent or nonfinite
 prediction is an error for either definitive outcome. The Immunity validation
@@ -53,24 +54,12 @@ fractions enter only the supplementary threshold comparison.
 Keep TCRvdb, measured NLV, and ELA–LLW–LLL as separate benchmark cohorts.
 TCRvdb was compiled without those two experimental series. Their records
 may be present in VDJdb, so verify reference and model exposure separately.
-Order target hits by the weighted vX distance, with the fixed TRB
-reference-ID discount applied before ordering. With first and second hits
-`d1,d2`, native competitor distance `c`, `L` observed chains and
-maximum weighted junction edit cost `C=12`, use
-`X=max(d1+L*m-c,0)`, `G=min(2*L*C,max((d1+d2)/2-d1,0))`, and
-`S=-d1-gamma*X+b*G`. Evaluate the midpoint before subtraction. The fixed cap bounds the second-hit effect. For paired-chain receptors, sum the two chain distances within each reference pair before ranking hits. Repeat
-a singleton hit, use zero penalty for an infinite background, and give
-unsupported targets negative infinity. Apply benchmark exact exclusion to
-hit lists with the model held fixed.
-
-For vX classification, require a unique finite winner. The score-only assay
-diagnostic adds `log1p(N_e)/400`, where `N_e` counts fixed target keys.
-The coefficient lies inside the verified three-class assignment plateau.
-The separate within-assay diagnostic uses
-`H=-log(pK)+(S-median_assay(S))/40+0.95*log(assay_class_fraction)`.
-The fixed size offset cancels when centering by target. Here `pK` is the
-inclusive add-one kernel tail. For ordinary vX, calibrate the final
-decision-eligible score with a matching bank. At a finite threshold `z`,
+The archived competitive reducer `S=-d1-gamma*X+b*G` and its assay-specific
+diagnostics are documented with their historical settings in the score
+formalism. For current scoring, compare both chains to the same linked
+reference pair. Apply benchmark exact exclusion to hit lists with the
+reference model held fixed. Calibrate the unique, finite final winner with
+a matching bank. At a finite threshold `z`,
 count null scores at least `z` and divide by all null queries, including
 abstentions. This is the empirical E-value and the empirical FPR at
 that threshold. The ordered cutoff excludes its boundary tie.

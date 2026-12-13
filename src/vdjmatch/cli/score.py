@@ -109,7 +109,7 @@ def main(args):
     from .equal_tail import _queries
     from .. import db
     from ..db.cache import sha256
-    from ..evalue.equal_tail import _prepare
+    from ..evalue.v_alleles import _prepare
 
     out = args.output_dir
     if out.exists() or out.is_symlink():
@@ -187,9 +187,9 @@ def main(args):
         from ..db.schema import normalize
         from ..db.vdjdb import _select_reference
         from ..evalue.control import _organism
-        from ..io.airr import _read_table
+        from ..io.airr import read_table
 
-        table = _read_table(args.vdjdb)
+        table = read_table(args.vdjdb)
         if "species" not in table.columns:
             raise ValueError("a labeled reference needs a species column")
         # "human" and "HomoSapiens" name the same population; the release catalogue spells

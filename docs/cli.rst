@@ -225,8 +225,8 @@ in one directory or archive is rejected as ambiguous.
 vdjmatch index
 --------------
 
-Prepare a fetched or custom reference using the annotation ingestion rules.
-No query repertoire, Pgen model or external control is required.
+Publish a checksummed bundle for a fetched or custom reference using the
+annotation ingestion rules. The command accepts a reference alone.
 
 .. code-block:: bash
 

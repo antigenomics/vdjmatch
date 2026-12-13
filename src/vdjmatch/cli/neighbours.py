@@ -104,7 +104,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
     from .. import db,io
     from ..api import _prepare
     from ..aggregate.candidates import PMHC
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     from ..db.cache import sha256
     from seqtree import _core,gapblock
     from ..match.geometry import distance_matrix,paired_distance_matrix,impute_reference_v_alleles,distance_units,distance_cutoff,_substitution_costs
@@ -238,7 +238,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         raise ValueError('--control is required only for --background real or generative')
     if a.position_weighting in ('significance','ndn','retention') and (not a.background or a.junction_ends!='trim32'):
         raise ValueError('full positional weighting requires --background and excludes an additional trim3')
-    raw=_read_table(a.sample)
+    raw=read_table(a.sample)
     if 'query_id' not in raw.columns:raw=raw.with_row_index('query_id')
     if raw['query_id'].null_count() or raw['query_id'].n_unique()!=raw.height:
         raise ValueError('query_id must be non-null and unique')

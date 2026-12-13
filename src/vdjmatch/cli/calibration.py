@@ -40,18 +40,18 @@ def register(subparsers):
 def apply_main(args):
     import json
     from ..db.cache import sha256
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     recipe = Path(args.calibration)
     frozen = json.loads(recipe.read_text())
     input_manifest_path = Path(args.input_manifest) if getattr(args,'input_manifest',None) else None
     input_manifest = json.loads(input_manifest_path.read_text()) if input_manifest_path else None
-    out = apply_calibration(_read_table(args.cases), frozen, input_manifest=input_manifest)
+    out = apply_calibration(read_table(args.cases), frozen, input_manifest=input_manifest)
     null_path = Path(args.null_cases) if getattr(args,'null_cases',None) else None
     tails = None
     if null_path is not None:
         if sha256(null_path) != frozen.get('input_sha256'):
             raise ValueError('null cases must match the frozen calibration input hash')
-        nulls = _read_table(null_path)
+        nulls = read_table(null_path)
         out,tails = null_tail_probabilities(out,nulls.filter(nulls['outcome']=='null'),
             higher_is_better=frozen['comparison']=='>=',score_column=frozen.get('score_column','score'))
     target = Path(args.output)
@@ -177,9 +177,9 @@ def operating_points(frame, target_fpr, *, higher_is_better=True):
 def main(args):
     import json
     from ..db.cache import sha256
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
 
-    frame=_read_table(args.cases)
+    frame=read_table(args.cases)
     score_column=getattr(args,'score_column','score')
     input_manifest_path=Path(args.input_manifest) if getattr(args,'input_manifest',None) else None
     binding=None

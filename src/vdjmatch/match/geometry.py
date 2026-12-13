@@ -1,7 +1,7 @@
 """Human, mouse and rhesus alpha/beta junction and V-loop distances using native gap-block scoring.
 
-Reproduces 3*CDR3 + aligned CDR1/CDR2/CDR2.5, using the VDJAM
-BLOSUM matrix and restricted gap positions. This distance is not calibrated evidence.
+The live rule combines a gap-block junction distance with aligned germline
+regions. It uses continuous VDJAM costs and can project a junction-specific loss.
 """
 from __future__ import annotations
 
@@ -466,8 +466,7 @@ def graded_costs(discreteness, alphabet='full', matrix='vdjam'):
         raise ValueError('discreteness must lie between 0 and 1')
     graded = _substitution_costs(alphabet, matrix)
     # The discrete endpoint charges every non-identity substitution the maximum of the table
-    # being graded, so the axis stays inside one distance scale whatever that table is. For the
-    # deployed table that maximum is 4 and this is the shared 'unit' table.
+    # being graded. The native table maximum sets this endpoint's scale.
     discrete = (int(np.max(graded))*(1-np.eye(len(graded),dtype=np.int32))).astype(np.int32)
     if discreteness == 0:
         return graded

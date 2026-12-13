@@ -8,7 +8,7 @@ __all__ = ["FAST_ROUTES", "apply_reference_policy"]
 
 def main(a):
     import json
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     from ..db.cache import sha256
     from ..runner.annotation import _validate_output_paths
     model = Path(a.policy).resolve()
@@ -18,8 +18,8 @@ def main(a):
         raise ValueError('policy must match a frozen reference-only model manifest')
     prefix = _validate_output_paths(a.output_prefix,[a.scores,model,companion])
     before = {str(Path(p).resolve()):sha256(Path(p)) for p in (a.scores,model,companion)}
-    scores = _read_table(a.scores)
-    policy = _read_table(model)
+    scores = read_table(a.scores)
+    policy = read_table(model)
     result = apply_reference_policy(scores,policy,original_column=a.original_column)
     if any(sha256(Path(p))!=h for p,h in before.items()):
         raise ValueError('policy or score input changed during selection')

@@ -15,6 +15,9 @@ from ..config import KNN_K, NEIGHBORHOOD_ARMS
 RANK_BUDGET_BASE = {"nats": 2.718281828459045, "bits": 2.0}
 _RANK_BUDGET = "nats"
 
+#: Beta(1/2, 1/2) prior for within-radius proportions in the inverse-rank score.
+_JEFFREYS = 0.5
+
 
 def rank_budget(width, *, base=None):
     """How many ranks the inverse-rank ladder visits for a target pool of ``width`` keys."""
@@ -564,14 +567,14 @@ def _combine_inverse_rank(rows, width, other_width, unit, diagnostics, limit, sh
                 target_mass = hits - previous_hits
                 control_mass = np.maximum(competitors - previous_competitors, 0)
                 shell_evidence[new_radius] = (
-                    np.log2((target_mass[new_radius] + .5) / (width + 1))
-                    - np.log2((control_mass[new_radius] + .5) / (other_width + 1))
+                    np.log2((target_mass[new_radius] + _JEFFREYS) / (width + 1))
+                    - np.log2((control_mass[new_radius] + _JEFFREYS) / (other_width + 1))
                 )
                 previous_hits, previous_competitors = hits, competitors
                 previous_radius = radius
                 evidence = shell_evidence
             else:
-                evidence = np.log2((hits + .5) / (width + 1)) - np.log2((competitors + .5) / (other_width + 1))
+                evidence = np.log2((hits + _JEFFREYS) / (width + 1)) - np.log2((competitors + _JEFFREYS) / (other_width + 1))
         else:
             evidence = np.zeros(rows)
         if callable(centre):

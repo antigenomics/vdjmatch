@@ -34,7 +34,7 @@ def main(a):
     from vdjtools.model import io as model_io
     from ..db.cache import sha256
     from ..evalue.control import _organism
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
     from ..io.columns import normalize_query, _resolve
 
     start = time.perf_counter()
@@ -75,7 +75,7 @@ def main(a):
         raw = raw.with_columns(pl.col('cdr3').alias('junction_aa'), pl.col('v').alias('v_call'),
                                pl.col('j').alias('j_call'), pl.col('gene').alias('locus'))
     else:
-        raw = _read_table(a.sample)
+        raw = read_table(a.sample)
     input_pgen_ignored = bool(getattr(a, 'features_only', False) and 'pgen' in raw.columns)
     if input_pgen_ignored:
         raw = raw.drop('pgen')

@@ -1,4 +1,8 @@
-"""Read score banks, verify producer identities and calibrate final calls."""
+"""Bind retained stem4/kernel score banks and calibrate selected calls.
+
+The deployed inverse-rank score uses rank-conditional tails in
+:mod:`vdjmatch.evalue.neighborhood`.
+"""
 from pathlib import Path
 import math
 import sys

@@ -4,13 +4,15 @@ from pathlib import Path
 from ..config import (BACKGROUND_SEED, DEFAULT_NEIGHBORHOOD, DEFAULT_RULE, MAX_BACKGROUND_PROBES,
                       MIN_BACKGROUND_PROBES, MIN_TAIL_SAMPLES, V_REGION_COPIES, resolve_matrix)
 
+# V-loop correction used by fixed rectangles without measured contact weights,
+# including mock-panel replays.
 REGION_WEIGHTS = {"cdr1": 1 + 1 / 256, "cdr2": 3 / 4 + 1 / 256, "cdr25": 3 / 2 + 1 / 256}
 CHAINS = {"paired": "ab", "TRA": "a", "TRB": "b"}
 
 
 def _reference_keys(raw, model, locus):
     import polars as pl
-    from ..evalue.equal_tail import _eligible, _prepare
+    from ..evalue.v_alleles import _eligible, _prepare
     from ..evalue.paired import build_paired_ref
 
     original = raw.columns[:raw.columns.index("complex_id")]
@@ -219,7 +221,7 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     the ordinary search scores what a matched comparison scores.
     """
     import numpy as np
-    from ..evalue.equal_tail import _eligible
+    from ..evalue.v_alleles import _eligible
     from ..match.geometry import distance_matrix, paired_distance_matrix, static_endpoint_rows
     from ..match.geometry import _trimmed_weight_rows
     from ..match.score_rule import (block_extras, junction_shaping, loci_for,
@@ -340,9 +342,9 @@ def _source_exact_masks(raw, model, fixed, targets, groups, backgrounds, *, spec
 def _search_target_indices(path, targets):
     import polars as pl
     from ..aggregate.candidates import PMHC
-    from ..io.airr import _read_table
+    from ..io.airr import read_table
 
-    frame = _read_table(path)
+    frame = read_table(path)
     if set(PMHC) - set(frame.columns):
         raise ValueError("--search-targets requires epitope, mhc_a, mhc_b and mhc_class columns")
     frame = frame.select(pl.col(*PMHC).cast(pl.String))
@@ -811,7 +813,7 @@ def _paired_neighborhood_catalogues(raw, model, species):
 def _paired_neighborhood_components(queries, catalogues, context, *, arm, threads, exclude_exact,
                                     distance_options=None, target_indices=None, weaker=False):
     import numpy as np
-    from ..evalue.equal_tail import _eligible
+    from ..evalue.v_alleles import _eligible
 
     eligible = queries.with_row_index("_pair_row").filter(_eligible("ab", "native", 5))
     columns = max(max(fixed.height, targets.height) for fixed, targets, *_ in catalogues.values())
