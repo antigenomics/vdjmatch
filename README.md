@@ -25,13 +25,13 @@ queries and ambiguous rankings.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/antigenomics/vdjmatch/v1.7.1/algorithm-overview-dark.svg">
-    <source srcset="https://raw.githubusercontent.com/antigenomics/vdjmatch/v1.7.1/algorithm-overview.svg">
-    <img alt="VDJmatch workflow and scoring. Receptor annotation uses pair-relative VDJAM and inverse-rank neighbourhood evidence. Repertoire enrichment compares a target reference panel with matched mock panels." src="https://raw.githubusercontent.com/antigenomics/vdjmatch/v1.7.1/algorithm-overview.png" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/algorithm-overview-dark.svg">
+    <source srcset="https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/algorithm-overview.svg">
+    <img alt="VDJmatch workflow and scoring. Receptor annotation uses pair-relative VDJAM and inverse-rank neighbourhood evidence. Repertoire enrichment compares a target reference panel with matched mock panels." src="https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/algorithm-overview.png" width="100%">
   </picture>
 </p>
 
-[Open the full-size workflow diagram](https://raw.githubusercontent.com/antigenomics/vdjmatch/v1.7.1/algorithm-overview.png)
+[Open the full-size workflow diagram](https://raw.githubusercontent.com/antigenomics/vdjmatch/master/assets/algorithm-overview.png)
 
 ## Quick start
 
