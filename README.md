@@ -23,6 +23,14 @@ targets. It supports TRA, TRB and paired-chain receptors and preserves unsupport
 queries and ambiguous rankings.
 [VDJdb](https://github.com/antigenomics/vdjdb-db) · [Score and calibration](https://docs.isalgo.dev/vdjmatch/score-formalism.html)
 
+<a href="https://raw.githubusercontent.com/antigenomics/vdjmatch/v1.7.1/algorithm-overview.png">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="algorithm-overview-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="algorithm-overview.svg">
+  <img alt="VDJmatch workflow and scoring: receptor annotation uses pair-relative VDJAM and inverse-rank neighbourhood evidence. Repertoire enrichment compares a target reference panel with matched mock panels." src="https://raw.githubusercontent.com/antigenomics/vdjmatch/v1.7.1/algorithm-overview.png" width="100%">
+</picture>
+</a>
+
 ## Quick start
 
 ```sh
@@ -94,11 +102,22 @@ fit the bank.
 Use `match` or `Annotator` for fixed-scope candidate matching and for
 references with arbitrary labels.
 
-| Reference | Python | CLI |
-| --- | --- | --- |
-| Official vdjdb-db release | `Annotator.latest()` | `vdjmatch match queries.tsv` |
-| Your VDJdb-format table/archive | `Annotator.from_path("reference.tsv")` | `vdjmatch match queries.tsv --reference reference.tsv` |
-| Your labeled chains or pairs | `Annotator.from_labels(rows, locus="TRB")` | `vdjmatch match queries.tsv --reference labels.csv --reference-format labels --locus TRB` |
+- For the official VDJdb release, use `Annotator.latest()` in Python or
+  `vdjmatch match queries.tsv` at the command line.
+- For a local VDJdb-format table or archive, use
+  `Annotator.from_path` with `"reference.tsv"` or run:
+
+  ```sh
+  vdjmatch match queries.tsv --reference reference.tsv
+  ```
+
+- For a labeled reference, use `Annotator.from_labels(rows, locus="TRB")`
+  or run:
+
+  ```sh
+  vdjmatch match queries.tsv --reference labels.csv \
+    --reference-format labels --locus TRB
+  ```
 
 `--vdjdb` remains an alias for `--reference`. Ordinary queries retain exact matches.
 Use `--exclude-exact` only when explicitly evaluating a classifier or assessing
@@ -106,8 +125,8 @@ record reliability; it filters hits while retaining the complete reference model
 
 A simple single-chain reference needs `junction_aa,label` (or `epitope` instead of
 `label`). Supply `--locus TRA/TRB` or a reference `locus` column. For paired tables,
-use `junction_aa_alpha,junction_aa_beta,label` and add `--paired`; each reference row
-links its actual TRA/TRB pair. V/J, species and MHC metadata are optional. Missing
+use the columns `junction_aa_alpha`, `junction_aa_beta` and `label` and add
+`--paired`. Each reference row links its actual TRA/TRB pair. V/J, species and MHC metadata are optional. Missing
 query locus fields use the explicit hint or the reference's sole locus; supplied
 query metadata is retained. The sequences include conserved junction anchors.
 
@@ -129,14 +148,12 @@ complete Python example.
 
 ## Documentation
 
-| Need | Guide |
-| --- | --- |
-| Learn the workflow | [Getting started](https://docs.isalgo.dev/vdjmatch/tutorial.html) · [Rendered notebooks](https://docs.isalgo.dev/vdjmatch/notebooks.html) |
-| Annotate a cohort or use an offline reference | [How-to guides](https://docs.isalgo.dev/vdjmatch/how-to.html) · [Runnable examples](https://docs.isalgo.dev/vdjmatch/examples.html) |
-| Look up inputs, options and outputs | [CLI reference](https://docs.isalgo.dev/vdjmatch/cli.html) · [Python API](https://docs.isalgo.dev/vdjmatch/api.html) |
-| Understand methods and formulas | [Scoring](https://docs.isalgo.dev/vdjmatch/scoring.html) · [Evidence and calibration](https://docs.isalgo.dev/vdjmatch/explanation.html) |
-| Test repertoire enrichment | [Matching, nulls and count units](https://docs.isalgo.dev/vdjmatch/repertoire-method.html) |
-| Estimate precursor frequency | [Method](https://docs.isalgo.dev/vdjmatch/pgen.html) · [Experimental compendium](https://docs.isalgo.dev/vdjmatch/compendium.html) |
+- Learn the workflow in [Getting started](https://docs.isalgo.dev/vdjmatch/tutorial.html) and the [rendered notebooks](https://docs.isalgo.dev/vdjmatch/notebooks.html).
+- Annotate a cohort or use an offline reference with the [how-to guides](https://docs.isalgo.dev/vdjmatch/how-to.html) and [runnable examples](https://docs.isalgo.dev/vdjmatch/examples.html).
+- Look up inputs, options and outputs in the [CLI reference](https://docs.isalgo.dev/vdjmatch/cli.html) and [Python API](https://docs.isalgo.dev/vdjmatch/api.html).
+- Understand the [scoring formulas](https://docs.isalgo.dev/vdjmatch/scoring.html) and [evidence calibration](https://docs.isalgo.dev/vdjmatch/explanation.html).
+- Test repertoire enrichment using [matching, nulls and count units](https://docs.isalgo.dev/vdjmatch/repertoire-method.html).
+- Estimate precursor frequency with the [method guide](https://docs.isalgo.dev/vdjmatch/pgen.html) and [experimental compendium](https://docs.isalgo.dev/vdjmatch/compendium.html).
 
 The legacy Java/Groovy implementation remains on [`legacy-java`](https://github.com/antigenomics/vdjmatch/tree/legacy-java)
 and [Java tag 1.3.1](https://github.com/antigenomics/vdjmatch/tree/1.3.1), with

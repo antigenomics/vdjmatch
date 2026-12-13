@@ -16,6 +16,16 @@ vdjmatch
      </p>
    </div>
 
+.. image:: ../algorithm-overview.svg
+   :alt: VDJmatch workflow and scoring for receptor annotation and repertoire enrichment.
+   :width: 100%
+   :class: only-light
+
+.. image:: ../algorithm-overview-dark.svg
+   :alt: VDJmatch workflow and scoring for receptor annotation and repertoire enrichment.
+   :width: 100%
+   :class: only-dark
+
 Version |release|. Install the published package and annotate your AIRR table:
 
 .. code-block:: sh
