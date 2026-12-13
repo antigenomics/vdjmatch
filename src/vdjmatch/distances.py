@@ -10,12 +10,11 @@ import polars as pl
 from vdjtools.cores import kernel_threads
 
 from .config import DEFAULT_RULE, V_REGION_COPIES
-from .io.airr import _unique_id, read_table
+from .io.airr import _read_pair, _unique_id
 from .io.columns import junction_column
 from .match.score_rule import POSITION_WEIGHTINGS, deployed_scale
 from .match.v_loop_model import resolve_with_fallback
 from .runner.scoring import CHAINS, _distance_blocks, resolve_scoring_rule
-
 
 
 def receptor_distances(
@@ -138,11 +137,8 @@ def _pair_blocks(queries, reference, *, locus, species, id_col, reference_id_col
     if not np.isfinite(score_interface_weight) or score_interface_weight < 0:
         raise ValueError("score_interface_weight must be finite and nonnegative")
 
-    def table(source):
-        return source if isinstance(source, pl.DataFrame) else read_table(source)
-
-    q = table(queries)
-    r = q if reference is None else table(reference)
+    q, reference = _read_pair(queries, reference)
+    r = q if reference is None else reference
     query_ids = _ids(q, id_col)
     ref_ids = query_ids if reference is None and reference_id_col is None else _ids(r, reference_id_col)
     if q.is_empty() or r.is_empty():
@@ -155,7 +151,7 @@ def _pair_blocks(queries, reference, *, locus, species, id_col, reference_id_col
         species=species, locus=locus, chains=chains, matrix=score_matrix, regions=score_regions,
         mhc_class=score_mhc_class, weighting=score_position_weighting, interface_weight=score_interface_weight)
     query = _receptors(q, chains, context["model"], species, **columns)
-    fixed = query if reference is None else _receptors(r, chains, context["model"], species, **columns)
+    fixed = query if r is q else _receptors(r, chains, context["model"], species, **columns)
     # VDJAM uses the target scorer's exact divisor. Preserve the existing
     # multiplication order for the integer rearrangement table.
     if matrix != "vdjam":

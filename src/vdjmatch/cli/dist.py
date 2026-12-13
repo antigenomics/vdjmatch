@@ -42,12 +42,11 @@ def register(subparsers):
 
 def main(args):
     from ..distances import _pair_blocks
-    from ..io.airr import read_table
+    from ..io.airr import _read_pair
 
     if args.output.exists() or args.output.is_symlink():
         raise FileExistsError("dist requires a fresh output path")
-    queries = read_table(args.queries)
-    reference = read_table(args.reference) if args.reference is not None else None
+    queries, reference = _read_pair(args.queries, args.reference)
     n_ref = queries.height if reference is None else reference.height
     if not args.keep_unmatched and (queries.is_empty() or not n_ref):
         raise ValueError("dist needs a nonempty query and reference table")

@@ -72,11 +72,10 @@ target matrix. The old `--top-k` option has been removed.
 
 ```sh
 vdjmatch score queries.tsv --vdjdb reference.zip --species human --locus TRB --output-dir scores
-vdjmatch dist queries.tsv --reference catalogue.tsv --species human --locus TRB --radius 12 --output pairs.tsv
 ```
 
 Read `scores/base.npz` with `queries.tsv` and `targets.tsv` for its axes,
-and `maxima.tsv` for winners. In `dist`, a maximal substitution costs 4.
+and `maxima.tsv` for winners.
 Ordinary annotation retains exact hits. The [assay table](https://docs.isalgo.dev/vdjmatch/tutorial.html#assay-score-workflow)
 gives commands and hit masks for TCRvdb CD69, measured NLV and ELA/LLL/LLW. Analysis scripts compute precision–recall and macro recall.
 
@@ -101,14 +100,42 @@ For a small offline example, download the [examples directory](https://github.co
 
 ## Choose a command
 
-Use `annotate` for peptide–MHC calls, `score` for per-target scores, and
-`dist` for receptor distances under the same geometry. Use `match` for
+Use `annotate` for peptide–MHC calls, `score` for per-target scores, `dist` for
+receptor distances and `summarize` for coverage by sample. Use `match` for
 fixed-scope sequence search. Its default `--soft-v` weights single-chain and
 marginal evidence by aligned BLOSUM62 similarity. Use `--no-soft-v` to disable it.
 In the default receptor distance, the junction uses VDJAM and the templated
-V regions use BLOSUM62 scaled to the same maximum substitution cost. The `evidence`, `reference-*`, `repertoire-*`,
+V regions use BLOSUM62 scaled to the same maximum substitution cost of four
+distance units before weighting. The `evidence`, `reference-*`, `repertoire-*`,
 `bet` and calibration commands produce manuscript and repertoire-level outputs.
 See the [command reference](https://docs.isalgo.dev/vdjmatch/cli.html).
+
+## How much of each sample matches a panel?
+
+Install this checkout for the new neighborhood commands. For human TRB,
+give both tables a unique row `id`, `junction_aa` and `v_call`. In
+`sample_rows.tsv`, also supply `sample_id` and the read count `reads` for each
+receptor. This example keeps all pairs at distance zero.
+
+```sh
+vdjmatch dist panel.tsv --reference sample_rows.tsv --radius 0 \
+  --id-col id --reference-id-col id --output links.tsv
+vdjmatch summarize --edges links.tsv --queries panel.tsv --reference sample_rows.tsv \
+  --id-col id --reference-id-col id --count-col reads --output coverage.tsv
+```
+
+In `coverage.tsv`, `matched_fraction` divides reads on selected rows by all
+reads in that sample. A row selected by two panel receptors counts once.
+Samples with no links remain visible. For a different question, find each
+receptor's closest neighbors within one table using
+`vdjmatch dist panel.tsv --exclude-self --nearest 1 --id-col id --output nearest.tsv`.
+This keeps every tie and excludes only the query row itself.
+
+The [worked example](docs/distances.rst)
+creates both inputs and shows the Python equivalents `receptor_distances()`
+and `summarize_neighborhoods()`. Coverage describes the supplied links.
+Use the [paper replay guide](https://docs.isalgo.dev/vdjmatch/reproducing.html)
+for assay scoring, clustering and repertoire enrichment.
 
 ## Algorithm overview
 
@@ -209,7 +236,6 @@ complete Python example.
 ## Documentation
 
 - Explore [16,424 human TRB records](examples/gene_usage.ipynb) or [89 paired mouse receptors](examples/paired_neighbors.ipynb) from VDJdb.
-- From this checkout, use `vdjmatch dist --exclude-self --nearest 1` to keep all closest neighbors and `vdjmatch summarize` to count overlapping hits once per sample. See the [Python and CLI guide](docs/distances.rst).
 - Learn the workflow in [Getting started](https://docs.isalgo.dev/vdjmatch/tutorial.html) and the [rendered notebooks](https://docs.isalgo.dev/vdjmatch/notebooks.html).
 - Annotate a cohort or use an offline reference with the [how-to guides](https://docs.isalgo.dev/vdjmatch/how-to.html) and [runnable examples](https://docs.isalgo.dev/vdjmatch/examples.html).
 - Look up inputs, options and outputs in the [CLI reference](https://docs.isalgo.dev/vdjmatch/cli.html) and [Python API](https://docs.isalgo.dev/vdjmatch/api.html).

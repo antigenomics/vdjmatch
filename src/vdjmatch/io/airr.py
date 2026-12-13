@@ -46,6 +46,16 @@ def read_table(path: str | os.PathLike, *, columns=None) -> pl.DataFrame:
 _read_table = read_table
 
 
+def _read_pair(queries, reference):
+    """Reuse an explicit self-reference without changing its independent ID defaults."""
+    q = queries if isinstance(queries, pl.DataFrame) else read_table(queries)
+    if reference is None or isinstance(reference, pl.DataFrame):
+        return q, reference
+    if not isinstance(queries, pl.DataFrame) and os.fspath(queries) == os.fspath(reference):
+        return q, q
+    return q, read_table(reference)
+
+
 def _is_wide(raw):
     return any(c.lower() in columns.WIDE_SEQUENCES for c in raw.columns)
 

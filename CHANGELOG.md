@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Find neighbors with `receptor_distances` or `vdjmatch dist`. Retain ties,
+  filter self links and report unmatched queries. Repeated input paths now
+  share one read and one normalization while preserving both ID columns.
+- Count overlapping hits once per sample and query group with
+  `summarize_neighborhoods` or `vdjmatch summarize`. The notebook gallery
+  adds published human TRB and paired mouse receptor panels.
+
 - Scale templated BLOSUM62 penalties to the VDJAM junction ceiling. Correct
   human TRB retention and keep mouse TRB independent of human trimming data.
   Rebuild matched calibration banks before applying thresholds.

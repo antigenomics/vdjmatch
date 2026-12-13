@@ -64,6 +64,67 @@ archive with the original functional and calibration outputs. Its
 ``--primary-only --include-pgen`` mode checks the primary series without
 requiring private comparator predictions.
 
+Adding a neighborhood summary
+-----------------------------
+
+Keep :ref:`sample coverage <sample-coverage>` as a separate descriptive analysis. Run it
+with the current checkout in a fresh directory. Record the Git revision,
+software versions, input hashes, row identities, distance rule and filters.
+Save both commands alongside the tables. The functional replay revision
+predates these neighborhood options.
+
+* **Assay scoring.** Removing the diagonal with ``--exclude-self`` leaves
+  other rows with the same junction eligible. It cannot implement the
+  source-specific hit masks for Figure 4. Keep the assay's ``score`` recipe.
+* **Figure 4 maps.** Follow the separate projection recipe in the
+  manuscript's ``supplementary-data/assay-projections/README.md``.
+  It specifies VDJmatch 1.6.1 (revision ``46cacb4`` with the prior
+  resolver fix in ``e421a514``) and seqtree 1.5.1. For each graph key,
+  ``assay_neighbours.py`` places the key itself first, then exactly
+  14 other keys. It breaks boundary ties in lexical key order and counts
+  the omitted edges. The public ``nearest=14`` keeps every boundary tie
+  and can produce more than 14 neighbors.
+* **Clustering.** Preserve the graph and receptor roster for Figure 5.
+  Keep the explicit reference argument when a recipe supplies the same
+  cohort path twice. The current package reads it once and keeps the
+  independent query and reference ID defaults. A nearest-neighbor limit
+  can omit links that belong in a radius graph.
+* **Repertoire enrichment.** A fraction of reads covered by a panel has
+  no matched mock distribution. Keep the counting units and mock-panel
+  procedure for Figure 6.
+
+Example using the co-staining graph
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Which rows have a neighbor from each epitope group? From the output
+directory of a fresh panel clustering run, use its complete radius-48
+graph. The query labels enter only after the graph has been built.
+The separate ladder file uses row positions and a smaller radius.
+
+.. code-block:: python
+
+   from vdjmatch import summarize_neighborhoods
+   from vdjmatch.io import read_table
+   import polars as pl
+
+   cohort = read_table("panel-clustering/cohort.tsv")
+   edges = read_table("panel-clustering/edges.tsv")
+   others = edges.filter(pl.col("query") != pl.col("reference"))
+   coverage = summarize_neighborhoods(
+       others, cohort, cohort, id_col="receptor_id",
+       reference_id_col="receptor_id", group_col="epitope", sample_col=None,
+   )
+   assert coverage["n_queries"].sum() == cohort.height
+   assert (coverage["n_receptors"] == cohort.height).all()
+   print(coverage.select("query_group", "n_queries", "n_matched", "matched_fraction"))
+
+For each query group, ``n_matched`` counts distinct rows anywhere in
+the cohort reached by another row from that group. The denominator is
+the full cohort, including isolated rows. A receptor can be reached by
+multiple groups. These fractions describe the graph at its construction
+radius and do not estimate classification accuracy or cluster purity.
+The original edge table stays intact.
+
 Public reference helpers
 ------------------------
 

@@ -4,6 +4,12 @@ Release notes
 Unreleased
 ----------
 
+Use ``vdjmatch dist`` with a single table to search within it. Keep ties
+with ``--nearest``, omit the query row with ``--exclude-self`` and retain
+misses with ``--keep-unmatched``. The new ``vdjmatch summarize`` command
+counts overlapping matches once per group and sample. See :doc:`distances`
+for a worked example using both commands and their Python equivalents.
+
 Templated V positions now use BLOSUM62 penalties scaled to the junction
 ceiling. Human TRB retention uses the first allele per gene. Mouse TRB
 weighting uses positional informativeness alone. Rebuild calibration

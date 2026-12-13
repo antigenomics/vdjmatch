@@ -1,7 +1,7 @@
 """Count the union of receptor neighborhoods in each sample."""
 import polars as pl
 
-from ..io.airr import _unique_id, read_table
+from ..io.airr import _read_pair, _unique_id, read_table
 from ..io.columns import _integer_count
 
 
@@ -43,6 +43,7 @@ def summarize_neighborhoods(edges, queries, reference, *, id_col=None, reference
     once within a group, even when multiple queries select it. Without count_col
     each row has weight one. Zero total weight gives a null fraction.
     """
+    queries, reference = _read_pair(queries, reference)
     q = _population(queries, "query", id_col, group_col, "query_group")
     r = _population(reference, "reference", reference_id_col, sample_col, "sample_id", count_col)
     if count_col is None:

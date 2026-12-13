@@ -31,9 +31,6 @@ command searches within an edit budget.
 Use ``--vdjdb reference.zip`` to pin a release or
 ``--vdjdb reference.tsv`` for a compatible local table. Start with the
 synthetic inputs in :doc:`examples` or explore :doc:`published receptor data <notebooks>`.
-For distances within a sample or between two tables, start with
-:doc:`distances`. You can retain tied neighbors and count overlapping
-matches once per sample.
 
 .. raw:: html
 
@@ -66,6 +63,10 @@ Explore a worked example
 .. raw:: html
 
    <div class="proj-card-grid">
+     <a class="proj-card proj-card--wide" href="distances.html">
+       <h3>Find nearby receptors and measure sample coverage</h3>
+       <p>Keep tied neighbors, count each matched row once and retain samples with no hits in Python or the CLI.</p>
+     </a>
      <a class="proj-card" href="examples.html">
        <h3>Examples gallery</h3>
        <p>Run cohort annotation, compare exact-hit policies and check database presence.</p>

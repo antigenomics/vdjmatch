@@ -1,11 +1,15 @@
 Find nearby receptors
 =====================
 
-Use ``vdjmatch.receptor_distances`` to find neighbors within a repertoire or
-compare queries with a second table. Each output row identifies one query,
+Use :func:`vdjmatch.receptor_distances` to find neighbors within a repertoire or
+compare queries with a second table. Each link identifies one query,
 one reference and their distance. Smaller distances indicate more similar
 receptors under the chosen scoring rule. A distance alone cannot establish
 that two receptors recognize the same antigen.
+
+For these unreleased features, install the checkout with
+``python -m pip install .`` in an isolated environment. Run the Python
+blocks in order. The examples use synthetic inputs and need no downloads.
 
 Find the closest other row
 --------------------------
@@ -44,8 +48,11 @@ so its reference and distance are null. Omitting ``keep_unmatched`` drops
 that row from the output. Omitting ``radius`` lets row ``2`` find its closest
 neighbors at a positive distance.
 
-To run the same search from the shell, first save the example with
-``receptors.write_csv("receptors.tsv", separator="\t")``.
+To run the same search from the shell, first save the example in a fresh directory.
+
+.. code-block:: python
+
+   receptors.write_csv("receptors.tsv", separator="\t")
 
 .. code-block:: sh
 
@@ -73,7 +80,9 @@ The two axes have independent IDs. Each defaults to its zero-based row
 position. Named IDs must be unique and nonempty within each table. With
 one table, ``id_col`` labels both axes by default. Only a one-table search
 can use ``exclude_self``, which removes the diagonal by row position.
-Supplying the same file twice still requests a two-table search.
+Supplying the same path twice reads the table once but still requests a
+two-table search. In that case, specify both ID options to label both axes
+with the same column.
 
 Choose inputs and limits
 ------------------------
@@ -99,8 +108,10 @@ Choose inputs and limits
   ``--reference`` and ``--reference-id-col``. Filters limit output size while
   the scorer still evaluates the query and reference pairs in blocks.
 
+.. _sample-coverage:
+
 Count overlapping matches by sample
-------------------------------------
+-----------------------------------
 
 Suppose the first two repeated receptors form a query panel. A reference
 row can match both queries. To measure how many reads those rows represent,
@@ -119,13 +130,53 @@ count the union within each sample. Use the same ID columns in both steps.
    coverage = summarize_neighborhoods(
        links, panel, samples, id_col="id", reference_id_col="id", count_col="reads",
    )
-   assert coverage.select("sample_id", "n_matched", "matched_count", "total_count").rows() == [
-       ("a", 3, 10, 10), ("b", 0, 0, 11),
+   assert coverage.select(
+       "sample_id", "n_matched", "matched_count", "total_count", "matched_fraction"
+   ).rows() == [
+       ("a", 3, 10, 10, 1.0), ("b", 0, 0, 11, 0.0),
    ]
 
-Sample a has six links from two queries to three rows. Those three rows
-represent ten reads once combined. Sample b contributes all eleven of
-its reads to the denominator even though no query selected its receptor.
+Sample a has six links from two queries to three rows. The three rows
+account for 10 of 10 reads. Sample b has no links and retains its full
+denominator of 11 reads.
+
+Run the same analysis from the shell
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Save both original tables in the same directory. The reference here contains
+one row per receptor observation across all samples. A file listing sample
+paths cannot supply these rows.
+
+.. code-block:: python
+
+   panel.write_csv("panel.tsv", separator="\t")
+   samples.write_csv("sample_rows.tsv", separator="\t")
+
+In that directory, run the two commands with the same IDs in both steps.
+
+.. code-block:: sh
+
+   vdjmatch dist panel.tsv --reference sample_rows.tsv --radius 0 \
+     --id-col id --reference-id-col id --output links.tsv
+   vdjmatch summarize --edges links.tsv --queries panel.tsv --reference sample_rows.tsv \
+     --id-col id --reference-id-col id --count-col reads --output coverage.tsv
+
+Read ``coverage.tsv`` using the fields below. The panel belongs on the
+query side because the reference rows define each sample's denominator.
+Use ``--group-col`` for a panel label in the query table. Omit
+``--count-col`` to measure the fraction of receptor rows instead of reads.
+
+Choose the links to count
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For coverage within a specified radius, retain **all** links within it.
+``--nearest`` ranks across the entire reference before grouping by sample.
+A closer receptor in one sample can therefore displace a link in another.
+Use this option only when you want to count the nearest selections.
+
+The summary measures coverage. For enrichment against matched panels,
+see :doc:`repertoire-method`. For the assay hit rules and clustering inputs,
+see :doc:`reproducing`.
 
 .. list-table:: Reading a summary row
    :header-rows: 1

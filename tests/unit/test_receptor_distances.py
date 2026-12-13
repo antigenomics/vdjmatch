@@ -4,7 +4,8 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from vdjmatch import distances
+from vdjmatch import distances, summarize_neighborhoods
+from vdjmatch.io import airr
 from vdjmatch.cli.__main__ import main
 from vdjmatch.distances import receptor_distances
 
@@ -91,3 +92,25 @@ def test_failed_stream_leaves_no_partial_file(receptors, tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         main(["dist", str(source), "--output", str(out)])
     assert not out.exists()
+
+
+def test_explicit_self_search_reuses_input_and_preserves_axis_ids(receptors, tmp_path, monkeypatch):
+    source = tmp_path / "cohort.tsv"
+    receptors.write_csv(source, separator="\t")
+    expected = receptor_distances(receptors, receptors.clone(), id_col="id", radius=48)
+    assert expected["reference"].dtype.is_integer()
+    assert expected.filter(pl.col("distance") == 0).height == 10  # four self hits and six duplicates
+
+    from unittest.mock import Mock
+    read = Mock(wraps=airr.read_table)
+    normalize = Mock(wraps=distances._receptors)
+    monkeypatch.setattr(airr, "read_table", read)
+    monkeypatch.setattr(distances, "_receptors", normalize)
+    out = tmp_path / "edges.tsv"
+    assert main(["dist", str(source), "--reference", str(source), "--id-col", "id",
+                 "--radius", "48", "--output", str(out)]) == 0
+    assert out.read_bytes() == expected.write_csv(separator="\t").encode()
+    assert read.call_count == normalize.call_count == 1
+    summary = summarize_neighborhoods(expected, source, source, id_col="id", sample_col=None)
+    assert summary["n_matched"].item() == receptors.height
+    assert read.call_count == 2  # one read per analysis, including the summary

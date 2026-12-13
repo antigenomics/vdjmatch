@@ -4,6 +4,8 @@ Command-line interface
 Use ``vdjmatch annotate --help`` for ordinary VDJmatch annotation and
 ``vdjmatch COMMAND --help`` for options specific to another command.
 Start with :ref:`cli-annotate` for the query and reference input contract.
+For receptor neighborhoods, follow :ref:`sample-coverage` to connect
+``vdjmatch dist`` with ``vdjmatch summarize``.
 
 Use ``blast``, ``calibrate-ordered-calls`` and ``apply-call-calibration``
 for the ordered null-tail workflow. ``calibrate-calls`` selects the most
@@ -2965,6 +2967,29 @@ The following scoring-rule options are shared by ``dist`` and ``score``.
 ``--score-matrix``, ``--score-regions``, ``--score-position-weighting`` and
 ``--score-interface-weight``.
 
+vdjmatch summarize
+------------------
+
+Count neighborhoods across samples using an edge table from ``vdjmatch dist``.
+Supply the original query and reference populations to preserve groups
+with no hits and the full denominator for each sample. For a one-table
+search, pass the same file to both options. If the search used only
+``--id-col``, set both ``--id-col`` and ``--reference-id-col`` to that column
+when summarizing a one-table search.
+
+.. code-block:: sh
+
+   vdjmatch summarize --edges pairs.tsv --queries queries.tsv --reference catalogue.tsv \
+     --id-col clone_id --reference-id-col reference_key --group-col panel \
+     --sample-col sample_id --count-col duplicate_count --output coverage.tsv
+
+Each query group and sample contributes one row. Omit ``--group-col`` for
+one panel containing all queries. The sample column defaults to ``sample_id``.
+Omit ``--count-col`` to count each reference row once. The result uses the
+pairs supplied. With ``--nearest``, selection happens across the entire
+reference before grouping by sample. For all matches within a radius, use
+``--radius`` alone. See :ref:`sample-coverage` for a complete example.
+
 Complete subcommand inventory
 -----------------------------
 
@@ -3239,26 +3264,6 @@ cdr12-fmu --score-position-weighting auto`` names that same rule explicitly, for
 a replay that wants it on the record. Calibrate the resulting scores against a
 null scored with the same rule: a null directory built under a different one is
 refused rather than applied.
-
-vdjmatch summarize
-------------------
-
-Count neighborhoods across samples using an edge table from ``vdjmatch dist``.
-Provide both original tables and repeat the ID options from the search.
-This preserves empty groups and the full reference denominator.
-
-.. code-block:: sh
-
-   vdjmatch summarize --edges pairs.tsv --queries queries.tsv --reference catalogue.tsv \
-     --id-col clone_id --reference-id-col reference_key --group-col panel \
-     --sample-col sample_id --count-col duplicate_count --output coverage.tsv
-
-Each query group and sample contributes one row. Omit ``--group-col`` for
-one panel containing all queries. The sample column defaults to ``sample_id``.
-Omit ``--count-col`` to count each reference row once. The result uses the
-pairs supplied, so a nearest-only table reports selection as a nearest
-neighbor, not every pair within a radius. See :doc:`distances` for column
-definitions and the distinction between links and selected rows.
 
 ``vdjmatch cluster``
 --------------------
