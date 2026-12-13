@@ -131,7 +131,7 @@ receptor's closest neighbors within one table using
 `vdjmatch dist panel.tsv --exclude-self --nearest 1 --id-col id --output nearest.tsv`.
 This keeps every tie and excludes only the query row itself.
 
-The [worked example](docs/distances.rst)
+The [worked example](https://docs.isalgo.dev/vdjmatch/distances.html)
 creates both inputs and shows the Python equivalents `receptor_distances()`
 and `summarize_neighborhoods()`. Coverage describes the supplied links.
 Use the [paper replay guide](https://docs.isalgo.dev/vdjmatch/reproducing.html)
@@ -235,7 +235,7 @@ complete Python example.
 
 ## Documentation
 
-- Explore [16,424 human TRB records](examples/gene_usage.ipynb) or [89 paired mouse receptors](examples/paired_neighbors.ipynb) from VDJdb.
+- Explore [16,424 human TRB records](https://docs.isalgo.dev/vdjmatch/notebooks/gene_usage.html) or [89 paired mouse receptors](https://docs.isalgo.dev/vdjmatch/notebooks/paired_neighbors.html) from VDJdb.
 - Learn the workflow in [Getting started](https://docs.isalgo.dev/vdjmatch/tutorial.html) and the [rendered notebooks](https://docs.isalgo.dev/vdjmatch/notebooks.html).
 - Annotate a cohort or use an offline reference with the [how-to guides](https://docs.isalgo.dev/vdjmatch/how-to.html) and [runnable examples](https://docs.isalgo.dev/vdjmatch/examples.html).
 - Look up inputs, options and outputs in the [CLI reference](https://docs.isalgo.dev/vdjmatch/cli.html) and [Python API](https://docs.isalgo.dev/vdjmatch/api.html).
