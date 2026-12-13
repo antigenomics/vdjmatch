@@ -7,7 +7,7 @@ description: Use for VDJmatch analysis of human or mouse TCRs, including VDJdb o
 
 Choose the output the user needs before choosing the command. Check
 `vdjmatch --version` and the installed command's help. The neighborhood
-API and `summarize` require a checkout or release that includes them.
+API and `summarize` require VDJmatch 1.8.0 or later.
 
 | Question | Entry point | Unit of the result |
 | --- | --- | --- |

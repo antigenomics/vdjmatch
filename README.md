@@ -39,9 +39,9 @@ python -m pip install vdjmatch
 vdjmatch annotate sample.tsv -o annotation
 ```
 
-The command above installs the published release. To use the changes listed
-under [Unreleased](CHANGELOG.md#unreleased), run `python -m pip install .` from
-this checkout in an isolated environment.
+To upgrade an existing installation, run `python -m pip install --upgrade vdjmatch`.
+See the [release notes](https://docs.isalgo.dev/vdjmatch/releases.html) for
+changes to scoring and calibration.
 
 Native Windows is supported without WSL using the same pip installation.
 Source builds of the native dependencies require Microsoft C++ Build Tools.
@@ -112,7 +112,7 @@ See the [command reference](https://docs.isalgo.dev/vdjmatch/cli.html).
 
 ## How much of each sample matches a panel?
 
-Install this checkout for the new neighborhood commands. For human TRB,
+The neighborhood commands require VDJmatch 1.8.0 or later. For human TRB,
 give both tables a unique row `id`, `junction_aa` and `v_call`. In
 `sample_rows.tsv`, also supply `sample_id` and the read count `reads` for each
 receptor. This example keeps all pairs at distance zero.

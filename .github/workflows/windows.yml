@@ -58,6 +58,8 @@ jobs:
         run: |
           python -c "import vdjtools, pytest; raise SystemExit(pytest.main(['tests/unit/test_api_runtime.py::test_public_default_uses_allocation_and_preserves_serial_calls', '-q']))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pytest tests/unit/test_receptor_distances.py tests/unit/test_neighborhood_summary.py -q
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python examples/labeled_references.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           vdjmatch annotate examples/inputs/paired.tsv --locus paired --vdjdb examples/inputs/reference.tsv --threads 2 --output-prefix windows-paired

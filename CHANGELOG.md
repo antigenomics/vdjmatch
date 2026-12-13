@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0 — 13 December 2026
 
 - Find neighbors with `receptor_distances` or `vdjmatch dist`. Retain ties,
   filter self links and report unmatched queries. Repeated input paths now

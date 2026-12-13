@@ -23,8 +23,7 @@ Version |release|. Install the published package and annotate your AIRR table:
    python -m pip install vdjmatch
    vdjmatch annotate sample.tsv --threads 4 -o annotation
 
-For unreleased changes, install the checkout with ``python -m pip install .``.
-The command fetches the pinned VDJdb release on first use. Open
+``vdjmatch annotate`` fetches the pinned VDJdb release on first use. Open
 ``annotation.selection.tsv`` for ranked peptide–MHC evidence and
 ``annotation.queries.tsv`` for input dispositions. The separate ``match``
 command searches within an edit budget.

@@ -1,8 +1,8 @@
 Release notes
 =============
 
-Unreleased
-----------
+1.8.0
+-----
 
 Use ``vdjmatch dist`` with a single table to search within it. Keep ties
 with ``--nearest``, omit the query row with ``--exclude-self`` and retain

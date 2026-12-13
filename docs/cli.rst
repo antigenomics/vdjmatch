@@ -38,7 +38,7 @@ release an unpinned run resolves.
 .. code-block:: text
 
    $ vdjmatch --version
-   vdjmatch 1.7.2
+   vdjmatch 1.8.0
      seqtree 1.5.2
      vdjtools 5.10.0
      arda-mapper 2.38.8

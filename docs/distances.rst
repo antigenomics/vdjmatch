@@ -7,8 +7,8 @@ one reference and their distance. Smaller distances indicate more similar
 receptors under the chosen scoring rule. A distance alone cannot establish
 that two receptors recognize the same antigen.
 
-For these unreleased features, install the checkout with
-``python -m pip install .`` in an isolated environment. Run the Python
+Install VDJmatch 1.8.0 or later with
+``python -m pip install "vdjmatch>=1.8.0"`` in an isolated environment. Run the Python
 blocks in order. The examples use synthetic inputs and need no downloads.
 
 Find the closest other row
