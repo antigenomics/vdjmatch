@@ -2,7 +2,7 @@
 from pathlib import Path
 
 
-from . import cpu_budget
+from . import cpu_budget, export_tables
 
 def register(subparsers):
     p=subparsers.add_parser('paired-labels',help=__doc__)
@@ -58,10 +58,7 @@ def main(a):
     calls,scores=paired_labels(compact,selection,species=species)
     if identities!={str(p):sha256(p) for p in paths} or sources!={str(p):sha256(p) for p in source_paths}:
         raise ValueError('paired label inputs or source changed during reduction')
-    prefix.parent.mkdir(parents=True,exist_ok=True)
-    outputs={}
-    for kind,frame in [('calls',calls),('scores',scores)]:
-        path=Path(str(prefix)+'.'+kind+'.tsv');frame.write_csv(path,separator='\t');outputs[path.name]=sha256(path)
+    outputs = export_tables(prefix, [('calls.tsv', calls), ('scores.tsv', scores)])
     Path(str(prefix)+'.manifest.json').write_text(json.dumps(dict(inputs=identities,source_sha256=sources,tables=outputs,
         species=species,definition='positive finite linked axis: all linked maximum peptides; otherwise union of all alpha/beta maximum peptides; no supported axis: explicit no-support',
         scorer='stem4_linked_first',score_kind='selected decision indicator only: 1 for selected labels, null for no support; not continuous AP/ROC evidence or probability',

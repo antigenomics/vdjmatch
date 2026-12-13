@@ -1,4 +1,4 @@
-"""Shared command-line argument conversion."""
+"""Shared command-line arguments and table handling."""
 
 
 def cpu_budget(value):
@@ -31,3 +31,19 @@ def repertoire_inputs(path, groups=()):
     if len(set(paths)) != len(paths):
         raise ValueError("each raw repertoire path must appear once")
     return path, frame, paths
+
+
+def export_tables(prefix, tables):
+    """Write named CLI tables and return the filename-to-digest manifest entries."""
+    from ..db.cache import sha256
+
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    outputs = {}
+    for suffix, frame in tables:
+        path = prefix.with_name(f"{prefix.name}.{suffix}")
+        if path.suffix == ".parquet":
+            frame.write_parquet(path)
+        else:
+            frame.write_csv(path, separator="\t")
+        outputs[path.name] = sha256(path)
+    return outputs

@@ -133,6 +133,7 @@ def main(a):
     import time
     import polars as pl
     from .. import db
+    from . import export_tables
     from ..db.cache import sha256
     from ..evalue.control import _organism
     from ..runner.annotation import _validate_output_paths
@@ -167,12 +168,9 @@ def main(a):
         raw = db.load(a.vdjdb, species=species, epitope=a.epitope)
     selected = raw.filter(valid_junctions(a.reference_population), pl.col("gene").is_in(["TRA", "TRB"]))
     tables = pairing_tables(selected, *frames)
-    prefix.parent.mkdir(parents=True, exist_ok=True)
-    outputs = {}
-    for suffix, frame in tables.items():
-        path = Path(str(prefix)+suffix)
-        frame.with_columns(pl.lit(a.geometry).alias('geometry')).write_csv(path, separator='\t')
-        outputs[path.name] = sha256(path)
+    outputs = export_tables(prefix, (
+        (suffix.removeprefix('.'), frame.with_columns(pl.lit(a.geometry).alias('geometry')))
+        for suffix, frame in tables.items()))
     manifest = dict(reference=provenance, species=species, epitope=a.epitope,
         reference_population=a.reference_population, geometry=a.geometry, communities=identities,
         input_chain_records=raw.height, selected_chain_records=selected.height,

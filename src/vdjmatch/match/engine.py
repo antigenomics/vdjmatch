@@ -103,36 +103,8 @@ class VdjdbIndex:
 
     def empty_hits(self, query_id_type=pl.UInt32, *, align=False, region_aware=False):
         """Typed empty evidence with the same reference metadata columns as ordinary hits."""
-        out = _empty_hits(query_id_type)
-        if self._by_gene:
-            records = next(iter(self._by_gene.values()))[2]
-            mapping = {"cdr3": "db_cdr3", "v": "db_v", "j": "db_j"}
-            for c, dtype in records.schema.items():
-                name = mapping.get(c, c)
-                if name in {
-                    "query_id",
-                    "query_cdr3",
-                    "query_v",
-                    "query_j",
-                    "query_locus",
-                    "count",
-                    "score",
-                    "n_subs",
-                    "n_ins",
-                    "n_dels",
-                    "qi",
-                    "ref_id",
-                }:
-                    name = "db_metadata_" + c
-                out = out.with_columns(pl.lit(None, dtype=dtype).alias(name))
-        if align or region_aware:
-            out = out.with_columns(
-                pl.lit(None, dtype=pl.String).alias("cigar"),
-                pl.lit(None, dtype=pl.String).alias("match"),
-            )
-        if region_aware:
-            out = out.with_columns(pl.lit(None, dtype=pl.Float64).alias("region_score"))
-        return out
+        records = next(iter(self._by_gene.values()))[2] if self._by_gene else None
+        return _empty_hits(query_id_type, records, align=align, region_aware=region_aware)
 
     def annotate(
         self,
@@ -179,21 +151,10 @@ class VdjdbIndex:
             q = q.with_row_index("query_id")
         if q["query_id"].null_count() or q["query_id"].n_unique() != q.height:
             raise ValueError("query_id must be unique and non-null within a batch")
-        for c, dtype, value in [
-            ("v", pl.String, None),
-            ("j", pl.String, None),
-            ("count", pl.Int64, 1),
-            ("locus", pl.String, gene),
-            ("sequence_id", pl.String, None),
-            ("pair_id", pl.String, None),
-        ]:
-            if c not in q.columns:
-                q = q.with_columns(pl.lit(value, dtype=dtype).alias(c))
+        template = self.empty_hits(q.schema["query_id"], align=align, region_aware=region_aware)
         g = self._by_gene.get(gene)
         if g is None or q.height == 0:
-            return self.empty_hits(
-                q.schema["query_id"], align=align, region_aware=region_aware
-            )
+            return template
         idx, uc, records = g
         if consumer is not None and not callable(getattr(idx, 'search_batch_consume', None)):
             raise RuntimeError('bounded hit consumption requires seqtree Index.search_batch_consume; rebuild/install the current native source')
@@ -220,9 +181,7 @@ class VdjdbIndex:
             & pl.col("cdr3").str.contains(AA_PATTERN)
         ).with_row_index("qi")
         if q.height == 0:
-            return self.empty_hits(
-                q.schema["query_id"], align=align, region_aware=region_aware
-            )
+            return template
         if progress:
             import sys
 
@@ -236,34 +195,26 @@ class VdjdbIndex:
             if consumer is None else None)
         if progress and consumer is None:
             print(f"{gene}: native search complete", file=sys.stderr)
+        # Reuse the same metadata for each block of expanded native hits.
+        fields = set(q.columns)
+
+        def field(name):
+            if name == "count":
+                return pl.col(name) if name in fields else pl.lit(1, dtype=pl.Int64).alias(name)
+            value = pl.col(name) if name in fields else pl.lit(gene if name == "locus" else None, dtype=pl.String)
+            return value.alias("query_" + name)
+
+        metadata = q.select("qi", "query_id", *(field(c) for c in _QUERY_FIELDS))
+
         def expanded(flat):
             if isinstance(flat, pl.DataFrame):
                 hits = flat
             elif flat:
                 hits = pl.DataFrame(flat, schema=_HIT_SCHEMA, orient="row")
             else:
-                return self.empty_hits(
-                    q.schema["query_id"], align=align, region_aware=region_aware
-                )
+                return template
             hits = hits.join(uc, on="ref_id")
-            hits = hits.join(
-                q.select(
-                    "qi",
-                    "query_id",
-                    pl.col("cdr3").alias("query_cdr3"),
-                    pl.col("v").alias("query_v"),
-                    pl.col("j").alias("query_j"),
-                    pl.col("locus").alias("query_locus"),
-                    "count",
-                    *[
-                        pl.col(c).alias("query_" + c)
-                        for c in ("sequence_id", "pair_id")
-                        if c in q.columns
-                    ],
-                ),
-                on="qi",
-                validate="m:1",
-            )
+            hits = hits.join(metadata, on="qi", validate="m:1")
             if exclude_exact and consumer is not None:
                 hits = hits.filter(pl.col('query_cdr3') != pl.col('cdr3'))
             # Align sequence pairs before many-record expansion. No repeated work per observation.
@@ -298,11 +249,8 @@ class VdjdbIndex:
                     nulls_equal=True,
                     validate="m:1",
                 )
-            shared = (set(hits.columns) & set(records.columns)) - {"cdr3"}
-            record_rows = records.rename({c: f"db_metadata_{c}" for c in shared})
-            hits = hits.join(record_rows, on="cdr3").rename(
-                {"cdr3": "db_cdr3", "v": "db_v", "j": "db_j"}
-            )
+            record_rows = records.rename(_metadata_names(records.columns, hits.columns))
+            hits = hits.join(record_rows, on="cdr3").rename(_DB_NAMES)
             if match_v:
                 hits = hits.filter(_genefam(pl.col("db_v")) == _genefam(pl.col("query_v")))
             if match_j:
@@ -310,9 +258,6 @@ class VdjdbIndex:
             out = hits.drop("qi", "ref_id").sort(["query_id", "score", "db_cdr3"])
             if _candidate_only:
                 return out
-            template = self.empty_hits(
-                q.schema["query_id"], align=align, region_aware=region_aware
-            )
             return out.select(
                 *[pl.col(c).cast(dtype) for c, dtype in template.schema.items()],
                 *[pl.col(c) for c in out.columns if c not in template.columns],
@@ -355,7 +300,7 @@ class VdjdbIndex:
             flush()
             if progress:
                 print(f"{gene}: native search complete", file=sys.stderr)
-            return self.empty_hits(q.schema['query_id'], align=align, region_aware=region_aware)
+            return template
         flat = [
             (qi, h.ref_id, h.score, h.n_subs, h.n_ins, h.n_dels)
             for qi, hl in enumerate(res)
@@ -365,39 +310,29 @@ class VdjdbIndex:
         return expanded(flat)
 
 
+_QUERY_FIELDS = ("cdr3", "v", "j", "locus", "count", "sequence_id", "pair_id")
+_DB_NAMES = {"cdr3": "db_cdr3", "v": "db_v", "j": "db_j"}
 
-def _empty_hits(query_id_type=pl.UInt32) -> pl.DataFrame:
-    strings = [
-        "query_cdr3",
-        "query_v",
-        "query_j",
-        "query_locus",
-        "query_sequence_id",
-        "query_pair_id",
-        "db_cdr3",
-        "db_v",
-        "db_j",
-        "epitope",
-        "mhc_a",
-        "mhc_b",
-        "mhc_class",
-        "antigen_gene",
-        "antigen_species",
-        "reference_id",
-        "record_id",
-        "gene",
-        "species",
-    ]
-    return pl.DataFrame(
-        schema={
-            **{c: pl.String for c in strings},
-            "query_id": query_id_type,
-            "count": pl.Int64,
-            "vdjdb_score": pl.Int64,
-            "complex_id": pl.Int64,
-            "score": pl.Int32,
-            "n_subs": pl.UInt16,
-            "n_ins": pl.UInt16,
-            "n_dels": pl.UInt16,
-        }
-    )
+
+def _metadata_names(columns, occupied):
+    return {c: f"db_metadata_{c}" for c in set(columns).intersection(occupied) - {"cdr3"}}
+
+
+def _empty_hits(query_id_type=pl.UInt32, records=None, *, align=False, region_aware=False):
+    query = dict.fromkeys(("query_" + c for c in _QUERY_FIELDS if c != "count"), pl.String)
+    reference = dict.fromkeys((*_DB_NAMES.values(), "epitope", "mhc_a", "mhc_b", "mhc_class",
+                               "antigen_gene", "antigen_species", "reference_id", "record_id",
+                               "gene", "species"), pl.String)
+    scores = dict(_HIT_SCHEMA[2:])
+    alignment = {}
+    if align or region_aware:
+        alignment.update(cigar=pl.String, match=pl.String)
+    if region_aware:
+        alignment["region_score"] = pl.Float64
+    fields = {**query, **reference, "query_id": query_id_type, "count": pl.Int64,
+              "vdjdb_score": pl.Int64, "complex_id": pl.Int64, **scores}
+    if records is not None:
+        names = _metadata_names(records.columns, (*query, "query_id", "count", "qi", "ref_id", *scores, *alignment))
+        names.update(_DB_NAMES)
+        fields.update((names.get(c, c), dtype) for c, dtype in records.schema.items())
+    return pl.DataFrame(schema=fields | alignment)

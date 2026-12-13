@@ -91,7 +91,7 @@ def main(a):
     from ..aggregate.bet import reference_enrichment
     from ..reference import pgen_model_identity
     from ..evalue.mock_reference import compute_pgen, load_pgen_features
-    from . import repertoire_inputs
+    from . import export_tables, repertoire_inputs
     from ..runner.annotation import _validate_output_paths
     from .bet import _repertoire_strata
 
@@ -116,14 +116,13 @@ def main(a):
     prefix=_validate_output_paths(a.output_prefix,[str(p) for p in inputs])
     suffixes=['summary.tsv','mocks.parquet','hits.tsv','ingestion.tsv','reference-audit.tsv','manifest.json']
     if any(Path(str(prefix)+'.'+s).exists() for s in suffixes):raise FileExistsError('fresh output files must not exist')
-    from ..db.cache import file_digests, sha256
-    def identities():return {str(p):db.provenance(p) if p.is_dir() else sha256(p) for p in inputs}
+    from ..db.cache import file_digests
     from ..provenance import seqtree_native
     seq_native = seqtree_native()
     from ..provenance import vdjtools_binary
     import vdjtools.sc.pair as pair_support
     source_files=[*Path(__file__).resolve().parents[1].rglob('*.py'),Path(seq_native.__file__),vdjtools_binary(),Path(pair_support.__file__)]
-    before,source_before=identities(),file_digests(source_files)
+    before,source_before=db.input_identities(inputs),file_digests(source_files)
     models={locus:pgen_model_identity(a.species,locus,source=a.model_source) for locus in loci}
     reference=db.load(inputs[1],species=VDJDB_SPECIES[a.species])
     population = a.reference_population
@@ -191,17 +190,16 @@ def main(a):
             summary=summary.with_columns(((pl.col('q_'+endpoint)<a.fdr_alpha)&(pl.col('excess_'+endpoint)>0)).alias('significant_bh'+suffix))
         if a.significance in ('nominal','both'):
             summary=summary.with_columns(((pl.col('p_'+endpoint)<a.nominal_alpha)&(pl.col('excess_'+endpoint)>0)).alias('significant_nominal'+suffix))
-    after,source_after=identities(),file_digests(source_files)
+    after,source_after=db.input_identities(inputs),file_digests(source_files)
     if before!=after or source_before!=source_after or models!={locus:pgen_model_identity(a.species,locus,source=a.model_source) for locus in loci}:
         raise ValueError('raw inputs, model or software changed during the run')
-    prefix.parent.mkdir(parents=True,exist_ok=True);outputs={}
-    for suffix,table in [('summary.tsv',summary),('mocks.parquet',pl.concat(mocks)),('hits.tsv',pl.concat(hits)),('reference-audit.tsv',pl.concat(audits))]:
-        table=table.join(inventory,on='group_id',validate='m:1').drop('group_id')
-        path=Path(str(prefix)+'.'+suffix)
-        if suffix.endswith('parquet'):table.write_parquet(path)
-        else:table.write_csv(path,separator='\t')
-        outputs[path.name]=sha256(path)
-    path=Path(str(prefix)+'.ingestion.tsv');pl.DataFrame(reports,infer_schema_length=None).write_csv(path,separator='\t');outputs[path.name]=sha256(path)
+    def tables():
+        for suffix, table in [('summary.tsv', summary), ('mocks.parquet', pl.concat(mocks)),
+                              ('hits.tsv', pl.concat(hits)), ('reference-audit.tsv', pl.concat(audits))]:
+            yield suffix, table.join(inventory, on='group_id', validate='m:1').drop('group_id')
+        yield 'ingestion.tsv', pl.DataFrame(reports, infer_schema_length=None)
+
+    outputs = export_tables(prefix, tables())
     Path(str(prefix)+'.manifest.json').write_text(json.dumps(dict(null='reference',mock_policy=a.mock_policy,inputs=before,inputs_frozen=True,source=source_before,source_frozen=True,
         models=models,prepared_pgen=prepared,software={n:version(n) for n in ['vdjmatch','vdjtools','seqtree','polars','numpy','scipy']},
         options=vars(a)|{'func':a.func.__name__},reference_population=population,counting_unit='unique receptor identity',

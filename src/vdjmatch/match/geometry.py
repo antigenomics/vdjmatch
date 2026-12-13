@@ -721,7 +721,7 @@ def shortlist_audit_batch(queries,references,query_v,reference_v,*,radius=None,s
 
     The default radius is 22.5 times the selected matrix substitution scale.
     Native units, eligibility and full-junction hit filtering match total counts.
-    No K cap. Older native backends retain a bounded sparse retrieval fallback.
+    No K cap. The native reducer does not materialize the shortlist.
     This audits uniform single-chain retrieval, not annotation confidence.
     """
     v_loop_distances = _v_region_context(v_regions, v_loop_distances, species, alphabet, matrix)
@@ -729,56 +729,27 @@ def shortlist_audit_batch(queries,references,query_v,reference_v,*,radius=None,s
         radius=22.5*distance_units(_prepared_costs(alphabet,matrix,v_loop_distances))[0]
     import time
     import inspect
-    streaming=hasattr(gapblock,'group_audit_batch')
-    for name in (['group_audit_batch'] if streaming else ['count_batch','ball_batch']):
-        required={'position_weights_by_length','group_distances'}
-        native=getattr(gapblock,'_gapblock_'+name,None)
-        if (not required <= set(inspect.signature(getattr(gapblock,name)).parameters) or
-                any(k not in (getattr(native,'__doc__',None) or '') for k in required)):
-            raise RuntimeError('shortlist audit requires Python/native positional and grouped audit support')
+    audit = getattr(gapblock, 'group_audit_batch', None)
+    native = getattr(gapblock, '_gapblock_group_audit_batch', None)
+    required = {'position_weights_by_length', 'group_distances'}
+    if (not callable(audit) or not required <= inspect.signature(audit).parameters.keys() or
+            any(k not in (getattr(native, '__doc__', None) or '') for k in required)):
+        raise RuntimeError('shortlist audit requires Python/native positional and grouped audit support')
     if isinstance(radius,bool) or not isinstance(radius,(int,float)) or not np.isfinite(radius) or radius<0:
         raise ValueError('radius must be finite and nonnegative')
     bound=distance_cutoff(radius)
     q,r,options=_total_distance_options(queries,references,query_v,reference_v,
         species,threads,ctrim,'uniform',alphabet=alphabet,stem_depth=stem_depth,stem_weight=stem_weight,matrix=matrix,v_loop_distances=v_loop_distances)
-    if streaming:
-        start=time.perf_counter()
-        before,after,nearest=gapblock.group_audit_batch(q,r,[bound]*len(q),
-            exclude_exact=exclude_exact,**options)
-        reduced=time.perf_counter()
-        return {'cdr3_shortlist_keys':before,'post_v_radius_keys':after,
-                'nearest_within_shortlist_distance':[float(v)/200 if v>=0 else None for v in nearest],
-                'route':'native_streaming','projected_sparse_payload_bytes':0,
-                'native_output_bytes':20*len(q),
-                'stage_seconds':{'native_streamed_reduction':reduced-start,
-                                 'conversion':time.perf_counter()-reduced}}
-    qgroups=np.asarray(options.pop('query_group_ids'),dtype=np.int32)
-    rgroups=np.asarray(options.pop('reference_group_ids'),dtype=np.int32)
-    offsets=np.asarray(options.pop('group_distances'),dtype=np.int32)
     start=time.perf_counter()
-    counts=gapblock.count_batch(q,r,[[bound]]*len(q),exclude_exact=exclude_exact,**options)
-    sizes=np.asarray([row[0] for row in counts],dtype=np.int64)
-    # ponytail: conservative object estimate; caller guards actual tree RSS; stream natively if too large.
-    estimate=int(sizes.sum())*256
-    if estimate>24_000_000_000:
-        raise MemoryError('CDR3 shortlist projected sparse payload exceeds24GB; no hits truncated')
-    counted=time.perf_counter()
-    hits=gapblock.ball_batch(q,r,[bound]*len(q),exclude_exact=exclude_exact,**options)
-    assert [len(row) for row in hits]==sizes.tolist(),'shortlist count/retrieval differ'
-    retrieved=time.perf_counter();n=int(sizes.sum())
-    qi=np.repeat(np.arange(len(q)),sizes)
-    ri=np.fromiter((h.ref_id for row in hits for h in row),dtype=np.int32,count=n)
-    costs=np.fromiter((h.score for row in hits for h in row),dtype=np.int64,count=n)
-    del hits
-    costs+=offsets[qgroups[qi],rgroups[ri]]
-    retained=np.bincount(qi[costs<=bound],minlength=len(q))
-    nearest=np.full(len(q),np.iinfo(np.int64).max,dtype=np.int64)
-    np.minimum.at(nearest,qi,costs)
-    return {'cdr3_shortlist_keys':sizes.tolist(),'post_v_radius_keys':retained.tolist(),
-            'nearest_within_shortlist_distance':[float(v)/200 if size else None for v,size in zip(nearest,sizes)],
-            'route':'native_ball_then_numpy','projected_sparse_payload_bytes':estimate,'native_output_bytes':None,
-            'stage_seconds':{'preflight_count':counted-start,'native_retrieval':retrieved-counted,
-                             'vectorized_v':time.perf_counter()-retrieved}}
+    before,after,nearest=audit(q,r,[bound]*len(q),
+        exclude_exact=exclude_exact,**options)
+    reduced=time.perf_counter()
+    return {'cdr3_shortlist_keys':before,'post_v_radius_keys':after,
+            'nearest_within_shortlist_distance':[float(v)/200 if v>=0 else None for v in nearest],
+            'route':'native_streaming','projected_sparse_payload_bytes':0,
+            'native_output_bytes':20*len(q),
+            'stage_seconds':{'native_streamed_reduction':reduced-start,
+                             'conversion':time.perf_counter()-reduced}}
 
 
 def _total_distance_options(queries,references,query_v,reference_v,species,threads,ctrim,position_weighting,

@@ -94,3 +94,15 @@ def test_seqtrie_exact_filter_uses_identity_not_zero_edit_metadata():
                                 control=ctrl, exclude_exact=True)
     assert candidates["n_target"].to_list() == [1]
     assert candidates["n_control"].to_list() == [1]
+
+
+def test_empty_and_matched_hits_preserve_colliding_reference_metadata():
+    ann = Annotator.from_frame(pl.DataFrame({
+        "gene": ["TRB"], "cdr3": ["CASSF"], "epitope": ["PEP"],
+        "query_sequence_id": ["007"], "query_pair_id": ["01"], "cigar": ["source"],
+    }))
+    matched = ann.hits(["CASSF"], scope="0", align=True)
+    empty = ann.hits(["CAVVF"], scope="0", align=True)
+    assert empty.is_empty() and empty.schema == matched.schema
+    assert matched.select("db_metadata_query_sequence_id", "db_metadata_query_pair_id",
+                          "db_metadata_cigar").row(0) == ("007", "01", "source")

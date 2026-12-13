@@ -1,5 +1,6 @@
 """Actual sparse CDR3 retrieval must retain every full-distance radius neighbour."""
 import numpy as np
+import pytest
 from vdjmatch.match.geometry import distance_matrix,shortlist_audit_batch
 
 def test_default_shortlist_radius_uses_selected_matrix(monkeypatch):
@@ -32,46 +33,23 @@ def test_actual_shortlist_matches_dense_radius_and_puncture():
                 assert nearest==(float(full[i,shortlisted[i]].min()) if shortlisted[i].any() else None)
 
 
-def test_sparse_budget_fails_before_retrieval_and_parallel_results_equal(monkeypatch):
-    import pytest
+def test_shortlist_parallel_results_equal(monkeypatch):
     from vdjmatch.match import geometry
     q=['CASSLGQAYEQYF']*2;r=['CASSAGQAYEQYF'];qv=['TRBV19*01']*2;rv=['TRBV7-9*01']
+    def forbidden(*args, **kwargs):
+        pytest.fail("the audit must never materialize sparse hits")
+    monkeypatch.setattr(geometry.gapblock, 'ball_batch', forbidden)
     serial=shortlist_audit_batch(q,r,qv,rv,threads=1)
     parallel=shortlist_audit_batch(q,r,qv,rv,threads=2)
     for key in ['cdr3_shortlist_keys','post_v_radius_keys','nearest_within_shortlist_distance']:
         assert serial[key]==parallel[key]
-    monkeypatch.delattr(geometry.gapblock,'group_audit_batch',raising=False)
-    from functools import wraps
-    @wraps(geometry.gapblock.count_batch)
-    def huge_counts(*a,**k):return [[100_000_000]]*len(q)
-    monkeypatch.setattr(geometry.gapblock,'count_batch',huge_counts)
-    @wraps(geometry.gapblock.ball_batch)
-    def forbidden_retrieval(*a,**k):pytest.fail('retrieval must not allocate over budget')
-    monkeypatch.setattr(geometry.gapblock,'ball_batch',forbidden_retrieval)
-    with pytest.raises(MemoryError,match='no hits truncated'):
-        shortlist_audit_batch(q,r,qv,rv)
+    assert serial['route'] == 'native_streaming'
+    assert serial['projected_sparse_payload_bytes'] == 0
 
 
-def test_shortlist_requires_actual_native_geometry(monkeypatch):
-    import pytest
+@pytest.mark.parametrize("name", ["group_audit_batch", "_gapblock_group_audit_batch"])
+def test_shortlist_requires_actual_native_geometry(monkeypatch, name):
     from vdjmatch.match import geometry
-    name='_gapblock_group_audit_batch' if hasattr(geometry.gapblock,'group_audit_batch') else '_gapblock_ball_batch'
-    monkeypatch.setattr(geometry.gapblock,name,object())
-    with pytest.raises(RuntimeError,match='Python/native positional'):
-        shortlist_audit_batch(['CASSLGQAYEQYF'],['CASSAGQAYEQYF'],['TRBV19*01'],['TRBV7-9*01'])
-
-
-def test_streaming_and_bounded_legacy_audits_equal(monkeypatch):
-    from vdjmatch.match import geometry
-    if not hasattr(geometry.gapblock,'group_audit_batch'):
-        import pytest
-        pytest.skip('streaming native extension unavailable')
-    args=(['CASSLGQAYEQYF','CASSLGQAPAYEQYF'],['CASSLGQAYEQYF','CASSAGQAYEQYF'],
-          ['TRBV19*01']*2,['TRBV7-9*01','TRBV19*01'])
-    streamed=shortlist_audit_batch(*args,exclude_exact=True)
-    assert streamed['route']=='native_streaming' and streamed['projected_sparse_payload_bytes']==0
-    monkeypatch.delattr(geometry.gapblock,'group_audit_batch')
-    legacy=shortlist_audit_batch(*args,exclude_exact=True)
-    assert legacy['route']=='native_ball_then_numpy'
-    for key in ['cdr3_shortlist_keys','post_v_radius_keys','nearest_within_shortlist_distance']:
-        assert streamed[key]==legacy[key]
+    monkeypatch.delattr(geometry.gapblock, name)
+    with pytest.raises(RuntimeError, match='Python/native positional'):
+        shortlist_audit_batch(['CASSLGQAYEQYF'], ['CASSAGQAYEQYF'], ['TRBV19*01'], ['TRBV7-9*01'])

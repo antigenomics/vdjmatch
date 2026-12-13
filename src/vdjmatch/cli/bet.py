@@ -3,7 +3,7 @@ from pathlib import Path
 from ..config import GRADED_FAMILIES
 
 
-from . import cpu_budget, repertoire_inputs
+from . import cpu_budget, export_tables, repertoire_inputs
 
 from ..reference import VDJDB_SPECIES, valid_junctions
 
@@ -103,7 +103,7 @@ def main(a):
     from .. import db,io
     from ..aggregate.candidates import PMHC
     from ..aggregate.bet import matched_enrichment
-    from ..db.cache import file_digests, sha256
+    from ..db.cache import file_digests
     from ..reference import pgen_model_identity
     from ..evalue.mock_reference import control_events, compute_pgen, load_pgen_features, EVENT_SAMPLER
     from ..io.airr import read_table
@@ -121,9 +121,8 @@ def main(a):
     prefix=_validate_output_paths(a.output_prefix,[str(p) for p in inputs])
     suffixes=['summary.tsv','mocks.parquet','matching-audit.tsv','ingestion.tsv','manifest.json']
     if any(Path(str(prefix)+'.'+s).exists() for s in suffixes):raise FileExistsError('fresh output files must not exist')
-    def identities():return {str(p):db.provenance(p) if p.is_dir() else sha256(p) for p in inputs}
     source_files=[*Path(__file__).resolve().parents[1].rglob('*.py'),Path(search_native.__file__),vdjtools_binary(),Path(converter.__file__),*Path(model_io.__file__).parent.rglob('*.py')]
-    before,source_before=identities(),file_digests(source_files);model_before=pgen_model_identity(a.species,a.locus)
+    before,source_before=db.input_identities(inputs),file_digests(source_files);model_before=pgen_model_identity(a.species,a.locus)
     raw_control=read_table(inputs[1]);v_column=_resolve(raw_control).get('v')
     if v_column:raw_control=_single_v(raw_control,v_column,impute=False)
     controls=_single_v(control_events(raw_control,species=a.species,locus=a.locus),'v',impute=False);del raw_control
@@ -190,15 +189,12 @@ def main(a):
         stages[f'sample_{sample_number+1}_seconds']=time.monotonic()-t
         del observations,measure
     summary=pl.concat(summaries);mocks=pl.concat(mock_tables);audit=pl.concat(audits)
-    after,source_after=identities(),file_digests(source_files)
+    after,source_after=db.input_identities(inputs),file_digests(source_files)
     if before!=after or source_before!=source_after or model_before!=pgen_model_identity(a.species,a.locus):
         raise ValueError('raw, model or source/native changed during fresh repertoire enrichment')
-    prefix.parent.mkdir(parents=True,exist_ok=True);tables={}
-    for suffix,table in [('summary.tsv',summary),('mocks.parquet',mocks),('matching-audit.tsv',audit),('ingestion.tsv',pl.DataFrame(reports,infer_schema_length=None))]:
-        p=Path(str(prefix)+'.'+suffix)
-        if suffix.endswith('parquet'):table.write_parquet(p)
-        else:table.write_csv(p,separator='\t')
-        tables[p.name]=sha256(p)
+    tables = export_tables(prefix, [
+        ('summary.tsv', summary), ('mocks.parquet', mocks), ('matching-audit.tsv', audit),
+        ('ingestion.tsv', pl.DataFrame(reports, infer_schema_length=None))])
     Path(str(prefix)+'.manifest.json').write_text(json.dumps(dict(inputs=before,input_after=after,inputs_frozen=True,
         source_before=source_before,source_after=source_after,source_frozen=True,pgen_model=model_before,prepared_pgen=prepared,
         software={n:version(n) for n in ['vdjmatch','vdjtools','seqtree','polars','numpy','scipy']},species=a.species,locus=a.locus,

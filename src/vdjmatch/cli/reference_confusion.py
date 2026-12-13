@@ -2,7 +2,7 @@
 from pathlib import Path
 
 
-from . import cpu_budget
+from . import cpu_budget, export_tables
 
 def register(subparsers):
     parser = subparsers.add_parser('score-confusion', help=__doc__)
@@ -34,12 +34,9 @@ def main(a):
         schema_overrides={'species': pl.String, 'locus': pl.String, 'epitope': pl.String,
             **({'query_id': pl.String} if i < 2 else {})}) for i, path in enumerate(paths)]
     metrics, calls = reference_confusion(*frames)
-    prefix.parent.mkdir(parents=True, exist_ok=True)
-    outputs = {}
-    for suffix, table in [('confusion', metrics), ('calls', calls), ('class-groups', class_group_confusion(metrics, nboot=a.nboot, seed=a.seed))]:
-        path = Path(str(prefix)+'.'+suffix+'.tsv')
-        table.write_csv(path, separator='\t')
-        outputs[path.name] = sha256(path)
+    outputs = export_tables(prefix, [
+        ('confusion.tsv', metrics), ('calls.tsv', calls),
+        ('class-groups.tsv', class_group_confusion(metrics, nboot=a.nboot, seed=a.seed))])
     if identities != {name: sha256(path) for name, path in zip(('scores', 'truth', 'profiles'), paths)}:
         raise ValueError('confusion inputs changed during reduction')
     Path(str(prefix)+'.manifest.json').write_text(json.dumps(dict(inputs=identities, tables=outputs,

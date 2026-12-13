@@ -2,7 +2,7 @@
 from pathlib import Path
 
 
-from . import cpu_budget
+from . import cpu_budget, export_tables
 
 from ..reference import VDJDB_SPECIES
 
@@ -45,9 +45,8 @@ def main(a):
     prefix=_validate_output_paths(a.output_prefix,inputs)
     suffixes=['summary.tsv','hits.tsv','sample-filter.tsv','reference-filter.tsv','ingestion.tsv','manifest.json']
     if any(Path(str(prefix)+'.'+suffix).exists() for suffix in suffixes):raise FileExistsError('fresh output files must not exist')
-    def identities():return {str(p):db.provenance(p) if p.is_dir() else sha256(p) for p in inputs}
     sources=[*Path(__file__).resolve().parents[1].rglob('*.py'),*Path(vdjtools.__file__).parent.rglob('*.py'),Path(seq_native.__file__)]
-    before,source_before=identities(),file_digests(sources)
+    before,source_before=db.input_identities(inputs),file_digests(sources)
     models={locus:pgen_model_identity(a.species,locus) for locus in loci}
     reference=db.load(reference_path,species=VDJDB_SPECIES[a.species]).filter(pl.col('reference_valid')&pl.col('gene').is_in(loci))
     if a.epitope:
@@ -75,12 +74,12 @@ def main(a):
                                 imputed_v_rows=int(selected['v_imputed'].sum()),unique_receptors=observations['receptor_id'].n_unique()))
             stages[f'sample_{number+1}_seconds']=time.monotonic()-t
             print(f'sample {number+1}/{len(rows)} complete',flush=True)
-    if before!=identities() or source_before!=file_digests(sources) or models!={locus:pgen_model_identity(a.species,locus) for locus in loci}:
+    if before!=db.input_identities(inputs) or source_before!=file_digests(sources) or models!={locus:pgen_model_identity(a.species,locus) for locus in loci}:
         raise ValueError('inputs, gene-imputation models or software changed during run')
     outputs={Path(str(prefix)+'.'+suffix).name:sha256(Path(str(prefix)+'.'+suffix)) for suffix in ['hits.tsv','sample-filter.tsv']}
-    for suffix,table in [('summary.tsv',pl.concat(summaries)),('reference-filter.tsv',matcher.reference_filtering),
-            ('ingestion.tsv',pl.DataFrame(reports,infer_schema_length=None))]:
-        path=Path(str(prefix)+'.'+suffix);table.write_csv(path,separator='\t');outputs[path.name]=sha256(path)
+    outputs.update(export_tables(prefix, [
+        ('summary.tsv', pl.concat(summaries)), ('reference-filter.tsv', matcher.reference_filtering),
+        ('ingestion.tsv', pl.DataFrame(reports, infer_schema_length=None))]))
     Path(str(prefix)+'.manifest.json').write_text(json.dumps(dict(method='tcrnet-filtered-flexible-match',
         inputs=before,inputs_frozen=True,source=source_before,source_frozen=True,gene_imputation_models=models,
         software={n:version(n) for n in ['vdjmatch','vdjtools','seqtree','polars','numpy','scipy']},options=vars(a)|{'func':a.func.__name__},

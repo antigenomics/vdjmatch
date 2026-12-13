@@ -2,7 +2,7 @@
 from pathlib import Path
 
 
-from . import cpu_budget
+from . import cpu_budget, export_tables
 
 from ..reference import VDJDB_SPECIES, mark_valid_junctions
 
@@ -49,16 +49,11 @@ def main(a):
         reference = mark_valid_junctions(reference)
     profiles = reference_profiles(reference, threads=a.threads, shuffles=a.shuffles)
     joint = joint_reference_profiles(profiles)
-    prefix.parent.mkdir(parents=True, exist_ok=True)
-    outputs = {}
-    tables = [('profiles', profiles), ('joint-profiles', joint)]
+    tables = [('profiles.tsv', profiles), ('joint-profiles.tsv', joint)]
     if a.motif_depth:
         from ..aggregate.fast_profiles import motif_discovery
-        tables.append(('motif-discovery', motif_discovery(profiles, a.motif_depth)))
-    for suffix, frame in tables:
-        path = Path(str(prefix)+'.'+suffix+'.tsv')
-        frame.write_csv(path, separator='\t')
-        outputs[path.name] = sha256(path)
+        tables.append(('motif-discovery.tsv', motif_discovery(profiles, a.motif_depth)))
+    outputs = export_tables(prefix, tables)
     after = freeze()
     if identity != db.provenance(a.vdjdb) or sources != after:
         raise ValueError('reference or producing source/native changed during fresh profiling')

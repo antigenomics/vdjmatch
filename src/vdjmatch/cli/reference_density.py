@@ -6,7 +6,7 @@ are density diagnostics; this command does not fit graphs, communities or calls.
 from pathlib import Path
 
 
-from . import cpu_budget
+from . import cpu_budget, export_tables
 
 from ..reference import VDJDB_SPECIES, valid_junctions
 
@@ -77,12 +77,7 @@ def main(a):
         pl.lit(species).alias('species'), pl.lit(a.locus).alias('locus'))
     knees = knees.with_columns(pl.lit(species).alias('species'), pl.lit(a.locus).alias('locus'),
         pl.lit('pooled within exact full-pMHC groups').alias('distance_population'))
-    prefix.parent.mkdir(parents=True, exist_ok=True)
-    outputs = {}
-    for suffix, frame in [('.neighbor-distances.tsv', curves), ('.neighbor-knees.tsv', knees)]:
-        path = Path(str(prefix)+suffix)
-        frame.write_csv(path, separator='\t')
-        outputs[path.name] = sha256(path)
+    outputs = export_tables(prefix, [('neighbor-distances.tsv', curves), ('neighbor-knees.tsv', knees)])
     from .epitope import write_tables
     outputs.update({path.name: sha256(path) for path in write_tables(prefix, epitope_info)})
     manifest = dict(reference=db.provenance(a.vdjdb), species=species, locus=a.locus, epitope=a.epitope,
