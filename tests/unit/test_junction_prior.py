@@ -203,7 +203,7 @@ def test_zero_pooled_pair_loss_keeps_original_penalty():
 
 def test_resolved_scoring_rule_records_prior_input_digests(prior, tmp_path):
     import hashlib
-    from vdjmatch.cli.score import resolve_scoring_rule
+    from vdjmatch.runner.scoring import resolve_scoring_rule
 
     context, _, _, _ = resolve_scoring_rule(
         species="human", locus="TRB", chains="b", junction_prior=tmp_path)

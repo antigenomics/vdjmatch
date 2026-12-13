@@ -1,13 +1,13 @@
 ---
 name: vdjmatch
-description: Rank peptide–MHC evidence for human and mouse TCRs using vX, VDJdb or custom references, with optional matched null calibration.
+description: Rank peptide–MHC evidence for human and mouse TCRs using inverse-rank scoring against VDJdb or custom references, with optional matched null calibration.
 ---
 
 # VDJmatch repertoire annotation
 
 ## Choose the reference
 
-Start with `vdjmatch annotate` or `annotate_repertoires` for vX. Omit the reference
+Start with `vdjmatch annotate` or `annotate_repertoires`. Omit the reference
 to fetch VDJdb, supply a pinned ZIP for reproducibility, or pass a VDJdb-format
 custom table with species, V genes and peptide–MHC labels for ranked evidence.
 Match the score policy, selection policy and reference ZIP to the null bank
@@ -29,19 +29,19 @@ Read [the scoring evidence and definitions](https://docs.isalgo.dev/vdjmatch/sco
 choosing a fuzzy mode.
 Preserve one-mismatch matching; prioritize BLOSUM62 and the established
 end-anchored positional-BLOSUM62 recipe for the legacy kernel paths.
-The deployed VDJmatch score uses the empirical VDJAM substitution table —
-the default since 1.5.0 — which admits a Karlin–Altschul scale and is the
-rule every benchmark lane reports. `rearrangement-<species>-<locus>` (VDJAMr)
-is the codon-derived, user-selectable alternative; on the co-staining panel
-it measured 714 correct / macro recall 0.5379 against vdjam's 725 / 0.5372,
-so the two are reported as equivalent operating points, not as a ranking.
+Ordinary annotation uses empirical VDJAM with the pair-relative junction
+prior. For a supported single chain, `score --score-matrix rearrangement`
+selects the codon-derived VDJAMr table for that species and locus.
+In the historical standardized co-staining comparison, VDJAMr assigned
+714 of 1,218 correctly (macro recall 0.5379) and VDJAM assigned 725 of
+1,218 (0.5372). These figures describe that comparison only.
 Reuse `match.regions.significance_weights/significance_pssm` and the existing
 historical matcher. Mode availability is not evidence of improved accuracy.
 
 For the **VDJmatch score**, see the
 [score and decision equations](https://docs.isalgo.dev/vdjmatch/score-formalism.html).
 The benchmark neighbourhood score is `score --neighborhood inverse-rank
---score-matrix vdjam --score-regions cdr12-fmu --score-position-weighting auto`;
+--score-matrix vdjam --score-regions cdr12-fmu --score-position-weighting auto`.
 These are the current defaults. Ordinary `annotate` resolves the same
 geometry and uses the inverse-rank reducer. Each rank combines mean target
 distance inside its tie-inclusive radius with Jeffreys-smoothed enrichment
@@ -60,7 +60,8 @@ formalism. For current scoring, compare both chains to the same linked
 reference pair. Apply benchmark exact exclusion to hit lists with the
 reference model held fixed. Calibrate the unique, finite final winner with
 a matching bank. At a finite threshold `z`,
-count null scores at least `z` and divide by all null queries, including
+count null queries with a unique finite winner scoring at least `z`.
+Divide by all null queries, including ties, unsupported queries and other
 abstentions. This is the empirical E-value and the empirical FPR at
 that threshold. The ordered cutoff excludes its boundary tie.
 No-score rows always abstain, even when their placeholder E is zero.
@@ -82,11 +83,11 @@ For epitope structure, define the vertices, radius and gene gates before
 computing a degree histogram. Use the existing graph acquisition and
 vdjtools subset-rarefaction APIs. Keep library reads, reference keys and
 graph vertices as separate sampling units. A matched-subset read curve
-uses the original eligible library depth. The vX clustering benchmark
+uses the original eligible library depth. The archived clustering benchmark
 uses reciprocal k-NN on weighted pairwise distances with all boundary ties
-retained. The vX
+retained. The archived
 target score instead uses the fixed target and competitor panels. A common
-vX cutoff reproduces exact or Hamming calls only when the score ordering
+score cutoff reproduces exact or Hamming calls only when the score ordering
 strictly separates the two membership sets. Full ungapped junctions,
 uniform mismatch costs and disabled loop and evidence terms recover
 per-target Hamming membership. For a chain-specific radius on an
@@ -143,7 +144,7 @@ complete explicit scorer dispositions. Ties, multiple truth labels and no-hits
 are retained. Exact-hit filtering belongs to the producing scorer.
 Its `.class-groups.tsv` uses equal-epitope means/medians/ranges and explicit
 defined denominators for alpha/TRA, beta/TRB and joint/paired panels. Paired
-eligibility requires one chain>=30 source records, never a sum of small chains.
+eligibility requires at least 30 source records on one chain, never a sum of small chains.
 New degree/Hill/Chao/acquisition indices use allele-pooled junction/V-gene/J-gene
 clonotypes and keep unresolved categories; `.clonotype-degrees.tsv` reports
 their self-inclusive degree histogram. Legacy `hamming_*`/`.degrees.tsv`
@@ -154,16 +155,17 @@ shared nested prefixes across N. These are background distributions, not
 bootstrap CIs or knee-selected statistics.
 For a fresh classification rebuild use `reference-profiles --vdjdb RAW
 --output-prefix NEW --threads 4`. It rebuilds raw graphs/shuffles on every call;
-`index` remains the reusable annotation-model preparation route. The fresh
+`index` publishes a hashed bundle. Ordinary annotation builds its index
+in memory from the raw reference. The fresh
 manifest checks package source, actual native bytes and raw identities.
-New profile nulls default to999label shuffles (`--shuffles`, minimum200).
-Diagnostic matched-control and Chao-bootstrap defaults are200replicates.
+New profile nulls default to 999 label shuffles (`--shuffles`, minimum 200).
+Diagnostic matched-control and Chao-bootstrap defaults are 200 replicates.
 Permutation/matched-control envelopes are not Efron bootstrap CIs.
 
 Use the installed `vdjmatch annotate` command or Python `annotate_repertoires`.
 Read [README.md](../../README.md) for input schemas and [CLI documentation](https://docs.isalgo.dev/vdjmatch/cli.html)
 for advanced scorers. Run `vdjmatch annotate --help` to verify installed options.
-Use released `seqtree>=1.5.2` and `vdjtools>=5.9.3` for native search, ingestion and abundance statistics.
+Use released `seqtree>=1.5.2` and `vdjtools>=5.10.0` for native search, ingestion and abundance statistics.
 The ordinary `curated-benchmark` population excludes KLGGALQAK and PMID 40498839
 source records. Use `--reference-population all-valid` to reproduce the retained
 uncurated reference baseline.
@@ -214,8 +216,9 @@ queries, selections = result["queries"], result["selection"]
 - Ordinary annotation and public `Annotator` searches default to `threads=0`
   (allocated CPUs); a positive count selects a smaller budget. Import the API
   before initializing Polars. VDJtools owns shared runtime setup and resolves
-  native batches to one thread inside its sample workers; excessive explicit
-  counts and oversized preinitialized table pools raise. Keep queries in population
+  native batches to one thread inside its sample workers; oversized positive
+  requests are capped to the allocation. An already initialized table pool
+  that exceeds the budget raises an error. Keep queries in population
   batches; do not wrap search in a per-receptor multiprocessing pool.
 - Use matrix-relative distance settings for comparisons. The shortlist API's
   omitted radius and stem4 reference-call geometry derive their scales from the

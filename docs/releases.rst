@@ -1,6 +1,33 @@
 Release notes
 =============
 
+1.7.2
+-----
+
+Annotation now leaves default selection to the same scoring function as
+``vdjmatch score``. The cohort command reads reference keys directly from
+the scoring module. The scoring formula and output formats are unchanged.
+The package description links to the full-size workflow diagram.
+
+1.7.1
+-----
+
+The README and documentation homepage show the workflow from junction
+and V-region distances to inverse-rank evidence and repertoire enrichment.
+
+1.7.0
+-----
+
+VDJmatch requires VDJtools 5.10.0 or later. VDJtools calls seqtree directly
+for fuzzy overlap and TCRnet, removing the circular dependency. Existing
+VDJmatch overlap and finite-control E-value entry points remain available.
+
+Native VDJAM scoring uses the bundled junction counts by default. Rebuild
+null banks with the same scoring rule and reference as the queries.
+See :doc:`score-formalism` for the decision rule and
+`the changelog <https://github.com/antigenomics/vdjmatch/blob/master/CHANGELOG.md>`_
+for the intervening releases.
+
 1.3.0
 -----
 

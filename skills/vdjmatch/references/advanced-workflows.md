@@ -1,23 +1,23 @@
 # Advanced VDJmatch workflows
 
-[vX calibration](#vx-calibration) ·
+[Inverse-rank calibration](#inverse-rank-calibration) ·
 [Raw-control calibration](#one-raw-control-complete-score-calibration) ·
 [Examples](#cli-first-examples) ·
 [Reference diagnostics](#database-level-diagnostic) ·
 [Repertoire inference](#m3-reference-null-repertoire-inference)
 
-## vX calibration
+## Inverse-rank calibration
 
-Ordinary `annotate` ranks peptide–MHC evidence with vX and includes exact hits.
+Ordinary `annotate` ranks peptide–MHC evidence by inverse rank and includes exact hits.
 Use a pinned VDJdb ZIP and one `--score-null-dir` per scored locus to apply an
 ordered cutoff to the final decision score. Match the reference bytes, model
 settings, exact-hit policy and tie policy. Keep null abstentions in the
 denominator. Paired TRA and TRB marginal rankings remain separate from the
-primary paired decision. See [vX formalism](../../../docs/score-formalism.rst).
+primary paired decision. See [score formalism](../../../docs/score-formalism.rst).
 
 ## One raw control, complete-score calibration
 
-The Python function `vdjmatch.evalue.combined.calibrate_combined` accepts
+For historical replay only, the Python function `vdjmatch.evalue.combined.calibrate_combined` accepts
 queries, a reference and one raw control. Set `species` and `locus` explicitly.
 The defaults are 200 replicates, seed 0 and a reporting threshold of
 `report_p=0.01`. The result includes observed scores and directional tails.
@@ -31,7 +31,7 @@ guide](../../../docs/control-calibration.rst) for the corresponding scoped
 `database-evidence` workflow.
 
 For library/CLI engineering, the synthetic serial/parallel and process-tree memory
-gate is `python -m pytest tests/test_annotation_resources.py -q` with test/bench
+gate is `python -m pytest tests/test_annotation_resources.py -q` with test and diagnostics
 extras installed. Scientific comparisons require matched populations and exact
 exclusion policies; preserve established results and report every task delta.
 
@@ -70,7 +70,7 @@ vaccine expansion from unlabelled baseline annotation. Keep read-count abundance
 model precursor frequency and expected cells as separate quantities.
 
 Four native threads are the worked-example setting; ordinary commands and
-`annotate_repertoires` default to allocated CPUs (`threads=0`); use1for serial. Limit numerical helper pools before imports, run one native batch per
+`annotate_repertoires` default to allocated CPUs (`threads=0`); use `1` for serial. Limit numerical helper pools before imports, run one native batch per
 population and no outer search pool. Profile whole-invocation wall time and
 summed concurrent CLI process-tree RSS, with CPU seconds and live-thread counts;
 live idle threads alone do not demonstrate oversubscription. Compare serial and
@@ -87,7 +87,9 @@ execute the notebooks.
 
 ## Hard rule: benchmark exact exclusion
 
-Exclude exact junctions only from search hits. Never remove a query from model
+Retain exact hits for TCRvdb. For measured NLV, exclude only exact hits
+supported solely by ISSUE_252. For ELA–LLL–LLW use the declared three-target
+panel with exact hits excluded. Apply exclusions only to search hits. Never remove a query from model
 populations, V/J/length priors, motifs, graph structure, weights or fitted parameters.
 Build each real/mock reference model once. Historical punctured diagnostic exports
 are not benchmark scoring inputs and must not define an “honest” scorer pool.
@@ -210,14 +212,14 @@ distance (default5); native workers follow `--threads`, Polars/BLAS helpers use1
 ### Fresh all-label rule retrieval
 
 `reference-rule-scores --vdjdb RAW --species human|mouse --locus TRA|TRB --threads 4 --output-prefix NEW`
-rebuilds all15 retained fixed-rule scores from raw reference records. Eligible
+rebuilds all 15 retained fixed-rule scores from raw reference records. Eligible
 queries/targets use >=30 valid source observations by default; sparse targets
 still compete. Exact exclusion filters hits only. Complete continuous eligible
 cases are final Parquet parts; `.scores.tsv` retains all winning labels/ties and
 explicit no-hits for `score-confusion`. Truth, query identity/availability,
 target support and source/raw/native/output hashes accompany the tables.
 Existing outputs are rejected. No paired fusion or calibrated calls are implied.
-Add `--components --germline-background PRIOR` for21total retained single-chain
+Add `--components --germline-background PRIOR` for 21 total retained single-chain
 scorers; use the accepted matching `--control` (bundled default humanTRB only).
 Both raw model inputs are frozen before/after; component missing scores remain
 explicit, and model_available metadata describes the rule geometry only.
@@ -254,11 +256,11 @@ hashes. It changes neither labels nor defaults; existing any-axis calibration
 does not transfer. Default table budget is one thread.
 
 
-`bet metadata.tsv --vdjdb RAW --control RAW_CONTROL` runs fresh
+`bet metadata.tsv --vdjdb RAW --control RAW_CONTROL --output-prefix OUT` runs fresh
 per-repertoire Pgen/count-matched mocks and one V+Hamming1 native search. Preserve
 source-record/read units, exact bins (including zero), event counts and full pMHC;
 missing/undersized bins fail. Optional validated `--pgen-features` reuses durable
-model features only. Defaults200mocks/seed0/threads4; both P-values and central95%
+model features only. Defaults are 200 mocks, seed 0 and automatic threads. Both P-values and central 95%
 mock intervals are descriptive outputs, with no automatic call threshold or
 between-sample test. Use a new output prefix and the research process-tree RAM
 monitor. See CLI docs for the exact source/control/metadata contract.
@@ -477,7 +479,7 @@ An explicit chain radius factor bounds nearest individual cost / scale (1 unit,
 enters this threshold. Count each qualifying receptor/abundance once through the
 existing chain reducer, identically for real and mock references. Weak matches
 cannot accumulate into a hit. Continuous-evidence summation is deferred. These
-software parity checks do not select a biological cutoff or establish10^7scaling.
+software parity checks do not select a biological cutoff or establish scaling to 10⁷ inputs.
 For large repertoires and small panels, reuse the existing columnar exact join
 or repertoire-indexed native batch. Reverse only a geometry whose symmetry has
 been established; query-conditioned scores need their own directional contract.

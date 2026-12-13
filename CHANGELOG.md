@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.2 — 13 December 2026
+
+- Resolve annotation defaults in the shared scorer. Remove the unreachable
+  non-neighbourhood branch and read cohort reference keys directly from the runner.
+- Add a direct link to the workflow PNG and use the same image fallback as mhcmatch.
+  Align the skill with the installed command options and calibration rules.
+
 ## 1.7.1 — 13 December 2026
 
 - Restore the workflow infographic in the README and documentation homepage.

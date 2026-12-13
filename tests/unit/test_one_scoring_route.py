@@ -42,7 +42,7 @@ def test_annotation_and_the_benchmarks_read_the_same_rule():
     import inspect
 
     from vdjmatch.cli.rule_options import DEFAULT_RULE
-    from vdjmatch.cli.score import resolve_scoring_rule
+    from vdjmatch.runner.scoring import resolve_scoring_rule
     from vdjmatch.runner import annotation
 
     source = inspect.getsource(annotation)

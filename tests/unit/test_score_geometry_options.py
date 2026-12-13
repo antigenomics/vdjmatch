@@ -1,55 +1,36 @@
-# 2026-12-03  The combined arm has to be reachable from ordinary annotation, not only from
-# a benchmark harness -- and reaching for it must not move the deployed default.
+"""Exercise the CLI scoring options against the production geometry."""
+
 import pytest
 
 from vdjmatch.match.geometry import precompute_v_loop_distances
 
-DEPLOYED = dict(alphabet="full", matrix="vdjam", v_regions="cdr12plus")
 
-
-def test_the_score_defaults_are_the_deployed_geometry():
-    """If this drifts, every lane constant below silently means something else."""
-    deployed = precompute_v_loop_distances(species="human", **DEPLOYED)
-    assert deployed["distance_units"] == (1453, 1)
-
-
-def test_a_comparator_table_changes_the_unit_so_it_cannot_be_a_silent_default():
-    # The deployed VDJAM log-odds put one maximal substitution at 1885 native units. A
-    # comparator table has its own scale, so selecting one without rescaling the
-    # distance-unit constants would leave every margin and cap meaning something else.
-    comparator = precompute_v_loop_distances(species="human", matrix="blosum62", v_regions="cdr12-fmu")
-    assert comparator["distance_units"][0] != 1885
-
-
-@pytest.mark.parametrize("option, argument, value", [
-    ("score_matrix", "matrix", "vdjam"),
-    ("score_regions", "v_regions", "cdr12-fmu"),
+@pytest.mark.parametrize("flags,regions,weighting", [
+    ([], "cdr12-fmu", "auto"),
+    (["--score-regions", "cdr12"], "cdr12", "auto"),
+    (["--score-position-weighting", "uniform"], "cdr12-fmu", "uniform"),
 ])
-def test_an_unset_score_option_leaves_the_deployed_geometry_alone(option, argument, value):
-    from types import SimpleNamespace
-
-    # The runner's selection rule, exercised directly: the neighbour path's own
-    # distance_matrix default must never leak into VDJmatch.
-    def resolve(options, defaults):
-        geometry = dict(DEPLOYED)
-        for arg, name in (("matrix", "score_matrix"), ("v_regions", "score_regions")):
-            chosen = options.get(name, getattr(defaults, name, None))
-            if chosen is not None:
-                geometry[arg] = chosen
-        return geometry
-
-    defaults = SimpleNamespace(score_matrix=None, score_regions=None, distance_matrix="blosum62")
-    assert resolve({"distance_matrix": "blosum62"}, defaults) == DEPLOYED
-    assert resolve({option: value}, defaults)[argument] == value
-
-
-def test_the_annotate_parser_offers_both_options_unset():
+def test_annotation_geometry_options(flags, regions, weighting):
     from vdjmatch.cli.__main__ import build_parser
+    from vdjmatch.runner.scoring import resolve_scoring_rule
 
-    parser = build_parser()
-    args = parser.parse_args(["annotate", "q.tsv", "--vdjdb", "r.zip",
-                              "--locus", "TRB", "--output-prefix", "out"])
-    assert args.score_matrix is None and args.score_regions is None
+    args = build_parser().parse_args(["annotate", "q.tsv", "--vdjdb", "r.zip",
+                                     "--locus", "TRB", "-o", "out", *flags])
+    assert args.score_matrix is None
+    if not flags:
+        assert args.score_regions is args.score_position_weighting is None
+    context, options, matrix, _ = resolve_scoring_rule(
+        species="human", locus=args.locus, chains="b", matrix=args.score_matrix,
+        regions=args.score_regions, weighting=args.score_position_weighting)
+    assert (matrix, context["v_regions"], options["position_weighting"]) == ("vdjam", regions, weighting)
+    assert "TRB" in context["junction_priors"]
+
+
+def test_a_comparator_table_changes_the_native_integer_unit():
+    deployed = precompute_v_loop_distances(species="human", matrix="vdjam", v_regions="cdr12-fmu")
+    comparator = precompute_v_loop_distances(species="human", matrix="blosum62", v_regions="cdr12-fmu")
+    assert deployed["distance_units"] == (1453, 1)
+    assert comparator["distance_units"][0] != deployed["distance_units"][0]
 
 
 def test_labeled_reference_is_searched_like_the_release_catalogue(tmp_path):

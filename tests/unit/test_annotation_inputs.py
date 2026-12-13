@@ -91,7 +91,7 @@ def core(monkeypatch):
         disposition = pl.DataFrame({"query_id": ids, "selection_status": ["ranked_evidence"] * len(ids),
             "score_model": ["vdjmatch"] * len(ids)})
         axis = pl.DataFrame({"target": pl.Series([], dtype=pl.String)})
-        from vdjmatch.cli.score import _score_binding
+        from vdjmatch.runner.scoring import _score_binding
         binding = _score_binding(0, exclude_exact, context=context, species=context['species'],
             locus=locus, reference_population=reference_population, tie_policy=tie_policy,
             distance_options=distance_options)
