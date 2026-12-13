@@ -60,6 +60,17 @@ def _similarity(f1, f2, loops):
     return SequenceMatcher(None, l1, l2).ratio()
 
 
+def legacy_soft_v_weights(family_pairs):
+    """Fixed-scope weights for observed ordered V-family pairs."""
+    loops = load_v_cdr12()
+    return [
+        0.25 * _similarity(query, reference, loops)
+        if query != reference and query in loops and reference in loops
+        else 1.0
+        for query, reference in family_pairs
+    ]
+
+
 def precompute_v_similarities(query_genes, reference_genes=None, *, loops=None):
     """Run-local directed legacy CDR1+CDR2 ratios for the used gene families.
 

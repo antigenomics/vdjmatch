@@ -6,14 +6,12 @@ holdout scorer. It is a ranking statistic, not a posterior probability of specif
 
 from __future__ import annotations
 
-from difflib import SequenceMatcher
 import math
 
 import polars as pl
 from seqtree.evalue import evalue_result
 
 from ..match.engine import _genefam
-from ..match.vgene import load_v_cdr12
 
 PMHC = ["epitope", "mhc_a", "mhc_b", "mhc_class"]
 CLONE = ["db_cdr3", "db_v", "db_j"]
@@ -153,17 +151,10 @@ def candidates(
         u = u.with_columns(pl.lit(0, dtype=pl.UInt32).alias("_nc"))
     u = u.with_columns(pl.col("_nc").fill_null(0))
     if soft_v:
+        from ..match.vgene import legacy_soft_v_weights
+
         pairs = u.select("_qv", "_dv").drop_nulls().unique()
-        loops = load_v_cdr12()
-        weights = []
-        for a, b in pairs.iter_rows():
-            weights.append(
-                1.0
-                if a == b
-                else 0.25 * SequenceMatcher(None, loops[a], loops[b]).ratio()
-                if a in loops and b in loops
-                else 1.0
-            )
+        weights = legacy_soft_v_weights(pairs.iter_rows())
         pairs = pairs.with_columns(pl.Series("_vweight", weights, dtype=pl.Float64))
         u = u.join(pairs, on=["_qv", "_dv"], how="left", validate="m:1").with_columns(
             pl.col("_vweight").fill_null(1.0)
