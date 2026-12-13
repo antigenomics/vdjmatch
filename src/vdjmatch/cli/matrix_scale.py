@@ -60,8 +60,9 @@ def main(a):
 
     from ..match.rearrangement import STANDARD, karlin_altschul_scale
 
-    frame = pl.read_csv(a.junctions, separator="\t", infer_schema_length=0)
+    from ..io.airr import read_table
     from ..io.columns import junction_column
+    frame = read_table(a.junctions)
     column = junction_column(frame, a.junction_column)
     if column not in frame.columns:
         raise ValueError(f"{a.junctions} has no column {a.junction_column!r}")
@@ -104,21 +105,14 @@ def _write_costs(name, prefix):
     Costs, not similarities: `max - S` on half-bit quanta, which is the orientation
     `load_cost_table` and the native engine both expect, with zero on the diagonal.
     """
-    from ..match.geometry import REARRANGEMENT_MODELS, REARRANGEMENT_PREFIX
+    from ..match.scoring import REARRANGEMENT_PREFIX, rearrangement_model
     from ..match.rearrangement import write_cost_table
 
     if not name.startswith(REARRANGEMENT_PREFIX):
         raise ValueError("--write-cost-table takes a rearrangement-<species>-<locus> "
                          "model; every other table already has a file")
-    from vdjtools.model import load_bundled
-
-    species, _, locus = name[len(REARRANGEMENT_PREFIX):].partition("-")
-    if (species, locus) not in REARRANGEMENT_MODELS:
-        known = ", ".join(f"{s}-{l}" for s, l in sorted(REARRANGEMENT_MODELS))
-        raise ValueError(f"unknown rearrangement model {species}-{locus}; known: {known}")
-    bundled, organism = REARRANGEMENT_MODELS[(species, locus)]
     path = f"{prefix}.{name}.cost.tsv"
-    write_cost_table(path, load_bundled(bundled, organism=organism))
+    write_cost_table(path, rearrangement_model(name))
     return path
 
 
@@ -130,16 +124,8 @@ def _scores(name, symbols):
     from ..match.rearrangement import log_odds
 
     if name.startswith(REARRANGEMENT_PREFIX):
-        from vdjtools.model import load_bundled
-
-        from ..match.geometry import REARRANGEMENT_MODELS
-
-        species, _, locus = name[len(REARRANGEMENT_PREFIX):].partition("-")
-        if (species, locus) not in REARRANGEMENT_MODELS:
-            known = ", ".join(f"{s}-{l}" for s, l in sorted(REARRANGEMENT_MODELS))
-            raise ValueError(f"unknown rearrangement model {species}-{locus}; known: {known}")
-        name, organism = REARRANGEMENT_MODELS[(species, locus)]
-        return log_odds(load_bundled(name, organism=organism))[0]
+        from ..match.scoring import rearrangement_model
+        return log_odds(rearrangement_model(name))[0]
     if name in ("blosum62", "pam250", "mj", "vdjam"):
         from seqtree import SubstitutionMatrix
 

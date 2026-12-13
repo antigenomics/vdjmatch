@@ -88,8 +88,9 @@ def main(args):
     if args.output.exists():
         raise FileExistsError("dist requires a fresh output path")
     chains = "ab" if args.locus == "paired" else ("a" if args.locus == "TRA" else "b")
-    queries = pl.read_csv(args.queries, separator="\t", infer_schema_length=None)
-    reference = pl.read_csv(args.reference, separator="\t", infer_schema_length=None)
+    from ..io.airr import read_table
+    queries = read_table(args.queries)
+    reference = read_table(args.reference)
     if queries.is_empty() or reference.is_empty():
         raise ValueError("dist needs a nonempty query and reference table")
 

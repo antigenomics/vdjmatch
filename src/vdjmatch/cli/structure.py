@@ -4,7 +4,7 @@ from pathlib import Path
 
 from . import cpu_budget
 
-from ..reference import VDJDB_SPECIES
+from ..reference import VDJDB_SPECIES, valid_junctions, mark_valid_junctions
 
 def reference_groups(raw, a):
     """Fixed full-pMHC groups or declared compatible unions shared by diagnostics."""
@@ -146,15 +146,12 @@ def main(a, *, return_inputs=False):
     from .epitope import load_reference
     raw, epitope_info = load_reference(a, species)
     if a.reference_population == 'all-valid':
-        raw = raw.with_columns(pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False).alias('reference_valid'))
+        raw = mark_valid_junctions(raw)
     epitope_documents = {}
     if getattr(a, 'epitope_idf', False):
         from ..aggregate.motif_discrimination import epitope_motif_documents
         document_rows = db.load(a.vdjdb, species=species, gene=a.locus)
-        valid = pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
-        if a.reference_population == 'curated-benchmark':
-            valid &= pl.col('reference_valid').fill_null(False)
-        document_rows = document_rows.filter(valid)
+        document_rows = document_rows.filter(valid_junctions(a.reference_population))
         for mode in modes:
             epitope_documents[mode] = epitope_motif_documents(document_rows, locus=a.locus,
                 mode=mode, min_records=a.min_records)
@@ -167,7 +164,7 @@ def main(a, *, return_inputs=False):
     groups = reference_groups(raw, a)
     # One batched native search for the whole reference population, then subset its
     # edges by declared target membership; no per-epitope native search loop.
-    mixture_available = pl.col('reference_valid') & pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
+    mixture_available = valid_junctions(a.reference_population)
     pgen, prepared_control, feature_identity = None, None, None
     if a.mock_replicates:
         from ..reference import pgen_model_identity
@@ -392,10 +389,7 @@ def main(a, *, return_inputs=False):
     if getattr(a, 'neighbor_draws', 0):
         from ..aggregate.neighbor_background import uniform_neighbor_draws, compare_neighbor_draws, DRAW_SCHEMA
         background = db.load(a.vdjdb, species=species, gene=a.locus)
-        valid = pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
-        if a.reference_population == 'curated-benchmark':
-            valid &= pl.col('reference_valid').fill_null(False)
-        populations = [('vdjdb', background.filter(valid))]
+        populations = [('vdjdb', background.filter(valid_junctions(a.reference_population)))]
         if a.control:
             populations.append(('control', events.rename({'junction_aa': 'cdr3'})))
         draws, comparisons, counts, batches = [], [], {}, 0

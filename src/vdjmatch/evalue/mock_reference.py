@@ -5,7 +5,7 @@ import numpy as np
 import polars as pl
 
 from .control import _control_fields, _organism
-from ..io.columns import _integer_count, _resolve
+from ..io.columns import AA_PATTERN, _integer_count, _resolve
 
 
 EVENT_SAMPLER = "uniform-event-slots-v1"
@@ -23,7 +23,7 @@ def _pgen_model_identity(species, locus, *, source=None):
     organism = _organism(species)
     source = source or ('olga' if organism == 'human' else 'arda')
     root = bundled_model_path(locus, source, organism)
-    hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+    hashes = {p.name: sha256(p)
               for p in sorted(root.iterdir(), key=lambda p: p.name) if p.is_file()}
     return dict(source=source, organism=organism, locus=locus, files=hashes,
         sha256=hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest(),
@@ -105,7 +105,8 @@ def load_pgen_features(path, reference, control, *, species='human', locus='TRB'
     if model.get('anchor_repair') != 'vdjtools load_model' or any(
             software.get(name) != digest for name, digest in implementation.items()):
         raise ValueError('Pgen feature model preprocessing/anchor repair differs from current implementation')
-    frame = pl.read_parquet(path)
+    from ..io.airr import read_table
+    frame = read_table(path)
     required = {'junction_aa', 'pgen', 'species', 'locus'}
     if (not required <= set(frame.columns) or not frame.schema['pgen'].is_numeric() or
             any(frame.schema[c] != pl.String for c in ('junction_aa', 'species', 'locus'))):
@@ -113,7 +114,7 @@ def load_pgen_features(path, reference, control, *, species='human', locus='TRB'
     frame = frame.with_columns(pl.col('pgen').cast(pl.Float64))
     if (any(frame[c].null_count() for c in required) or
             frame['junction_aa'].n_unique() != frame.height or not frame['junction_aa'].is_sorted() or
-            frame.filter(~pl.col('junction_aa').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$') |
+            frame.filter(~pl.col('junction_aa').str.contains(AA_PATTERN) |
                 ~pl.col('pgen').is_finite() | ~pl.col('pgen').is_between(0, 1) |
                 (pl.col('species') != organism) | (pl.col('locus') != locus)).height):
         raise ValueError('Pgen features require sorted unique canonical junctions, matching species/locus and finite probabilities in [0,1]')
@@ -191,14 +192,9 @@ def _normalize_control(frame, *, species, locus, gene_keys):
         require_anchors(frame, sequence)
     for name in ('species', 'organism'):
         if name in lower:
-            aliases = {}
-            for value in frame[lower[name]].drop_nulls().unique():
-                try:
-                    aliases[value] = _organism(value)
-                except ValueError:
-                    aliases[value] = None
-            frame = frame.filter(pl.col(lower[name]).replace_strict(
-                aliases, default=None, return_dtype=pl.String).eq(organism).fill_null(False))
+            from ..reference import SPECIES_ALIASES
+            frame = frame.filter(pl.col(lower[name]).cast(pl.String).str.strip_chars()
+                                 .str.to_lowercase().is_in(SPECIES_ALIASES[organism]))
     gene_columns = [fields[k] for k in ('v', 'j') if k in fields]
     frame = frame.with_columns(*[pl.col(c).cast(pl.String).str.strip_chars().str.to_uppercase()
         for c in gene_columns])
@@ -226,7 +222,7 @@ def _normalize_control(frame, *, species, locus, gene_keys):
         raise ValueError('control has no rows matching requested species/locus')
     frame = frame.with_columns(pl.col(sequence).cast(pl.String).str.strip_chars().str.to_uppercase().alias('junction_aa'))
     if frame.select((pl.col('junction_aa').is_null() |
-            ~pl.col('junction_aa').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$')).fill_null(True).any()).item():
+            ~pl.col('junction_aa').str.contains(AA_PATTERN)).fill_null(True).any()).item():
         raise ValueError('control contains missing or invalid amino-acid junctions')
     if nt:
         if nt.lower() in {"cdr3nt", "cdr3_nt"} and "occurrences" not in lower:
@@ -674,7 +670,7 @@ def iter_mock_paired_references(reference: pl.DataFrame, control: pl.DataFrame, 
     for lane in ('alpha', 'beta'):
         name = f'junction_aa_{lane}'
         if reference.filter(pl.col(name).is_null() |
-                ~pl.col(name).cast(pl.String).str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$')).height:
+                ~pl.col(name).cast(pl.String).str.contains(AA_PATTERN)).height:
             raise ValueError('paired reference requires both valid full junction chains on every row')
     for column in ('species', 'organism'):
         if column in reference.columns and (reference[column].null_count() or any(

@@ -100,5 +100,5 @@ packages = ["src/vdjmatch"]
 # shipped automatically by hatchling — no force-include needed.
 
 [tool.hatch.build.targets.sdist]
-include = ["scripts/build_imgt_aligned_v.py", "src", "tests", "skills", "examples", "docs/*.rst", "docs/conf.py", "docs/notebooks", "docs/_static", "docs/_templates", "appendix/score-derivation.tex", "assets", "pyproject.toml", "README.md", "LICENSE*", "setup.sh"]
+include = ["scripts/build_imgt_aligned_v.py", "src", "tests", "skills", "examples", "bench/accuracy.ipynb", "bench/comparisons/comparison-provenance.ipynb", "docs/*.rst", "docs/conf.py", "docs/notebooks", "docs/_static", "docs/_templates", "appendix/score-derivation.tex", "assets", "pyproject.toml", "README.md", "LICENSE*", "setup.sh"]
 exclude = ["/tmp/", "/attic/", "/review/", "**/*_local.md", "**/*.local.md", "**/AGENTS.md", "**/AGENTS.host.md", "**/__pycache__", "**/.ipynb_checkpoints"]

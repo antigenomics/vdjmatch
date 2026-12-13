@@ -5,7 +5,7 @@ from pathlib import Path
 from ..config import STEM4_GEOMETRY
 from . import cpu_budget
 
-from ..reference import VDJDB_SPECIES
+from ..reference import VDJDB_SPECIES, ORGANISMS, mark_valid_junctions
 
 def register(subparsers):
     p = subparsers.add_parser('reference-calls', help='benchmark full-reference winning labels or peptide-withheld nulls')
@@ -63,7 +63,7 @@ def main(args):
         raise ValueError('paired reference-calls requires --scorer stem4 --leave-epitope-out')
     reference = db.load(args.vdjdb, species=args.species, gene=None if args.locus=='paired' else args.locus)
     if args.reference_population == 'all-valid':
-        reference = reference.with_columns(pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False).alias('reference_valid'))
+        reference = mark_valid_junctions(reference)
     valid = reference.filter(pl.col('reference_valid'))
     if args.locus=='paired':
         return _stem4_paired(args,reference,valid,started)
@@ -87,27 +87,19 @@ def main(args):
     calls = _append_calls(raw, q, candidates, ann.loci, 'vdjmatch_')
     score = pl.when(pl.col('vdjmatch_status') == 'matched').then(
         pl.col('vdjmatch_' + args.calibration_score)).otherwise(None).alias('score')
+    truth = raw.join(valid, on=keys, nulls_equal=True, validate='1:m').select('query_id', *PMHC).unique()
     if args.leave_epitope_out:
         cases = calls.select('query_id', score,
             pl.lit('null').alias('outcome'), pl.lit('withheld').alias('null_source'))
     else:
-        truth = raw.join(valid, on=['cdr3', 'v', 'j'], nulls_equal=True, validate='1:m').select(
-            'query_id', *PMHC).unique()
         predicted = calls.select('query_id', *[pl.col('vdjmatch_'+x).alias(x) for x in PMHC])
         correct = predicted.join(truth, on=['query_id', *PMHC], how='semi', nulls_equal=True)['query_id']
         cases = calls.select('query_id', score,
             pl.when(pl.col('query_id').is_in(correct.implode()) & (pl.col('vdjmatch_status') == 'matched'))
             .then(pl.lit('correct')).otherwise(pl.lit('incorrect')).alias('outcome'),
             pl.lit(None, dtype=pl.String).alias('null_source'))
-    prefix = Path(args.output_prefix)
-    prefix.parent.mkdir(parents=True, exist_ok=True)
-    calls.write_csv(str(prefix)+'.calls.tsv', separator='\t')
+    prefix = _write_tables(args, calls, cases, truth, support)
     candidates.write_csv(str(prefix)+'.candidates.tsv', separator='\t')
-    cases.write_csv(str(prefix)+'.calibration-cases.tsv', separator='\t')
-    support.with_columns((pl.col('reference_records') >= args.min_target_records).alias('benchmark_eligible')).write_csv(
-        str(prefix)+'.target-support.tsv', separator='\t')
-    raw.join(valid, on=keys, nulls_equal=True, validate='1:m').select('query_id', *PMHC).unique().write_csv(
-        str(prefix)+'.truth.tsv', separator='\t')
     provenance = db.provenance(args.vdjdb)
     manifest = {'reference': provenance, 'reference_sha256': provenance.get('input_sha256'),
         'control': control_provenance,
@@ -129,6 +121,47 @@ def main(args):
     return 0
 
 
+def _write_tables(args, calls, cases, truth, support):
+    import polars as pl
+    prefix = Path(args.output_prefix)
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    support = support.with_columns(benchmark_eligible=pl.col("reference_records") >= args.min_target_records)
+    for name, table in (("calls", calls), ("calibration-cases", cases), ("truth", truth), ("target-support", support)):
+        table.write_csv(f"{prefix}.{name}.tsv", separator="\t")
+    return prefix
+
+
+def _score_axis(raw, q, r, query_keys, search_keys, paired, *, args, context, geometry):
+    """Retain every query and distinguish a withheld empty reference from no neighbours."""
+    import polars as pl
+    from ..aggregate.candidates import PMHC
+    from ..evalue.kernel import grouped_kernel_selection, finish_kernel_selection, ladder_cutoffs
+
+    withheld = "_withheld_epitope" if args.leave_epitope_out else None
+    scale = context["distance_units"][0]
+    groups = [(dict(zip(PMHC, task)), q, part) for task, part in r.group_by(PMHC, maintain_order=True)]
+    state, hits = grouped_kernel_selection(q, r, groups, query_keys=query_keys + ([withheld] if withheld else []),
+        search_keys=search_keys, paired=paired, cutoffs=ladder_cutoffs(scale), radius=22.5*scale,
+        kernel_scale=22.5*scale, scorer=args.kernel_scorer, withheld_column=withheld,
+        v_loop_distances=context, **geometry)
+    selection = finish_kernel_selection(q.select("query_id"), state)
+    calls = raw.join(selection, on="query_id", how="left", validate="1:1", maintain_order="left")
+    available = pl.col("query_id").is_in(q["query_id"].implode())
+    searched = pl.col("query_id").is_in(list(hits))
+    if args.locus != "paired":
+        searched |= pl.col("kernel_score").is_not_null()
+    # Withholding empties the entire axis only when every membership has that peptide.
+    empty = pl.lit(False)
+    if withheld and r.height and r["epitope"][0] is not None and r["epitope"].n_unique() == 1:
+        empty = pl.col("epitope") == r["epitope"][0]
+    return calls.with_columns(available.alias("available"),
+        pl.when(~available).then(pl.lit("invalid_query_or_gene"))
+        .when(empty).then(pl.lit("no_reference"))
+        .when(searched).then(pl.lit("searched"))
+        .otherwise(pl.lit("no_neighbours" if r.height else "no_reference")).alias("status"),
+        pl.col("selection_status").fill_null("no_support"))
+
+
 def _stem4(args, reference, valid, support, eligible, benchmark, raw, keys, started):
     """Recorded final scalar and selection, using one run-local grouped traversal."""
     import hashlib
@@ -139,57 +172,29 @@ def _stem4(args, reference, valid, support, eligible, benchmark, raw, keys, star
     from .. import db
     from ..api import _prepare
     from ..aggregate.candidates import PMHC
-    from ..evalue.kernel import grouped_kernel_selection, finish_kernel_selection, ladder_cutoffs
+    from ..evalue.kernel import ladder_cutoffs
+    from ..match.v_loop_model import with_v_keys
     from ..match.geometry import precompute_v_loop_distances, impute_reference_v_alleles
 
-    species = {'HomoSapiens': 'human', 'MusMusculus': 'mouse'}.get(args.species)
-    if species is None:
-        raise ValueError('stem4 requires HomoSapiens or MusMusculus germline models')
+    species = ORGANISMS[args.species.lower()]
     context = precompute_v_loop_distances(species=species, matrix=STEM4_GEOMETRY['matrix'])
     matrix_scale = context['distance_units'][0]
     radius = 22.5 * matrix_scale
     model = context['model']
     raw = raw.with_columns(impute_reference_v_alleles(raw['v'], model, locus=args.locus, junctions=raw['cdr3'], species=species)[1])
-    allowed = [v for v, m in model.items() if m['locus'] == args.locus]
     def prepare(frame):
-        alleles, imputed = impute_reference_v_alleles(frame['v'], model, locus=args.locus, junctions=frame['cdr3'], species=species)
-        return frame.with_columns(alleles.alias('_allele'), imputed).with_columns(
-            pl.when(pl.col('v_geometry_imputed')).then(pl.struct('v').struct.json_encode())
-                .otherwise(pl.col('_allele')).alias('_v_key')).filter(
-            pl.col('_allele').is_in(allowed) & (pl.col('cdr3').str.len_chars() >= 8))
+        return with_v_keys(frame, model, species, args.locus).filter(
+            pl.col("_allele").is_not_null(), pl.col("cdr3").str.len_chars() >= 8)
     _, q = _prepare(raw.rename({"cdr3": "junction_aa"}))
     q = prepare(q)
     search_keys = ['cdr3', '_allele', '_v_key']
-    query_keys = search_keys.copy()
-    withheld = None
-    if args.leave_epitope_out:
-        withheld = '_withheld_epitope'
-        q = q.join(raw.select('query_id', pl.col('epitope').alias(withheld)), on='query_id', validate='1:1')
-        query_keys.append(withheld)
+    withheld = args.leave_epitope_out
+    if withheld:
+        q = q.join(raw.select("query_id", pl.col("epitope").alias("_withheld_epitope")), on="query_id", validate="1:1")
     r = prepare(valid).unique([*search_keys, *PMHC], maintain_order=True)
-    groups = [(dict(zip(PMHC, task)), q, part) for task, part in r.group_by(PMHC, maintain_order=True)]
     geometry = dict(STEM4_GEOMETRY, species=species, threads=args.threads,
                     exclude_exact=getattr(args, 'exact_policy', 'exclude') == 'exclude')
-    state, hit_ids = grouped_kernel_selection(q, r, groups, query_keys=query_keys,
-        search_keys=search_keys, paired=False, cutoffs=ladder_cutoffs(matrix_scale),
-        radius=radius, kernel_scale=radius, scorer=args.kernel_scorer, withheld_column=withheld,
-        v_loop_distances=context, **geometry)
-    selection = finish_kernel_selection(q.select('query_id'), state)
-    calls = raw.join(selection, on='query_id', how='left', validate='1:1', maintain_order='left').with_columns(
-        pl.col('query_id').is_in(q['query_id'].implode()).alias('available'))
-    empty_fold_ids = []
-    if withheld and r.height:
-        exclusive = r.group_by(search_keys).agg(pl.col('epitope').n_unique().alias('_labels'),
-            pl.col('epitope').first()).filter(pl.col('_labels') == 1).group_by('epitope').len()
-        empty_peptides = exclusive.filter(pl.col('len') == r.unique(search_keys).height)['epitope']
-        empty_fold_ids = raw.filter(pl.col('epitope').is_in(empty_peptides.implode()))['query_id'].to_list()
-    calls = calls.with_columns(
-        pl.when(~pl.col('available')).then(pl.lit('invalid_query_or_gene'))
-        .when(pl.col('query_id').is_in(empty_fold_ids)).then(pl.lit('no_reference'))
-        .when(pl.col('kernel_score').is_not_null()).then(pl.lit('searched'))
-        .when(pl.col('query_id').is_in(list(hit_ids))).then(pl.lit('searched'))
-        .otherwise(pl.lit('no_neighbours' if r.height else 'no_reference')).alias('status'),
-        pl.col('selection_status').fill_null('no_support'))
+    calls = _score_axis(raw, q, r, search_keys, search_keys, False, args=args, context=context, geometry=geometry)
     truth = raw.join(valid, on=keys, nulls_equal=True, validate='1:m').select('query_id', *PMHC).unique()
     if args.leave_epitope_out:
         outcome = pl.lit('null'); null_source = pl.lit('withheld')
@@ -200,10 +205,7 @@ def _stem4(args, reference, valid, support, eligible, benchmark, raw, keys, star
         null_source = pl.lit(None, dtype=pl.String)
     cases = calls.select('query_id', pl.col('kernel_score').alias('score'),
         outcome.alias('outcome'), null_source.alias('null_source'), 'available', 'status', 'selection_status')
-    prefix = Path(args.output_prefix); prefix.parent.mkdir(parents=True, exist_ok=True)
-    for suffix, table in [('calls', calls), ('calibration-cases', cases), ('truth', truth),
-            ('target-support', support.with_columns((pl.col('reference_records') >= args.min_target_records).alias('benchmark_eligible')))]:
-        table.write_csv(str(prefix)+'.'+suffix+'.tsv', separator='\t')
+    prefix = _write_tables(args, calls, cases, truth, support)
     provenance = db.provenance(args.vdjdb)
     from ..evalue import kernel
     from ..match import geometry as geometry_module
@@ -251,7 +253,8 @@ def _stem4_paired(args,reference,valid,started):
     from .. import db
     from ..aggregate.candidates import PMHC
     from ..evalue.paired import build_paired_ref
-    from ..evalue.kernel import grouped_kernel_selection,finish_kernel_selection,ladder_cutoffs
+    from ..evalue.kernel import ladder_cutoffs
+    from ..match.v_loop_model import with_v_keys
     from ..match.geometry import precompute_v_loop_distances,impute_reference_v_alleles
     from .calibration import PAIRED_STATISTIC,paired_call_event,paired_pipeline_sources
 
@@ -263,7 +266,7 @@ def _stem4_paired(args,reference,valid,started):
     keys=['alpha','beta','v_alpha','j_alpha','v_beta','j_beta','epitope']
     raw=benchmark.select(keys).unique().sort(keys).with_row_index('query_id')
     truth=raw.join(benchmark,on=keys,nulls_equal=True,validate='1:m').select('query_id','complex_id',*PMHC).unique()
-    species={'HomoSapiens':'human','MusMusculus':'mouse'}[args.species]
+    species = ORGANISMS[args.species.lower()]
     context=precompute_v_loop_distances(species=species,matrix=STEM4_GEOMETRY['matrix']);model=context['model']
     for name, locus in [('alpha', 'TRA'), ('beta', 'TRB')]:
         raw=raw.with_columns(impute_reference_v_alleles(raw['v_'+name], model, locus=locus, junctions=raw[name], species=species)[1].alias('v_geometry_imputed_'+name))
@@ -272,31 +275,13 @@ def _stem4_paired(args,reference,valid,started):
     geometry = dict(STEM4_GEOMETRY, species=species, threads=args.threads,
                     exclude_exact=args.exact_policy == 'exclude')
     def resolve(frame,seq,v,locus,allele):
-        alleles, imputed = impute_reference_v_alleles(frame[v], model, locus=locus, junctions=frame[seq], species=species)
-        flag = 'v_geometry_imputed_'+('alpha' if locus=='TRA' else 'beta')
-        return frame.with_columns(alleles.alias(allele), imputed.alias(flag)).with_columns(
-            pl.when(pl.col(flag)).then(pl.struct(pl.col(v).alias('v')).struct.json_encode())
-                .otherwise(pl.col(allele)).alias(allele+'_key')).filter(
-            pl.col(allele).is_not_null() & pl.col(seq).str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]{8,}$').fill_null(False))
-    def score(q,r,query_keys,search_keys,paired):
-        groups=[(dict(zip(PMHC,task)),q,part) for task,part in r.group_by(PMHC,maintain_order=True)]
-        state,hits=grouped_kernel_selection(q,r,groups,query_keys=query_keys+['_withheld_epitope'],
-            search_keys=search_keys,paired=paired,cutoffs=ladder_cutoffs(matrix_scale),radius=radius,kernel_scale=radius,
-            scorer=args.kernel_scorer,withheld_column='_withheld_epitope',v_loop_distances=context,**geometry)
-        selected=finish_kernel_selection(q.select('query_id'),state)
-        result=raw.select('query_id').join(selected,on='query_id',how='left',validate='1:1',maintain_order='left')
-        empty=[]
-        if r.height:
-            exclusive=r.group_by(search_keys).agg(pl.col('epitope').n_unique().alias('_labels'),
-                pl.col('epitope').first()).filter(pl.col('_labels')==1).group_by('epitope').len()
-            empty_peptides=exclusive.filter(pl.col('len')==r.unique(search_keys).height)['epitope']
-            empty=raw.filter(pl.col('epitope').is_in(empty_peptides.implode()))['query_id'].to_list()
-        return result.with_columns(pl.col('query_id').is_in(q['query_id'].implode()).alias('available'),
-            pl.when(~pl.col('query_id').is_in(q['query_id'].implode())).then(pl.lit('invalid_query_or_gene'))
-            .when(pl.col('query_id').is_in(empty)).then(pl.lit('no_reference'))
-            .when(pl.col('query_id').is_in(list(hits))).then(pl.lit('searched'))
-            .otherwise(pl.lit('no_neighbours' if r.height else 'no_reference')).alias('status'),
-            pl.col('selection_status').fill_null('no_support'))
+        flag = "v_geometry_imputed_" + ("alpha" if locus == "TRA" else "beta")
+        return with_v_keys(frame, model, species, locus, seq=seq, v=v, allele=allele, flag=flag, key=allele+"_key").filter(
+            pl.col(allele).is_not_null(), pl.col(seq).str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]{8,}$").fill_null(False))
+
+    def score(q, r, query_keys, search_keys, paired):
+        return _score_axis(raw.select("query_id", "epitope"), q, r, query_keys, search_keys, paired,
+                           args=args, context=context, geometry=geometry).drop("epitope")
     q=raw.rename({'alpha':'cdr3a','beta':'cdr3b'}).with_columns(pl.col('epitope').alias('_withheld_epitope'))
     linked_q=resolve(resolve(q,'cdr3a','v_alpha','TRA','_allelea'),'cdr3b','v_beta','TRB','_alleleb')
     linked_r=resolve(resolve(pairs,'alpha','v_alpha','TRA','_allele_alpha'),'beta','v_beta','TRB','_allele_beta')
@@ -323,10 +308,7 @@ def _stem4_paired(args,reference,valid,started):
     cases=calls.select('query_id',pl.col('kernel_any_axis_score').alias('score'),'kernel_any_axis_score',
         pl.lit('null').alias('outcome'),pl.lit('withheld').alias('null_source'),'available',
         'linked_status','alpha_status','beta_status')
-    prefix=Path(args.output_prefix);prefix.parent.mkdir(parents=True,exist_ok=True)
-    for suffix,table in [('calls',calls),('calibration-cases',cases),('truth',truth),
-            ('target-support',support.with_columns((pl.col('reference_records')>=args.min_target_records).alias('benchmark_eligible')))]:
-        table.write_csv(str(prefix)+'.'+suffix+'.tsv',separator='\t')
+    prefix = _write_tables(args, calls, cases, truth, support)
     from ..evalue import kernel
     from ..match import geometry as geometry_module
     import seqtree.gapblock as wrapper

@@ -141,7 +141,7 @@ native-default comparator uses the movable gap. The VDJmatch local and
 global alignment experiments are separate diagnostics, not options to weigh
 against that default.
 See the `native methods chapter <https://pmc.ncbi.nlm.nih.gov/articles/PMC9719034/>`_
-and :download:`comparison provenance notebook <../examples/comparison-provenance.ipynb>`. The current :ref:`inverse-rank score <inverse-rank-score>` uses VDJAM for
+and :download:`comparison provenance notebook <../bench/comparisons/comparison-provenance.ipynb>`. The current :ref:`inverse-rank score <inverse-rank-score>` uses VDJAM for
 junctions. In native units :math:`D_J` charges :math:`G` per gap residue,
 where :math:`G` is the table's largest substitution penalty. For aligned
 positions, average the two context-adjusted endpoint penalties and multiply
@@ -634,7 +634,7 @@ its receptor distance and a query-level open-set decision. The
 one-sided hypergeometric tail is the Fisher exact enrichment test
 for one label inside versus outside the neighborhood. It remains
 defined for sparse counts.
-The :download:`comparison provenance notebook <../examples/comparison-provenance.ipynb>`
+The :download:`comparison provenance notebook <../bench/comparisons/comparison-provenance.ipynb>`
 identifies the native enrichment and radius workflows.
 
 Released motif compatibility

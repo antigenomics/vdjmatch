@@ -21,3 +21,6 @@
 .bd-links--full a:hover, .bd-links--full li.current > a { color: var(--pst-color-primary); }
 .bd-links--full li.current > a { font-weight: 600; }
 @media (max-width: 600px) { .proj-card-grid { grid-template-columns: 1fr; } }
+.proj-card--wide { grid-column: 1 / -1; }
+div.nbinput.container .input_area pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+div.nboutput.container .output_area pre { font-size: .8rem; }

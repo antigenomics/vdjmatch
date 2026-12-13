@@ -4,11 +4,10 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import time
 
 from ..config import EVIDENCE_DEFAULTS
-from ..reference import VDJDB_SPECIES
+from ..reference import SPECIES_ALIASES, VDJDB_SPECIES
 
 
 def _input_rows(inputs, metadata):
@@ -147,7 +146,7 @@ def _restore(frame, mapping):
     return result
 
 
-def _score_population(sample, part, reference, context, threads, reference_population, exclude_exact, locus, tie_policy,
+def _score_population(part, reference, context, threads, reference_population, exclude_exact, locus, tie_policy,
                       distance_options):
     """Score one receptor population and keep its service row axis."""
     import polars as pl
@@ -168,12 +167,10 @@ def _score_population(sample, part, reference, context, threads, reference_popul
     fixed, targets, groups, backgrounds, _, shared = _reference_catalogue(
         reference, context["model"], species=species, locus=locus, allow_empty=True, source_counts=False)
     if locus == "paired":
-        pairs, _ = _paired_input(sample, part, context["model"], species, resolved_v_nearest=True)
+        pairs, _ = _paired_input(part, context["model"], species, resolved_v_nearest=True)
         queries = pairs.with_columns(pl.col("v_call_alpha").alias("va"), pl.col("v_call_beta").alias("vb"))
     else:
-        aliases = {"human": ["human", "homosapiens", "homo sapiens"],
-                   "mouse": ["mouse", "musmusculus", "mus musculus"]}
-        species_ok = (pl.col("species").str.strip_chars().str.to_lowercase().is_in(aliases[species]).fill_null(False)
+        species_ok = (pl.col("species").str.strip_chars().str.to_lowercase().is_in(SPECIES_ALIASES[species]).fill_null(False)
                       if "species" in part.columns else pl.lit(True))
         queries = _prepare(part.with_columns(
             pl.col("junction_aa").str.strip_chars().str.to_uppercase().alias("cdr3" + chains),
@@ -387,19 +384,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
         score_tie_policy = banks["paired"][1]["tie_policy"] if "paired" in banks else "abstain"
     marginal_rows = {}
     score_service_calls = 0
-    # VDJmatch carries its own geometry defaults, which are not the neighbour path's, so the
-    # neighbour path's options must not reach it. The score_* options are its own; without
-    # them the de-novo substitution table and the contact-defined regions would be reachable
-    # only from a benchmark harness, never from ordinary annotation, which the release gate
-    # requires.
-    #
-    # ONE SCORING ROUTE, and `resolve_scoring_rule` is it. Ordinary annotation resolves the
-    # table, the germline regions, the position weighting and the deployed distance unit
-    # through the same function `vdjmatch score` does, so an annotation and the benchmark
-    # lane that justified it return the same number for the same receptors. They did not
-    # before: annotation named the table and nothing else, so its distances reached the
-    # reducer in native cost units -- hundreds -- and were added to an enrichment in bits
-    # with a coefficient of one, which made the enrichment term numerically invisible.
+    # Resolve geometry and score units once using the same rule as the score CLI.
     from .scoring import CHAINS, resolve_scoring_rule
 
     lanes = set(cohort["locus"].to_list())
@@ -409,93 +394,85 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
         matrix=options.get("score_matrix"), regions=options.get("score_regions"),
         weighting=options.get("score_position_weighting"))
     normalized_reference = None
-    def reference_loader():
-        nonlocal normalized_reference
+    for population in ("TRA", "TRB", "paired"):
+        part = (cohort.filter(pl.col("_population") == "paired") if population == "paired" else
+            cohort.filter((pl.col("_population") == "single") & (pl.col("locus") == population)) if locus == "auto" else
+            cohort.filter(pl.col("_population") == population))
+        marginal = paired_rows.filter(pl.col("locus") == population) if population != "paired" else None
+        service_part = part
+        if marginal is not None and marginal.height:
+            service_part = pl.concat([part, marginal])
+        if not service_part.height:
+            continue
+        # Original wide sequence columns remain in identity/output metadata;
+        # the scorer receives only the already-normalized long sequence axis.
+        wide_sequences = [c for c in service_part.columns if c.lower() in io.columns.WIDE_SEQUENCES]
+        count_aliases = [c for c in service_part.columns if c.lower().lstrip("#") in
+                        (*io.columns.ALIASES["count"], *io.columns._COUNT_FALLBACKS)]
+        # Original aliases remain in the restoration mapping as source metadata.
+        scoring_part = service_part.drop("_population", *wide_sequences, *count_aliases).with_columns(
+            canonical_counts.gather(service_part["query_id"]).alias("count")
+        )
         if normalized_reference is None:
             from ..reference import catalogue_species
             normalized_reference = catalogue_species(db.load(reference, mhc_match=mhc_match, **filters))
-        return normalized_reference
-    with TemporaryDirectory(prefix="vdjmatch-annotation-") as temporary:
-        for population in ("TRA", "TRB", "paired"):
-            part = (cohort.filter(pl.col("_population") == "paired") if population == "paired" else
-                cohort.filter((pl.col("_population") == "single") & (pl.col("locus") == population)) if locus == "auto" else
-                cohort.filter(pl.col("_population") == population))
-            marginal = paired_rows.filter(pl.col("locus") == population) if population != "paired" else None
-            service_part = part
-            if marginal is not None and marginal.height:
-                service_part = pl.concat([part, marginal])
-            if not service_part.height:
-                continue
-            sample = Path(temporary) / (population + ".tsv")
-            # Original wide sequence columns remain in identity/output metadata;
-            # the scorer receives only the already-normalized long sequence axis.
-            wide_sequences = [c for c in service_part.columns if c.lower() in {
-                "junction_aa_alpha", "junction_aa_beta", "cdr3_aa_alpha", "cdr3_aa_beta"}]
-            count_aliases = [c for c in service_part.columns if c.lower().lstrip("#") in
-                            (*io.columns.ALIASES["count"], *io.columns._COUNT_FALLBACKS)]
-            # Original aliases remain in the restoration mapping as source metadata.
-            scoring_part = service_part.drop("_population", *wide_sequences, *count_aliases).with_columns(
-                canonical_counts.gather(service_part["query_id"]).alias("count")
-            )
-            if population == "paired":
-                scoring_part.write_csv(sample, separator="\t")
-            query, selection, binding, axis = _score_population(
-                sample, scoring_part, reference_loader(), v_loop_distances, threads,
-                reference_population, exclude_exact, population,
-                score_tie_policy if population == "paired" else "abstain",
-                score_distance_options)
-            score_service_calls += 1
-            mapping = (_pair_mapping(part, offset) if population == "paired" else
-                       service_part.drop("_population").with_columns(
-                           pl.col("query_id").cast(pl.String).alias("_service_query_id"),
-                           pl.col("source_pair_id").alias("pair_id")))
-            if marginal is not None and marginal.height:
-                is_marginal = pl.col("query_id").is_in(marginal["query_id"].implode())
-                for kind, table in (("queries", query), ("selection", selection)):
-                    tables[f"{population}.{kind}"] = [_restore(table.filter(is_marginal), mapping)]
-                marginal_rows[population] = marginal.height
-                if not part.height:
-                    continue
-                query, selection = query.filter(~is_marginal), selection.filter(~is_marginal)
-            calibration = {}
-            if banks:
-                from hashlib import sha256 as digest_bytes
-                nulls, null_binding, source, null_input, null_paths = banks[population]
-                binding["reference_sha256"] = reference_digest
-                binding["target_axis_sha256"] = digest_bytes(axis.write_csv(separator="\t").encode()).hexdigest()
-                # A tied query is one query, reported once per matched target, so the
-                # calibration is fitted and applied on the query axis and joined back onto
-                # every row it covers. Handing the exploded table straight to the
-                # calibrator made an ordinary annotation with a null bank fail outright
-                # the moment any query tied -- the cutoff, the null tail and E are
-                # properties of the query's score, not of which pMHC shares it.
-                calibrated, recipe = _calibrate(
-                    selection.unique(subset="query_id", keep="first", maintain_order=True),
-                    binding, nulls, null_binding, source, score_target_fpr, .95)
-                added = [name for name in calibrated.columns if name not in selection.columns]
-                selection = selection.join(calibrated.select("query_id", *added),
-                                           on="query_id", how="left", validate="m:1",
-                                           maintain_order="left")
-                calibration = {"paired_binding": binding, "calibration": recipe,
-                               "calibration_bank_replayed": any(report["source_sha256"] == null_input
-                                                                for report in reports),
-                               "null_inputs_sha256": {p.name: digest for p, digest in null_paths.items()}}
+        query, selection, binding, axis = _score_population(
+            scoring_part, normalized_reference, v_loop_distances, threads,
+            reference_population, exclude_exact, population,
+            score_tie_policy if population == "paired" else "abstain",
+            score_distance_options)
+        score_service_calls += 1
+        mapping = (_pair_mapping(part, offset) if population == "paired" else
+                   service_part.drop("_population").with_columns(
+                       pl.col("query_id").cast(pl.String).alias("_service_query_id"),
+                       pl.col("source_pair_id").alias("pair_id")))
+        if marginal is not None and marginal.height:
+            is_marginal = pl.col("query_id").is_in(marginal["query_id"].implode())
             for kind, table in (("queries", query), ("selection", selection)):
-                tables.setdefault(kind, []).append(_restore(table, mapping))
-            manifests.append({"score_model": "vdjmatch", "locus": population,
-                              "tie_policy": binding["tie_policy"],
-                              "score_geometry": binding["score_geometry"],
-                              # Which build, not only which inputs. The manifest named
-                              # the reference by digest from the start, and named
-                              # nothing about the code that read it, so two runs a
-                              # release apart were indistinguishable in the record.
-                              "software": _provenance.stack(),
-                              "reference": db.provenance(reference),
-                              "reference_population": reference_population,
-                              "exact_hits_excluded": exclude_exact,
-                              "queries": query.height, **calibration})
-            batches.append({"locus": population, "query_chain_rows": part.height,
-                            "sample_count": part["sample_id"].n_unique()})
+                tables[f"{population}.{kind}"] = [_restore(table.filter(is_marginal), mapping)]
+            marginal_rows[population] = marginal.height
+            if not part.height:
+                continue
+            query, selection = query.filter(~is_marginal), selection.filter(~is_marginal)
+        calibration = {}
+        if banks:
+            from hashlib import sha256 as digest_bytes
+            nulls, null_binding, source, null_input, null_paths = banks[population]
+            binding["reference_sha256"] = reference_digest
+            binding["target_axis_sha256"] = digest_bytes(axis.write_csv(separator="\t").encode()).hexdigest()
+            # A tied query is one query, reported once per matched target, so the
+            # calibration is fitted and applied on the query axis and joined back onto
+            # every row it covers. Handing the exploded table straight to the
+            # calibrator made an ordinary annotation with a null bank fail outright
+            # the moment any query tied -- the cutoff, the null tail and E are
+            # properties of the query's score, not of which pMHC shares it.
+            calibrated, recipe = _calibrate(
+                selection.unique(subset="query_id", keep="first", maintain_order=True),
+                binding, nulls, null_binding, source, score_target_fpr, .95)
+            added = [name for name in calibrated.columns if name not in selection.columns]
+            selection = selection.join(calibrated.select("query_id", *added),
+                                       on="query_id", how="left", validate="m:1",
+                                       maintain_order="left")
+            calibration = {"paired_binding": binding, "calibration": recipe,
+                           "calibration_bank_replayed": any(report["source_sha256"] == null_input
+                                                            for report in reports),
+                           "null_inputs_sha256": {p.name: digest for p, digest in null_paths.items()}}
+        for kind, table in (("queries", query), ("selection", selection)):
+            tables.setdefault(kind, []).append(_restore(table, mapping))
+        manifests.append({"score_model": "vdjmatch", "locus": population,
+                          "tie_policy": binding["tie_policy"],
+                          "score_geometry": binding["score_geometry"],
+                          # Which build, not only which inputs. The manifest named
+                          # the reference by digest from the start, and named
+                          # nothing about the code that read it, so two runs a
+                          # release apart were indistinguishable in the record.
+                          "software": _provenance.stack(),
+                          "reference": db.provenance(reference),
+                          "reference_population": reference_population,
+                          "exact_hits_excluded": exclude_exact,
+                          "queries": query.height, **calibration})
+        batches.append({"locus": population, "query_chain_rows": part.height,
+                        "sample_count": part["sample_id"].n_unique()})
     if banks and (sha256(archive) != reference_digest or any(
             sha256(path) != digest for _, _, _, _, paths in banks.values() for path, digest in paths.items())):
         raise ValueError("VDJmatch score inputs changed during calibration")

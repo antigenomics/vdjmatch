@@ -11,6 +11,7 @@ import polars as pl
 from seqtree import Index, SearchParams
 from seqtree.evalue import evalue_result
 
+from ..io.columns import AA_PATTERN
 from .first_hit import _cost_lists, scope
 
 PAIRED_BOUND_DELTA = 1e-6
@@ -58,7 +59,7 @@ def build_paired_ref(df: pl.DataFrame) -> pl.DataFrame:
     # Keep unsearchable observations in db.load; a paired search needs both junctions.
     chains = chains.filter(
         pl.col("cdr3").is_not_null()
-        & pl.col("cdr3").str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$")
+        & pl.col("cdr3").str.contains(AA_PATTERN)
     )
     a = chains.filter(pl.col("gene") == "TRA").select(
         "complex_id", pl.col("cdr3").alias("alpha"), *annotations,
@@ -276,35 +277,3 @@ def pvalue(
         joint -= exact_a * exact_b
     return dict(**counts, n_control_joint=joint, N=N, Ma=Ma, Mb=Mb,
                 E=N * joint / (Ma * Mb), p_enrichment=None)
-
-
-
-def _demo():
-    """Self-check: an exact paired self is highly enriched; a random pair is not."""
-    from .control import background
-
-    ref = pl.DataFrame(
-        {
-            "complex_id": [1, 2, 3],
-            "epitope": ["E1", "E1", "E2"],
-            "alpha": ["CAASYGGSQGNLIF", "CAVRDSNYQLIW", "CAGHTGNQFYF"],
-            "beta": ["CASSLAPGATNEKLFF", "CASSPGQGAYEQYF", "CASSIRSSYEQYF"],
-        }
-    )
-    ca, cb = background("TRA"), background("TRB")
-    pairs = [
-        ("CAASYGGSQGNLIF", "CASSLAPGATNEKLFF"),  # exact pair of complex 1
-        ("CGGGGGGGGGGGGF", "CHHHHHHHHHHHHF"),
-    ]  # nonsense -> no hit
-    hits, cca, ccb = paired_scan(ref, ca, cb, pairs, exclude_exact=False)
-    N = ref.height
-    observed = pvalue(hits[0], cca[0], ccb[0], N, len(ca), len(cb))
-    absent = pvalue(hits[1], cca[1], ccb[1], N, len(ca), len(cb))
-    assert observed["radius"] == 0 and observed["E"] < 1
-    assert absent["radius"] is None and absent["E"] is None
-    print(f"OK  exact-pair E={observed['E']:.2e}; unmatched pair has no radius")
-
-
-
-if __name__ == "__main__":
-    _demo()

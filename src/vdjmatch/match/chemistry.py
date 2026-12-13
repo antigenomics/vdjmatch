@@ -8,6 +8,7 @@ import math
 
 import numpy as np
 import polars as pl
+from ..io.columns import AA_PATTERN
 from scipy.spatial.distance import cdist
 
 
@@ -62,7 +63,7 @@ def local_chemistry_evidence(queries, reference, background, *, paired=False,
         f = frame.select(*(['query_id'] if query else []), *seq, *vs)
         if any(f[c].null_count() for c in seq + vs):
             raise ValueError('complete junctions and V genes required')
-        if f.filter(pl.any_horizontal(*[~pl.col(c).str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$') for c in seq],
+        if f.filter(pl.any_horizontal(*[~pl.col(c).str.contains(AA_PATTERN) for c in seq],
                                       *[pl.col(c).str.strip_chars()=='' for c in vs])).height:
             raise ValueError('canonical junctions and nonempty V genes required')
         f = f.with_columns(*[pl.col(c).str.replace(r'\*.*$', '') for c in vs])

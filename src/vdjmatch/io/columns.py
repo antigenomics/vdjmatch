@@ -5,6 +5,7 @@ from __future__ import annotations
 import polars as pl
 
 AA = set("ACDEFGHIKLMNPQRSTVWY")
+AA_PATTERN = f"^[{''.join(sorted(AA))}]+$"
 ALIASES: dict[str, tuple[str, ...]] = {
     "cdr3": ("junction_aa", "cdr3_aa", "cdr3"),
     "v": ("v_call", "v_gene", "v.segm", "v"),
@@ -24,27 +25,24 @@ ALIASES: dict[str, tuple[str, ...]] = {
 }
 _COUNT_FALLBACKS = ("count", "clone count", "clonecount", "readcount", "uniquetagcountmolecule",
                     "read.count", "number of reads", "count (templates/reads)", "templates")
+WIDE_SEQUENCES = frozenset(f"{field}_{lane}" for field in ALIASES["cdr3"] for lane in ("alpha", "beta"))
 
 
 def _count_column(df: pl.DataFrame) -> str | None:
     """Resolve supplied counts with the same precedence as count validation."""
-    lower = {c.lower(): c for c in df.columns}
-    name = next((lower[c] for c in ALIASES["count"] if c in lower), None)
-    if name is not None:
-        return name
-    lower = {c.lower().lstrip("#"): c for c in df.columns}
-    return next((lower[c] for c in _COUNT_FALLBACKS if c in lower), None)
+    return _resolve(df).get("count")
 
 
 def _resolve(df: pl.DataFrame) -> dict[str, str]:
     lower = {c.lower(): c for c in df.columns}
-    found = {
-        canon: next(lower[s] for s in srcs if s in lower)
-        for canon, srcs in ALIASES.items()
-        if any(s in lower for s in srcs)
-    }
-    if "count" not in found and (name := _count_column(df)) is not None:
-        found["count"] = name
+    found = {key: name for key, aliases in ALIASES.items()
+             if (name := next((lower[a] for a in aliases if a in lower), None)) is not None}
+    if "count" not in found:
+        headers = {c.lstrip("#"): name for c, name in lower.items()}
+        for name in _COUNT_FALLBACKS:
+            if name in headers:
+                found["count"] = headers[name]
+                break
     return found
 
 
@@ -72,7 +70,7 @@ def require_anchors(frame, column, *, nucleotide=False):
     """Check ambiguous producer fields without repairing or removing anchors."""
     value = pl.col(column).cast(pl.String).str.strip_chars().str.to_uppercase()
     anchored = value.str.contains("^TG[TC]") if nucleotide else value.str.starts_with("C")
-    valid = value.str.contains("^[ACGTN]+$" if nucleotide else "^[ACDEFGHIKLMNPQRSTVWY]+$")
+    valid = value.str.contains("^[ACGTN]+$" if nucleotide else AA_PATTERN)
     if frame.select((valid & ~anchored).any()).item():
         raise ValueError("AIRR input requires junction_aa with anchors. A bare cdr3_aa or cdr3 "
                          "cannot be matched without a supplied junction_aa "
@@ -101,21 +99,8 @@ def junction_column(frame, name="junction_aa"):
     return name
 
 
-def normalize_query(
-    df: pl.DataFrame,
-    valid_aa: bool = True,
-    *,
-    source: str = "auto",
-    sequence_convention: str | None = None,
-    return_report: bool = False,
-):
-    """Normalize junctions, preserving supplied query/sequence identities and row order.
-
-    Prefer ``junction_aa`` over C-starting producer aliases. ``source='custom'`` requires an
-    explicit ``sequence_convention='junction'`` for ambiguous sequence columns.
-    Auto accepts legacy short-form producers and detects AIRR-specific fields. Bare IMGT CDR3s cannot be converted without anchors.
-    ``return_report`` returns ``(frame, counts)`` with retained/dropped row counts.
-    """
+def _query_fields(df, source, sequence_convention):
+    """Check source and junction conventions before any canonical renaming."""
     if source not in {"auto", "airr", "legacy", "custom"}:
         raise ValueError(f"unknown query source {source!r}")
     if sequence_convention not in {None, "junction", "cdr3"}:
@@ -131,49 +116,59 @@ def normalize_query(
         if source == "custom" and sequence_convention != "junction":
             raise ValueError("custom input requires sequence_convention='junction'")
         require_anchors(df, found["cdr3"])
-    validate_counts(df)
+    return found
+
+
+def _filter_sequences(df, fields, valid_aa):
+    """Account for missing and invalid sequences once per original row."""
     n_input = df.height
-    # Select aliases instead of renaming: both junction_aa and legacy cdr3 may coexist.
-    identity = [c for c in ("query_id", "sequence_id", "clone_id", "cloneid", "clonotype_id",
-                            "source_query_id", "source_sequence_id", "original_v", "v_imputed", "original_j", "j_imputed") if c in df.columns]
-    df = df.select(
-        [pl.col(src).alias(canon) for canon, src in found.items()] + identity
-    )
-    df = df.with_columns(
-        pl.col("cdr3").cast(pl.String).str.strip_chars().str.to_uppercase()
-    )
-    for col in ("v", "j"):
-        if col not in df.columns:
-            df = df.with_columns(pl.lit(None, dtype=pl.String).alias(col))
-        else:
-            df = df.with_columns(pl.col(col).cast(pl.String))
-    if "locus" not in df.columns:
-        prefix = pl.col('v').str.to_uppercase().str.slice(0, 3)
-        df = df.with_columns(pl.when(prefix.is_in(['TRA','TRB','TRG','TRD','IGH','IGK','IGL'])).then(prefix).otherwise(None).alias('locus'))
-    else:
-        df = df.with_columns(pl.col("locus").cast(pl.String).str.to_uppercase())
-    if "count" not in df.columns:
-        df = df.with_columns(pl.lit(1, dtype=pl.Int64).alias("count"))
-    else:
-        df = df.with_columns(_integer_count("count").alias("count"))
-    if "pair_id" not in df.columns:
-        df = df.with_columns(pl.lit(None, dtype=pl.String).alias("pair_id"))
-    else:
-        df = df.with_columns(pl.col("pair_id").cast(pl.String))
-    missing = pl.col("cdr3").is_null() | (pl.col("cdr3").str.len_chars() == 0)
-    n_missing = df.select(missing.sum()).item()
+    missing = pl.any_horizontal(pl.col(c).fill_null("") == "" for c in fields)
     df = df.filter(~missing)
     n_nonmissing = df.height
     if valid_aa:
-        df = df.filter(pl.col("cdr3").str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$"))
-    report = {
-        "input_rows": n_input,
-        "missing_sequences": n_missing,
-        "invalid_sequences": n_nonmissing - df.height,
-        "retained_rows": df.height,
+        df = df.filter(pl.all_horizontal(pl.col(c).str.contains(AA_PATTERN) for c in fields))
+    return df, {
+        "input_rows": n_input, "missing_sequences": n_input - n_nonmissing,
+        "invalid_sequences": n_nonmissing - df.height, "retained_rows": df.height,
         "dropped_rows": n_input - df.height,
     }
-    df = df.select("cdr3", "v", "j", "locus", "count", "pair_id", *identity)
+
+
+def normalize_query(
+    df: pl.DataFrame,
+    valid_aa: bool = True,
+    *,
+    source: str = "auto",
+    sequence_convention: str | None = None,
+    return_report: bool = False,
+):
+    """Normalize junctions, preserving supplied query/sequence identities and row order.
+
+    Prefer ``junction_aa`` over C-starting producer aliases. ``source='custom'`` requires an
+    explicit ``sequence_convention='junction'`` for ambiguous sequence columns.
+    Auto accepts legacy short-form producers and detects AIRR-specific fields. Bare IMGT CDR3s cannot be converted without anchors.
+    ``return_report`` returns ``(frame, counts)`` with retained/dropped row counts.
+    """
+    found = _query_fields(df, source, sequence_convention)
+    # Select aliases instead of renaming: both junction_aa and legacy cdr3 may coexist.
+    identity = [c for c in ("query_id", "sequence_id", "clone_id", "cloneid", "clonotype_id",
+                            "source_query_id", "source_sequence_id", "original_v", "v_imputed", "original_j", "j_imputed") if c in df.columns]
+
+    def text(key):
+        return pl.col(found[key]).cast(pl.String) if key in found else pl.lit(None, dtype=pl.String)
+
+    prefix = text("v").str.to_uppercase().str.slice(0, 3)
+    locus = (text("locus").str.to_uppercase() if "locus" in found else
+             pl.when(prefix.is_in(["TRA", "TRB", "TRG", "TRD", "IGH", "IGK", "IGL"])).then(prefix))
+    count = _integer_count(found["count"]) if "count" in found else pl.lit(1, dtype=pl.Int64)
+    df = df.select(
+        text("cdr3").str.strip_chars().str.to_uppercase().alias("cdr3"),
+        text("v").alias("v"), text("j").alias("j"), locus.alias("locus"),
+        count.alias("count"), text("pair_id").alias("pair_id"), *identity,
+    )
+    if df["count"].null_count():
+        raise ValueError(f"{found['count']} must contain non-negative integer counts without missing values")
+    df, report = _filter_sequences(df, ("cdr3",), valid_aa)
     return (df, report) if return_report else df
 
 

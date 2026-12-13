@@ -5,7 +5,6 @@ from pathlib import Path
 
 from ..config import V_REGION_COPIES
 
-CANONICAL = frozenset("ACDEFGHIKLMNPQRSTVWY")
 
 #: Substitution tables an alternate-geometry arm may be run with. The rearrangement tables
 #: are log-odds read off one locus's own recombination model, so they name their locus and a
@@ -69,6 +68,7 @@ def main(args):
     import polars as pl
 
     from ..runner.scoring import CHAINS
+    from ..io.columns import AA_PATTERN
     from ..match.score_rule import _regional_corrections
     from ..db.cache import sha256
     from ..evalue.fixed_target import fixed_target_scores, recomputed_target
@@ -121,10 +121,10 @@ def main(args):
         alleles = []
         for column, chain in enumerate(chains):
             locus = "TRA" if chain == "a" else "TRB"
-            resolved = list(resolve_v_alleles(genes[:, column].tolist(), context["model"], locus=locus))
-            keep &= [gene is not None and len(seq) >= 5 and set(seq) <= CANONICAL
-                     for gene, seq in zip(resolved, junctions[:, column], strict=True)]
-            alleles.append(resolved)
+            resolved = resolve_v_alleles(genes[:, column].tolist(), context["model"], locus=locus)
+            seq = pl.Series(junctions[:, column], dtype=pl.String)
+            keep &= (resolved.is_not_null() & (seq.str.len_chars() >= 5) & seq.str.contains(AA_PATTERN)).to_numpy()
+            alleles.append(resolved.to_list())
         valid.append(np.flatnonzero(keep))
         indices.append(alleles)
     correction = np.zeros(native.shape)

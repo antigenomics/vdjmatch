@@ -3,25 +3,28 @@ from pathlib import Path
 from ..config import GRADED_FAMILIES
 
 
-from . import cpu_budget
+from . import cpu_budget, repertoire_inputs
 
-from ..reference import VDJDB_SPECIES
+from ..reference import VDJDB_SPECIES, valid_junctions
 
 def _single_v(frame,column,*,species='human',locus='TRB',impute=True):
     """Pool alleles and impute unresolved V without changing source rows/counts."""
     import polars as pl
     from ..evalue.mock_reference import _modal_gene
-    genes=pl.col(column).cast(pl.String).str.to_uppercase().str.split(',').list.eval(pl.element().str.split('*').list.first().str.strip_chars()).list.unique()
+    from vdjtools.io.schema import strip_allele_values
+
+    calls = frame[column].cast(pl.String).str.to_uppercase().str.replace_all(r"\s+\*", "*")
+    genes = strip_allele_values(calls)
+    prefix = locus if impute else "TR[AB]"
+    # Distinct genes stay comma-separated and therefore fail the single-gene pattern.
+    resolved = genes.str.contains("^" + prefix + r"V[A-Z0-9/.-]+$").fill_null(False)
     if not impute:
-        resolved=(genes.list.len()==1)&genes.list.first().str.contains(r'^TR[AB]V[A-Z0-9/.-]+$').fill_null(False)
-        return frame.with_columns(pl.when(resolved).then(genes.list.first()).otherwise(pl.col(column)).alias(column))
-    resolved=(genes.list.len()==1)&genes.list.first().str.contains('^'+locus+r'V[A-Z0-9/.-]+$').fill_null(False)
-    frame=frame.with_columns(pl.col(column).alias('original_v'),genes.list.first().alias('_pooled_v'),(~resolved.fill_null(False)).alias('_v_missing'))
-    if frame['_v_missing'].any():
-        replacement=_modal_gene(frame.filter(~pl.col('_v_missing')),'_pooled_v',species=species,locus=locus).split('*')[0]
-        frame=frame.with_columns(pl.when(pl.col('_v_missing')).then(pl.lit(replacement)).otherwise(pl.col('_pooled_v')).alias('_pooled_v'))
-    prior=pl.col('v_imputed') if 'v_imputed' in frame.columns else pl.lit(False)
-    return frame.with_columns(pl.col('_pooled_v').alias(column),(prior|pl.col('_v_missing')).alias('v_imputed')).drop('_pooled_v','_v_missing')
+        return frame.with_columns(pl.when(resolved).then(genes).otherwise(pl.col(column)).alias(column))
+    if not resolved.all():
+        replacement = _modal_gene(genes.filter(resolved).to_frame(), column, species=species, locus=locus)
+        genes = genes.set(~resolved, replacement.split("*")[0])
+    prior = frame["v_imputed"] if "v_imputed" in frame.columns else False
+    return frame.with_columns(pl.col(column).alias("original_v"), genes, (~resolved | prior).alias("v_imputed"))
 
 
 def _repertoire_strata(frame):
@@ -104,20 +107,14 @@ def main(a):
     from ..reference import pgen_model_identity
     from ..evalue.mock_reference import control_events, compute_pgen, load_pgen_features, EVENT_SAMPLER
     from ..io.airr import read_table
-    from ..io.columns import _resolve
+    from ..io.columns import AA_PATTERN, _resolve
     from ..match.engine import VdjdbIndex
     from ..match.scope import search_params
     from ..runner.annotation import _validate_output_paths
     start=time.monotonic();stages={}
     if type(a.threads) is not int or a.threads<1 or a.mock_replicates<200 or a.seed<0:
         raise ValueError('positive threads, at least200mocks and nonnegative seed required')
-    metadata_path=Path(a.metadata).expanduser().resolve();metadata=read_table(metadata_path)
-    if not {'sample_id','path'}<=set(metadata.columns) or metadata['sample_id'].n_unique()!=metadata.height or not metadata.height:
-        raise ValueError('metadata requires nonempty unique sample_id and path')
-    if metadata.select(pl.any_horizontal(pl.col(c).is_null()|(pl.col(c).str.strip_chars()=='') for c in ['sample_id','path']).any()).item():
-        raise ValueError('metadata sample identities and paths cannot be missing')
-    paths=[(metadata_path.parent/Path(p).expanduser()).resolve() for p in metadata['path']]
-    if len(set(paths))!=len(paths):raise ValueError('each raw repertoire path must appear once')
+    metadata_path, metadata, paths = repertoire_inputs(a.metadata)
     inputs=[metadata_path,Path(a.control).expanduser().resolve(),Path(a.vdjdb).expanduser().resolve(),*paths]
     if a.pgen_features:
         p=Path(a.pgen_features).expanduser().resolve();inputs.extend([p,p.with_name(p.name.removesuffix('.features.parquet')+'.manifest.json')])
@@ -143,8 +140,7 @@ def main(a):
     print('control Pgen bins ready',flush=True)
     t=time.monotonic()
     reference=db.load(inputs[2],species=VDJDB_SPECIES[a.species],gene=a.locus)
-    valid=pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
-    reference=reference.filter(valid & (pl.col('reference_valid') if a.reference_population=='curated-benchmark' else pl.lit(True))).with_columns(pl.lit(True).alias('reference_valid'))
+    reference = reference.filter(valid_junctions(a.reference_population)).with_columns(reference_valid=pl.lit(True))
     inventory=reference.select(PMHC).unique().sort(PMHC,nulls_last=True)
     index=VdjdbIndex.build(reference,reference_population=a.reference_population);del reference
     stages['reference_seconds']=time.monotonic()-t
@@ -153,7 +149,7 @@ def main(a):
     for sample_number,(sample,path) in enumerate(zip(metadata['sample_id'],paths)):
         t=time.monotonic()
         frame,report=io.read_rearrangement(path,valid_aa=False,return_report=True)
-        valid=pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
+        valid=pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False)
         missing_locus=pl.col('locus').is_null()|(pl.col('locus').str.strip_chars()=='')
         locus=pl.col('locus').eq(a.locus).fill_null(False)|missing_locus.fill_null(True)
         called=(pl.col('v').is_not_null()&(pl.col('v').str.strip_chars()!='')).fill_null(False)

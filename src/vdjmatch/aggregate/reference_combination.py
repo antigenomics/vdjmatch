@@ -10,8 +10,9 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 
+from ..io.columns import AA_PATTERN
 from .combination import THREE_WEIGHTS, null_normalized_evidence
-from .structure import _component_postorder, graph_profiles, composition
+from .structure import _component_postorder, _gene_expression, graph_profiles, composition
 
 
 def _component_colour_squares(n, edges, colours, *, include_punctures=True):
@@ -90,12 +91,9 @@ def graph_mixture_weights(reference: pl.DataFrame, *, threads: int = 1, hamming_
     if threads < 1 or not {'group_id', 'cdr3', 'v'}.issubset(reference.columns) or not reference.height:
         raise ValueError('graph mixture requires nonempty group_id/cdr3/v reference and positive threads')
     if reference['group_id'].null_count() or reference.filter(pl.col('cdr3').is_null() |
-            ~pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$')).height:
+            ~pl.col('cdr3').str.contains(AA_PATTERN)).height:
         raise ValueError('graph reference identities and full junctions must be valid')
-    gene = pl.col('v').cast(pl.String).str.strip_chars().str.to_uppercase()
-    valid_v = gene.str.contains(r'^TR[AB]V[A-Z0-9/.-]+(?:\*[A-Z0-9]+)?$').fill_null(False)
-    records = reference.with_columns(pl.when(valid_v).then(gene.str.split('*').list.first())
-        .otherwise(pl.lit('__unknown_v__')).alias('_allele'))
+    records = reference.with_columns(_gene_expression("TR[AB]", "V").fill_null("__unknown_v__").alias("_allele"))
     nodes = records.select('cdr3').unique().sort('cdr3').with_row_index('_node')
     if hamming_edges is None:
         pairs = overlap(nodes['cdr3'].to_list(), scope='1,0,0,1', threads=threads)

@@ -15,7 +15,7 @@ from .aggregate.candidates import (
     candidate_schema,
     PMHC,
 )
-from .io.columns import _resolve, junction_column, normalize_query
+from .io.columns import AA_PATTERN, _resolve, junction_column, normalize_query
 from .match.engine import VdjdbIndex, _empty_hits, _search_unique_junctions
 from .match.scope import search_params, graded_search_params
 from .match.scoring import load_vdjam, DEFAULT_SCALE
@@ -33,8 +33,10 @@ _LOCUS = {
 }
 
 
-def _norm_locus(x):
-    return _LOCUS.get(str(x).upper())
+def _search_scope(scope):
+    if isinstance(scope, str):
+        return search_params(scope, matrix=load_vdjam(), gap_open=DEFAULT_SCALE, gap_extend=DEFAULT_SCALE)
+    return scope
 
 
 def _query_fields(data, cdr3, v, j, found):
@@ -90,16 +92,13 @@ def _prepare(data, cdr3="cdr3", v=None, j=None, locus=None, sequence_convention=
         .replace_strict(_LOCUS, default=None)
         .alias("locus"),
         *[pl.col(found[c]).alias(c) for c in ("count", "pair_id") if c in found],
+        *[c for c in ("query_id", "sequence_id", "original_v", "v_imputed", "original_j", "j_imputed")
+          if c in data.columns],
     )
-    if "query_id" in data.columns:
-        q = q.with_columns(data["query_id"])
-        if q["query_id"].null_count() or q["query_id"].n_unique() != q.height:
-            raise ValueError("query_id must be unique and non-null")
-    else:
+    if "query_id" not in q.columns:
         q = q.with_row_index("query_id")
-    for extra in ("sequence_id", "original_v", "v_imputed", "original_j", "j_imputed"):
-        if extra in data.columns:
-            q = q.with_columns(data[extra])
+    elif q["query_id"].null_count() or q["query_id"].n_unique() != q.height:
+        raise ValueError("query_id must be unique and non-null")
     q = normalize_query(q, source="legacy", sequence_convention=sequence_convention)
     return data, q
 
@@ -248,8 +247,8 @@ class Annotator:
         if not (match_v or match_j) or not q.height:return q
         from .evalue.control import impute_gene_calls
         parts=[]
+        kinds=tuple(k for k,flag in [('v',match_v),('j',match_j)] if flag)
         for (gene,),part in q.partition_by('locus',as_dict=True,maintain_order=True).items():
-            kinds=tuple(k for k,flag in [('v',match_v),('j',match_j)] if flag)
             if gene not in {'TRA','TRB'}:
                 parts.append(part.with_columns(*[pl.col(kind).alias('original_'+kind) for kind in kinds if 'original_'+kind not in part.columns],
                     *[pl.lit(False).alias(kind+'_imputed') for kind in kinds if kind+'_imputed' not in part.columns]))
@@ -257,6 +256,8 @@ class Annotator:
             ref=self._index.records_for(gene)
             organism=species or next(iter(ref['species'].drop_nulls().unique()),'human')
             parts.append(impute_gene_calls(part,species=organism,locus=gene,kinds=kinds,reference=ref))
+        if len(parts) == 1:
+            return parts[0]
         return pl.concat(parts,how='diagonal_relaxed').join(q.select('query_id').with_row_index('_query_order'),on='query_id',validate='1:1').sort('_query_order').drop('_query_order')
 
     def _evidence(
@@ -280,6 +281,7 @@ class Annotator:
         exclude_epitopes=None,
         retain_hits=True,
         _prepare_consumer=False,
+        _queries_prepared=False,
         _hit_consumer=None,
         _membership_max_score=None,
     ):
@@ -329,11 +331,12 @@ class Annotator:
             soft_species = species or (organisms.item() if len(organisms) == 1 else None)
             if match_v or match_j:
                 from .evalue.control import impute_gene_calls
+                kinds = tuple(k for k, enabled in [('v', match_v), ('j', match_j)] if enabled)
                 reference_records = impute_gene_calls(reference_records,
                     species=species or next(iter(reference_records['species'].drop_nulls().unique()),'human'),
-                    locus=gene, kinds=tuple(k for k,flag in [('v',match_v),('j',match_j)] if flag))
-                gq = self._matching_queries(gq, match_v=match_v, match_j=match_j, species=species)
-                kinds = tuple(k for k, enabled in [('v', match_v), ('j', match_j)] if enabled)
+                    locus=gene, kinds=kinds)
+                if not _queries_prepared:
+                    gq = self._matching_queries(gq, match_v=match_v, match_j=match_j, species=species)
                 gene_flags = gq.select('query_id', *[pl.col(k).alias('query_'+k)
                     for kind in kinds for k in ('original_'+kind, kind+'_imputed')])
             ctrl = control.get(gene) if isinstance(control, dict) else control
@@ -529,20 +532,11 @@ class Annotator:
     ):
         """Long reference observations; internal cdr3 names denote anchor-inclusive junctions."""
         _, q = _prepare(cdr3s, locus=locus, reference_loci=self.loci)
-        sp = (
-            search_params(
-                scope,
-                matrix=load_vdjam(),
-                gap_open=DEFAULT_SCALE,
-                gap_extend=DEFAULT_SCALE,
-            )
-            if isinstance(scope, str)
-            else scope
-        )
+        sp = _search_scope(scope)
         return self._index.annotate(
             q,
             sp,
-            gene=_norm_locus(locus),
+            gene=_LOCUS.get(str(locus).upper()),
             threads=threads,
             match_v=match_v,
             match_j=match_j,
@@ -578,16 +572,7 @@ class Annotator:
         ``exclude_exact`` filters exact hits in target and control searches; model populations stay fixed.
         """
         _, q = _prepare(data, cdr3, v, j, locus, sequence_convention, reference_loci=self.loci)
-        sp = (
-            search_params(
-                scope,
-                matrix=load_vdjam(),
-                gap_open=DEFAULT_SCALE,
-                gap_extend=DEFAULT_SCALE,
-            )
-            if isinstance(scope, str)
-            else scope
-        )
+        sp = _search_scope(scope)
         return self._evidence(
             q,
             sp,
@@ -630,20 +615,12 @@ class Annotator:
         the fixed-ball enrichment P-value are never a probability of the winning label.
         """
         data, q = _prepare(data, cdr3, v, j, locus, sequence_convention, reference_loci=self.loci)
-        sp = (
-            search_params(
-                scope,
-                matrix=load_vdjam(),
-                gap_open=DEFAULT_SCALE,
-                gap_extend=DEFAULT_SCALE,
-            )
-            if isinstance(scope, str)
-            else scope
-        )
+        sp = _search_scope(scope)
         q = self._matching_queries(q, match_v=match_v, match_j=match_j, species=species)
         c = self._evidence(
             q,
             sp,
+            _queries_prepared=True,
             threads=threads,
             match_v=match_v,
             match_j=match_j,
@@ -730,16 +707,7 @@ class Annotator:
             _, qb = _prepare(data, cdr3b, locus="TRB")
         else:
             qa, qb = _prepared_queries
-        sp = (
-            search_params(
-                scope,
-                matrix=load_vdjam(),
-                gap_open=DEFAULT_SCALE,
-                gap_extend=DEFAULT_SCALE,
-            )
-            if isinstance(scope, str)
-            else scope
-        )
+        sp = _search_scope(scope)
         keys = ["query_id", "complex_id", *PMHC]
 
         def projection(h, prefix):
@@ -837,7 +805,7 @@ class Annotator:
                 if ib is None:ib = Index.build([],alphabet='aa')
             if not callable(getattr(ia, 'search_paired_batch_consume', None)):
                 raise RuntimeError('bounded paired reduction requires seqtree Index.search_paired_batch_consume; rebuild/install the current native source')
-            valid = lambda c: pl.col(c).is_not_null() & pl.col(c).str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$")
+            valid = lambda c: pl.col(c).is_not_null() & pl.col(c).str.contains(AA_PATTERN)
             population = qa.select('query_id', pl.col('cdr3').alias('_a')).join(
                 qb.select('query_id', pl.col('cdr3').alias('_b')), on='query_id', validate='1:1')
             if _axis_consumers is None:
@@ -1085,13 +1053,13 @@ class Annotator:
                 (search_params(scope,matrix=matrix or '',gap_open=gap,gap_extend=gap) if isinstance(scope,str) else scope))
             callbacks=[];marginals=[];references=[]
             for chain,q in zip(('TRA','TRB'),queries):
-                valid_q = q.filter(pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False))
+                valid_q = q.filter(pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False))
                 if valid_q.height and chain in self.loci:
                     callback,rows,reference = self._evidence(valid_q,params,threads=threads,
                         match_v=match_v,match_j=match_j,control=control,calibrate=calibrate,
                         species=species,soft_v=soft_v,score_scale=400. if matrix is not None else 1.,
                         exclude_exact=exclude_exact,radii=range(1,max_radius+1) if ball and matrix is None else None,
-                        retain_hits=False,_prepare_consumer=True)
+                        retain_hits=False,_prepare_consumer=True,_queries_prepared=True)
                 else:
                     callback,rows,reference = lambda h:None,[],self._index.records_for(chain)
                 callbacks.append(callback);marginals.append(rows);references.append(reference)

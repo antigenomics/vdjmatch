@@ -6,13 +6,10 @@ exact union; :func:`ball_mass` is the enumeration route kept as its oracle.
 """
 from __future__ import annotations
 
-import csv
-import gzip
 import itertools
 from collections import Counter
 from dataclasses import dataclass
 from math import comb
-from pathlib import Path
 
 from .model import _native, pgen
 
@@ -356,11 +353,11 @@ def load_cluster_motifs(path, threshold: float = MOTIF_FREQ_THRESHOLD, species: 
     ``species``/``gene``/``epitope`` filter exactly; ``min_size`` drops clusters below that many
     members (``csz``). Accepts a plain or gzipped path.
     """
-    p = Path(path)
-    opener = (lambda: gzip.open(p, "rt")) if p.suffix == ".gz" else (lambda: open(p, "r"))
+    from vdjtools.io import iter_table_batches
+
     rows: dict[str, dict] = {}
-    with opener() as fh:
-        for rec in csv.DictReader(fh, delimiter="\t"):
+    for batch in iter_table_batches(path, separator="\t"):
+        for rec in batch.iter_rows(named=True):
             cid = rec["cid"]
             c = rows.get(cid)
             if c is None:

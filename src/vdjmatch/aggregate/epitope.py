@@ -9,6 +9,7 @@ ELIGIBILITY_RULE = 'at least min_records valid source records per species/chain/
 def pool_epitopes(raw, *, reference_population='curated-benchmark', min_records=30,
                   keep_tail_chains=False):
     """Pool observations without deduplication; retain original MHC in source columns."""
+    from ..reference import valid_junctions
     import polars as pl
     if isinstance(min_records, bool) or not isinstance(min_records, int) or min_records < 1:
         raise ValueError('min-records must be a positive integer')
@@ -16,11 +17,7 @@ def pool_epitopes(raw, *, reference_population='curated-benchmark', min_records=
     key = [*context, 'gene']
     mhc = ['mhc_a', 'mhc_b', 'mhc_class']
     raw = raw.filter(pl.col('gene').is_in(['TRA', 'TRB']))
-    valid = pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
-    if reference_population == 'curated-benchmark':
-        valid &= pl.col('reference_valid').fill_null(False)
-    elif reference_population != 'all-valid':
-        raise ValueError('unknown reference population')
+    valid = valid_junctions(reference_population)
     selected = raw.filter(valid)
     counts = selected.group_by(key).len(name='valid_source_records')
     inventory = raw.group_by(key).len(name='source_records').join(counts, on=key,

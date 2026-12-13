@@ -1,7 +1,7 @@
 """Reference-null repertoire enrichment adapter; historical resampling stays separate."""
 from pathlib import Path
 
-from ..reference import VDJDB_SPECIES
+from ..reference import VDJDB_SPECIES, valid_junctions
 
 
 def _genes(frame,locus,*,species='human'):
@@ -20,15 +20,11 @@ def _read_control(path,*,species,locus,batch_size=65536):
     import polars as pl
     import polars.selectors as cs
     from ..evalue.mock_reference import control_events
-    from ..io.airr import read_table
+    from ..io.airr import read_table, table_schema
     control_columns=cs.matches(r'(?i)^(junction_aa|cdr3aa|cdr3|cdr3_aa|v|j|v_call|j_call|v_gene|j_gene|v\.segm|j\.segm|locus|chain|species|organism|junction|cdr3nt|junction_nt|cdr3_nt|sequence_id|sample_id|sample|repertoire_id|occurrences|convergence|incidence|original_v|original_j|v_imputed|j_imputed)$')
-    p=Path(path)
-    suffix=p.with_suffix('').suffix if p.suffix.lower()=='.gz' else p.suffix
-    scan=(pl.scan_parquet(p) if suffix.lower() in {'.parquet','.pq'} else
-          pl.scan_csv(p,separator=',' if suffix.lower()=='.csv' else '\t',infer_schema_length=0))
     # Explicit occurrence counts are authoritative in control_events. NT/event
     # identity columns are then unused; do not materialize them for huge controls.
-    if 'occurrences' in {name.lower() for name in scan.collect_schema().names()}:
+    if 'occurrences' in {name.lower() for name in table_schema(path).names()}:
         control_columns=control_columns-cs.matches(r'(?i)^(junction|cdr3nt|junction_nt|cdr3_nt|sample_id|sample|repertoire_id|convergence|incidence)$')
         from vdjtools.io import iter_table_batches
         parts=[];matched_population=False
@@ -61,22 +57,28 @@ def _read_control(path,*,species,locus,batch_size=65536):
 
 def _observations(frame,*,locus,species,single_chain_unit='junction-vj'):
     import polars as pl
+    from ..io.columns import AA_PATTERN
     if single_chain_unit not in {'junction-vj','source-row'}:raise ValueError('unknown single-chain counting unit')
     if locus=='paired' and single_chain_unit!='junction-vj':raise ValueError('source-row counting requires single-chain input')
     loci=['TRA','TRB'] if locus=='paired' else [locus]
     if locus!='paired':frame=frame.with_columns(pl.col('locus').fill_null(locus))
-    valid=pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)&pl.col('locus').is_in(loci).fill_null(False)
+    valid=pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False)&pl.col('locus').is_in(loci).fill_null(False)
     selected=frame.filter(valid);parts=[]
     for (chain,),part in selected.partition_by('locus',as_dict=True).items():parts.append(_genes(part,chain,species=species))
     if not parts:raise ValueError('sample has no valid selected-locus receptors')
     selected=pl.concat(parts)
-    if locus=='paired':
-        if selected['pair_id'].null_count() or selected['pair_id'].str.strip_chars().eq('').any():raise ValueError('paired mode requires non-null pair_id for every chain, including orphans')
-        obs=selected.select(pl.col('pair_id').alias('receptor_id'),'locus',pl.col('cdr3').alias('junction_aa'),'v','j','count')
-    elif single_chain_unit=='source-row':
-        obs=selected.with_row_index('_id').select(pl.col('_id').cast(pl.String).alias('receptor_id'),'locus',pl.col('cdr3').alias('junction_aa'),'v','j','count')
+    if locus == "paired":
+        if selected["pair_id"].null_count() or selected["pair_id"].str.strip_chars().eq("").any():
+            raise ValueError("paired mode requires non-null pair_id for every chain, including orphans")
+        rows, identity = selected, "pair_id"
     else:
-        obs=selected.group_by('locus','cdr3','v','j').agg(pl.col('count').sum()).sort('locus','cdr3','v','j').with_row_index('_id').select(pl.col('_id').cast(pl.String).alias('receptor_id'),'locus',pl.col('cdr3').alias('junction_aa'),'v','j','count')
+        rows, identity = selected, "_id"
+        if single_chain_unit == "junction-vj":
+            keys = ["locus", "cdr3", "v", "j"]
+            rows = rows.group_by(keys).agg(pl.col("count").sum()).sort(keys)
+        rows = rows.with_row_index(identity)
+    obs = rows.select(pl.col(identity).cast(pl.String).alias("receptor_id"), "locus",
+                      pl.col("cdr3").alias("junction_aa"), "v", "j", "count")
     return selected,obs
 
 def main(a):
@@ -89,7 +91,7 @@ def main(a):
     from ..aggregate.bet import reference_enrichment
     from ..reference import pgen_model_identity
     from ..evalue.mock_reference import compute_pgen, load_pgen_features
-    from ..io.airr import read_table
+    from . import repertoire_inputs
     from ..runner.annotation import _validate_output_paths
     from .bet import _repertoire_strata
 
@@ -102,14 +104,7 @@ def main(a):
         if a.significance in (mode,'both') and 1/(a.mock_replicates+1)>=alpha:
             raise ValueError(f'mock resolution cannot reach {mode} threshold; increase --mock-replicates')
     if a.locus=='paired' and a.single_chain_unit!='junction-vj':raise ValueError('source-row counting requires single-chain input')
-    metadata_path=Path(a.metadata).expanduser().resolve()
-    metadata=read_table(metadata_path)
-    if not {'sample_id','path'}<=set(metadata.columns) or not metadata.height or metadata['sample_id'].n_unique()!=metadata.height:
-        raise ValueError('nonempty unique sample_id/path metadata required')
-    if any(metadata[c].null_count() or metadata[c].cast(pl.String).str.strip_chars().eq('').any() for c in ['sample_id','path']):
-        raise ValueError('sample_id/path cannot be missing')
-    paths=[(metadata_path.parent/Path(p).expanduser()).resolve() for p in metadata['path']]
-    if len(set(paths))!=len(paths):raise ValueError('each raw repertoire path must appear once')
+    metadata_path, metadata, paths = repertoire_inputs(a.metadata)
     loci=['TRA','TRB'] if a.locus=='paired' else [a.locus]
     control_paths={locus:Path(a.control_tra if locus=='TRA' and a.locus=='paired' else a.control).expanduser().resolve() for locus in loci} if a.locus!='paired' or a.control_tra else {}
     if not control_paths:raise ValueError('paired mode requires --control-tra and --control (TRB)')
@@ -131,10 +126,8 @@ def main(a):
     before,source_before=identities(),file_digests(source_files)
     models={locus:pgen_model_identity(a.species,locus,source=a.model_source) for locus in loci}
     reference=db.load(inputs[1],species=VDJDB_SPECIES[a.species])
-    valid=pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)&pl.col('gene').is_in(loci)
-    population=a.reference_population
-    if population=='curated-benchmark':valid &= pl.col('reference_valid')
-    reference=reference.filter(valid)
+    population = a.reference_population
+    reference = reference.filter(valid_junctions(population), pl.col("gene").is_in(loci))
     if a.epitope:
         missing=set(a.epitope)-set(reference['epitope'])
         if missing:raise ValueError(f'requested epitopes absent from reference: {sorted(missing)}')

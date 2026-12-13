@@ -1,6 +1,7 @@
 """Descriptive positional junction contrasts conditional on both genes and length."""
 import polars as pl
 
+from ..io.columns import AA_PATTERN
 from .structure import _gene_expression
 
 AMINO_ACIDS = 'ACDEFGHIKLMNPQRSTVWY'
@@ -30,7 +31,7 @@ def position_contrast(reference, control, *, locus, v_gene, j_gene, junction_len
             _gene_expression(locus, 'J').alias('j')).filter(
                 (pl.col('v') == v_gene) & (pl.col('j') == j_gene) &
                 (pl.col('cdr3').str.len_chars() == junction_length) &
-                pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False))
+                pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False))
 
     observed = selected(reference)
     background = selected(control.rename({'junction_aa': 'cdr3'})).unique()

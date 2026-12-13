@@ -76,7 +76,8 @@ def _declare(path, species, locus, count, seed):
     from ..db.cache import sha256
     from ..evalue.mock_reference import control_events
 
-    raw = pl.read_csv(path, separator="\t", infer_schema_length=0)
+    from ..io.airr import read_table
+    raw = read_table(path)
     events = control_events(raw, species=species, locus=locus).select(
         pl.col("junction_aa"), pl.col("v").alias("v_call"))
     if count is not None and count < events.height:

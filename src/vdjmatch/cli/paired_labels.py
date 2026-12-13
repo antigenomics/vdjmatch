@@ -38,7 +38,8 @@ def main(a):
     species={'human':'HomoSapiens','mouse':'MusMusculus','HomoSapiens':'HomoSapiens','MusMusculus':'MusMusculus'}.get(options.get('species'))
     if species is None: raise ValueError('native manifest requires explicit human or mouse species')
     # Preserve lexical identities and metadata exactly, including leading zeros.
-    selection=pl.read_csv(paths[1],separator='\t',infer_schema=False)
+    from ..io.airr import read_table
+    selection = read_table(paths[1])
     if selection['query_id'].null_count() or selection['query_id'].n_unique()!=selection.height:
         raise ValueError('native selection requires unique non-null query IDs')
     maxima=selection.select('query_id',pl.lit(True).alias('_known'),

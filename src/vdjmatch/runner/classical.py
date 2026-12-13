@@ -7,11 +7,11 @@ import numpy as np
 import polars as pl
 from seqtree import Index, SearchParams
 
+from ..io.columns import AA_PATTERN
 from ..aggregate.candidates import PMHC
 from ..match.classical import frozen_model, gene_key
 from ..match.scope import parse_scope
 
-_AA = r'^[ACDEFGHIKLMNPQRSTVWY]+$'
 _OUTPUT_SCHEMA = {
     **{name: pl.Float64 for name in ('classical_score', 'classical_pfit', 'classical_informativeness',
         'classical_raw_similarity', 'classical_normalized_similarity')},
@@ -124,18 +124,18 @@ def classical_scores(queries, reference, *, species='human', paired=False,
     if exclude_exact and not getattr(seq_binary, 'exact_exclusion_hits_only', False):
         raise RuntimeError('hit-list-only exact exclusion requires a capable seqtree native build')
     organism = _organism(species)
-    aliases = ['human', 'homosapiens', 'homo sapiens'] if organism == 'human' else ['mouse', 'musmusculus', 'mus musculus']
+    from ..reference import SPECIES_ALIASES
     q = queries.with_row_index('_classical_row')
     if 'species' not in q.columns:
         q = q.with_columns(pl.lit(organism).alias('species'))
-    selected_species = pl.col('species').cast(pl.String).str.strip_chars().str.to_lowercase().is_in(aliases).fill_null(False)
+    selected_species = pl.col('species').cast(pl.String).str.strip_chars().str.to_lowercase().is_in(SPECIES_ALIASES[organism]).fill_null(False)
     q = q.with_columns(selected_species.alias('_classical_species'),
-        pl.col('cdr3').cast(pl.String).str.contains(_AA).fill_null(False).alias('_classical_valid'),
+        pl.col('cdr3').cast(pl.String).str.contains(AA_PATTERN).fill_null(False).alias('_classical_valid'),
         pl.all_horizontal(*[pl.col(name).cast(pl.String).str.strip_chars().ne('').fill_null(False) for name in PMHC]).alias('_classical_target'))
     ref = reference.with_columns(pl.col(PMHC).cast(pl.String))
     if 'species' in ref.columns:
         ref = ref.filter(selected_species)
-    ref = ref.filter(pl.col('cdr3').cast(pl.String).str.contains(_AA).fill_null(False) &
+    ref = ref.filter(pl.col('cdr3').cast(pl.String).str.contains(AA_PATTERN).fill_null(False) &
         pl.col('epitope').cast(pl.String).str.strip_chars().ne('').fill_null(False))
     if 'reference_valid' in ref.columns:
         ref = ref.filter(pl.col('reference_valid').fill_null(False))

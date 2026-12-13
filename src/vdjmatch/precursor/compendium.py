@@ -25,6 +25,7 @@ import polars as pl
 
 from ..db.cache import cache_dir, locked, publish, staging, valid
 from ..db.vdjdb import _HF_REVISION
+from ..io.airr import read_table
 
 #: HuggingFace mirror holding both tables.
 HF_REPO = "isalgo/airr_benchmark"
@@ -57,7 +58,7 @@ def _fetch(which: str, cache: str | os.PathLike | None = None, force: bool = Fal
                                   cache_dir=str(cache_dir(cache) / "hf_hub"))
             with staging(out) as stage:
                 shutil.copyfile(src, stage)
-                columns = pl.read_csv(stage, separator="\t", infer_schema_length=0).columns
+                columns = read_table(stage).columns
                 required = ({'freq_per_1e6_naive', 'freq_per_1e6_published', 'naive', 'design',
                              'species', 'epitope_seq', 'lab', 'source_type'} if which == 'compendium'
                             else {'species', 'chain', 'source', 'epitope_seq'})
@@ -102,7 +103,7 @@ def load_compendium(source: str | os.PathLike | None = None, *, measured_only: b
         blood is essentially the naive compartment in full and is *not* doubled.
     """
     path = Path(source) if source is not None else _fetch("compendium", cache, revision=revision)
-    df = pl.read_csv(path, separator="\t", infer_schema_length=0)
+    df = read_table(path)
     df = df.with_columns(
         pl.col("freq_per_1e6_naive").cast(pl.Float64, strict=False),
         pl.col("freq_per_1e6_published").cast(pl.Float64, strict=False),
@@ -112,11 +113,8 @@ def load_compendium(source: str | os.PathLike | None = None, *, measured_only: b
         df = df.filter((pl.col("design") == "measured") & (pl.col("naive") == 1)
                        & pl.col("freq_per_1e6_naive").is_not_null())
     if dedup_retabulations:
-        held = set(zip(*[df.filter(pl.col("source_type") != "review")[c]
-                         for c in ("species", "epitope_seq", "lab")]))
-        df = df.filter(~pl.Series([r["source_type"] == "review" and r["epitope_seq"]
-                                   and (r["species"], r["epitope_seq"], r["lab"]) in held
-                                   for r in df.iter_rows(named=True)]))
+        primary = (pl.col("source_type") != "review").any().over("species", "epitope_seq", "lab")
+        df = df.filter(~((pl.col("source_type") == "review") & pl.col("epitope_seq").ne("") & primary))
     if species is not None:
         df = df.filter(pl.col("species") == species)
     return df

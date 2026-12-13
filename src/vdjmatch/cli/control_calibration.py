@@ -6,7 +6,7 @@ import polars as pl
 
 from ..evalue.mock_reference import normalize_control, compute_pgen, pgen_strata, iter_mock_references, EVENT_SAMPLER
 
-from ..reference import VDJDB_SPECIES
+from ..reference import VDJDB_SPECIES, valid_junctions
 
 _PMHC = ['species', 'gene', 'epitope', 'mhc_a', 'mhc_b', 'mhc_class']
 _LIMIT = 5_000_000  # Bound sparse hit/membership expansions, not a dense query/control matrix.
@@ -65,7 +65,7 @@ def main(a):
     reference = db.load(a.vdjdb, species=species, gene=a.locus,
         epitope=getattr(a, 'epitope', None), evidence_type=getattr(a, 'evidence_type', None),
         min_score=getattr(a, 'min_score', 0))
-    reference = reference.filter(pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False))
+    reference = reference.filter(valid_junctions("all-valid"))
     if not reference.height:
         raise ValueError('selected reference has no valid junctions')
     query, _ = prepare(a.sample, a)

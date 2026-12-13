@@ -179,14 +179,10 @@ def main(a):
         from ..match.scope import graded_family_params
         graded_family_params(a.matcher,a.mismatches,factor)
     elif factor is not None:raise ValueError('--radius-factor requires a BLOSUM or graded family matcher')
-    start=time.monotonic();meta_path=Path(a.metadata).expanduser().resolve();meta=read_table(meta_path)
+    from . import repertoire_inputs
+    start=time.monotonic()
+    meta_path, meta, paths = repertoire_inputs(a.metadata, a.fdr_group)
     stages={};sample_timings=[];mark=start
-    needed=['sample_id','path',*a.fdr_group]
-    if not set(needed)<=set(meta.columns) or not meta.height or meta['sample_id'].n_unique()!=meta.height:
-        raise ValueError('unique sample_id,path and declared FDR columns required')
-    if any(meta[c].null_count() or meta[c].str.strip_chars().eq('').any() for c in needed):raise ValueError('sample identities, paths and FDR groups cannot be missing')
-    paths=[(meta_path.parent/Path(p).expanduser()).resolve() for p in meta['path']]
-    if len(set(paths))!=len(paths):raise ValueError('sample paths must be unique')
     prepared_features = getattr(a, 'pgen_features', None)
     fresh_marginal = getattr(a, 'marginal_pgen', False)
     if prepared_features and fresh_marginal:

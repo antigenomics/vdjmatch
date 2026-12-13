@@ -4,7 +4,7 @@ from pathlib import Path
 
 from . import cpu_budget
 
-from ..reference import VDJDB_SPECIES
+from ..reference import VDJDB_SPECIES, valid_junctions
 
 def register(subparsers):
     p = subparsers.add_parser('reference-coverage', help=__doc__)
@@ -79,9 +79,7 @@ def _main(a, *, inputs, scratch):
         raw, epitope_info = load_reference(a, species)
     else:
         raw, epitope_info = inputs['raw'], inputs['epitope_info']
-    valid = pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
-    if a.reference_population == 'curated-benchmark':
-        valid &= pl.col('reference_valid')
+    valid = valid_junctions(a.reference_population)
     groups = reference_groups(raw, a)
     populations, records = [], []
     def stable_seed(*identity):

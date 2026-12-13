@@ -4,7 +4,7 @@
 def _raw_control(path, *, retain_missing_genes=False):
     import polars as pl
     from .airr import read_table
-    from .columns import validate_counts, _resolve
+    from .columns import AA_PATTERN, require_anchors, validate_counts, _resolve
 
     raw = read_table(path)
     validate_counts(raw)
@@ -21,14 +21,17 @@ def _raw_control(path, *, retain_missing_genes=False):
     if sequence is None:
         raise ValueError('control requires a full junction_aa or legacy cdr3aa column')
     if sequence.lower() in ("cdr3", "cdr3_aa"):
-        from .columns import require_anchors
         require_anchors(raw, sequence)
     raw = raw.with_columns(pl.col(sequence).cast(pl.String).str.strip_chars().str.to_uppercase())
-    raw = raw.filter(pl.col(sequence).str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False))
+    raw = raw.filter(pl.col(sequence).str.contains(AA_PATTERN).fill_null(False))
     sequence_rows = raw.height
     fields = _resolve(raw)
+    report = dict(control_source_rows=source_rows, control_productive_rows=productive_rows,
+                  control_excluded_nonproductive_rows=source_rows - productive_rows,
+                  control_excluded_invalid_sequence_rows=productive_rows - sequence_rows)
     if retain_missing_genes:
-        return raw, dict(control_source_rows=source_rows,control_productive_rows=productive_rows,control_excluded_nonproductive_rows=source_rows-productive_rows,control_excluded_invalid_sequence_rows=productive_rows-sequence_rows,control_excluded_invalid_gene_rows=0,control_valid_rows=raw.height,missing_gene_policy='retained for flagged control-event imputation')
+        return raw, dict(report, control_excluded_invalid_gene_rows=0, control_valid_rows=raw.height,
+                         missing_gene_policy="retained for flagged control-event imputation")
     if not {'v', 'j'}.issubset(fields):
         raise ValueError('raw control requires V and J gene columns')
     v = pl.col(fields['v']).cast(pl.String).str.strip_chars().str.to_uppercase()
@@ -41,9 +44,5 @@ def _raw_control(path, *, retain_missing_genes=False):
             {'ALPHA': 'TRA', 'BETA': 'TRB'})
         valid_genes &= declared == v.str.slice(0, 3)
     raw = raw.filter(valid_genes.fill_null(False))
-    return raw, dict(control_source_rows=source_rows, control_productive_rows=productive_rows,
-        control_excluded_nonproductive_rows=source_rows - productive_rows,
-        control_excluded_invalid_sequence_rows=productive_rows - sequence_rows,
-        control_excluded_invalid_gene_rows=sequence_rows - raw.height,
-        control_valid_rows=raw.height)
-
+    return raw, dict(report, control_excluded_invalid_gene_rows=sequence_rows - raw.height,
+                     control_valid_rows=raw.height)

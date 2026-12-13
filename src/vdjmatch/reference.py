@@ -10,6 +10,9 @@ from __future__ import annotations
 
 from typing import Any
 
+SPECIES_ALIASES = {"human": ("human", "homosapiens", "homo sapiens"),
+                   "mouse": ("mouse", "musmusculus", "mus musculus")}
+ORGANISMS = {alias: key for key, names in SPECIES_ALIASES.items() for alias in names}
 VDJDB_SPECIES = {"human": "HomoSapiens", "mouse": "MusMusculus"}
 
 __all__ = ["mark_valid_junctions", "functional_genes", "read_repertoire_source",
@@ -18,12 +21,7 @@ __all__ = ["mark_valid_junctions", "functional_genes", "read_repertoire_source",
 
 def catalogue_organism(value: str) -> str:
     """Return VDJdb spelling for known species aliases, preserving other species."""
-    from .evalue.control import _organism
-
-    try:
-        return VDJDB_SPECIES[_organism(value)]
-    except ValueError:
-        return value
+    return VDJDB_SPECIES.get(ORGANISMS.get(str(value).strip().lower()), value)
 
 
 def catalogue_species(frame):
@@ -34,16 +32,22 @@ def catalogue_species(frame):
     return frame.with_columns(pl.col("species").replace(spelling))
 
 
-def mark_valid_junctions(frame: Any) -> Any:
-    """Add a boolean ``reference_valid`` column: ``cdr3`` over the twenty canonical acids.
-
-    Rows are marked, never dropped. Which invalid rows a benchmark excludes is the
-    benchmark's decision, and filtering here would make it silently for every caller.
-    """
+def valid_junctions(population):
+    """Select canonical junctions and optionally require source curation."""
     import polars as pl
+    from .io.columns import AA_PATTERN
 
-    return frame.with_columns(
-        pl.col("cdr3").str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$").fill_null(False).alias("reference_valid"))
+    valid = pl.col("cdr3").str.contains(AA_PATTERN).fill_null(False)
+    if population == "curated-benchmark":
+        return valid & pl.col("reference_valid").fill_null(False)
+    if population != "all-valid":
+        raise ValueError("unknown reference population")
+    return valid
+
+
+def mark_valid_junctions(frame: Any) -> Any:
+    """Mark canonical junctions in reference_valid, preserving every source row."""
+    return frame.with_columns(valid_junctions("all-valid").alias("reference_valid"))
 
 
 def functional_genes(model: Any) -> dict[str, list[str]]:

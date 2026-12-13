@@ -69,7 +69,8 @@ def mouse_paired_main(args):
 def _read(path, columns):
     import polars as pl
 
-    frame = pl.read_csv(path, separator="\t", infer_schema_length=0).select(*columns)
+    from ..io.airr import read_table
+    frame = read_table(path, columns=list(columns))
     required = pl.col(columns)
     if not frame.height or frame.select(pl.any_horizontal(required.is_null() | (required == "")).any()).item():
         raise ValueError(f"expected nonempty, nonmissing {', '.join(columns)}")
@@ -108,13 +109,14 @@ def _motifs_from_paired_reference(reference_path, queries, targets):
     """Calculate motif planes and distinct key counts in the supplied axis order."""
     import numpy as np
     import polars as pl
+    from ..io.columns import AA_PATTERN
     from ..evalue.competitive import anchored_motif_scores
 
     chains = ("junction_aa_alpha", "junction_aa_beta")
     memberships = _read(reference_path, ("reference_key", "target", *chains)).unique()
     for frame in (memberships, queries):
         if not frame.select(pl.all_horizontal(
-            pl.col(chain).str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$") for chain in chains
+            pl.col(chain).str.contains(AA_PATTERN) for chain in chains
         ).all()).item():
             raise ValueError("paired junctions must contain canonical amino acids")
     if memberships.select("reference_key", *chains).unique().height != memberships["reference_key"].n_unique():

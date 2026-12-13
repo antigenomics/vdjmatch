@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import polars as pl
 
+from ..io.columns import AA_PATTERN, junction_column, require_anchors
+
 _VDJDB_MAP = {
     "complex_id": ("complex.id", "pair_id", "clone_id"),
     "gene": ("gene", "locus"),
@@ -137,7 +139,6 @@ def require_reference_anchors(frame):
         return
     if {"v.segm", "j.segm", "antigen.epitope"} <= set(frame.columns):
         return
-    from ..io.columns import junction_column
 
     # normalize() treats the canonical cdr3 as primary over its cdr3_aa alias.
     junction_column(frame, "cdr3" if "cdr3" in frame.columns else "junction_aa")
@@ -150,7 +151,6 @@ def normalize(df: pl.DataFrame, *, source_curation: bool = True) -> pl.DataFrame
     if "junction_aa" in df.columns:
         df = df.with_columns(pl.col("junction_aa").alias("cdr3"))
     elif "cdr3_aa" in df.columns and "cdr3" not in df.columns:
-        from ..io.columns import require_anchors
         require_anchors(df, "cdr3_aa")
         df = df.with_columns(pl.col("cdr3_aa").alias("cdr3"))
     if "cdr3" not in df.columns:
@@ -169,22 +169,13 @@ def normalize(df: pl.DataFrame, *, source_curation: bool = True) -> pl.DataFrame
             df = df.with_columns(*[pl.lit("").alias(c) for c in ("cdr3.alpha", "cdr3.beta")
                                    if c not in df.columns])
             df = _unpivot_paired(df)
-    if not any(c in df.columns for c in ("cdr3", "junction_aa")):
+    if "cdr3" not in df.columns:
         raise ValueError(
             "reference requires VDJdb cdr3 or AIRR junction_aa; bare cdr3_aa has no anchors"
         )
     if not any(c in df.columns for c in ("gene", "locus")):
         raise ValueError("reference requires gene/locus")
-    if not any(
-        c in df.columns
-        for c in (
-            "epitope",
-            "antigen.epitope",
-            "antigen_epitope",
-            "peptide_sequence_aa",
-            "label",
-        )
-    ):
+    if not {"epitope", *_VDJDB_MAP["epitope"]}.intersection(df.columns):
         raise ValueError("reference requires peptide annotation (epitope)")
     exprs = []
     for canon, aliases in _VDJDB_MAP.items():
@@ -227,10 +218,7 @@ def normalize(df: pl.DataFrame, *, source_curation: bool = True) -> pl.DataFrame
             .otherwise(None)
             .alias("vdjdb_score")
         )
-    junction_valid = (
-        pl.col("cdr3").is_not_null()
-        & pl.col("cdr3").cast(pl.String).str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$")
-    ).fill_null(False)
+    junction_valid = pl.col("cdr3").str.contains(AA_PATTERN).fill_null(False)
     # Source-defined curation, never a motif/length screen on natural receptors.
     # Retain excluded observations for provenance; all matching routes use this flag.
     reason = (

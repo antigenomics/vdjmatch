@@ -3,32 +3,43 @@
 from __future__ import annotations
 
 import os
-import inspect
 from pathlib import Path
 
 import polars as pl
 
 from . import columns
 
-_SEP = {".csv": ",", ".tsv": "\t", ".txt": "\t"}
+
+def _suffix(path):
+    return (path.with_suffix("") if path.suffix.lower() == ".gz" else path).suffix.lower()
+
+
+def table_schema(path: str | os.PathLike) -> pl.Schema:
+    """Inspect raw columns, including typed Parquet and header-only text tables."""
+    path = Path(path)
+    suffix = _suffix(path)
+    if suffix in {".parquet", ".pq"}:
+        return pl.scan_parquet(path).collect_schema()
+    return pl.scan_csv(path, separator="," if suffix == ".csv" else "\t",
+                       infer_schema_length=0).collect_schema()
 
 
 def read_table(path: str | os.PathLike, *, columns=None) -> pl.DataFrame:
-    """Read a repertoire table without normalizing its rows or column names."""
-    p = Path(path)
-    suffix = p.with_suffix("").suffix if p.suffix.lower() == ".gz" else p.suffix
-    if columns is not None:
-        scan = (pl.scan_parquet(p) if suffix.lower() in {".parquet", ".pq"} else
-                pl.scan_csv(p, separator=_SEP.get(suffix.lower(), "\t"), quote_char='"', infer_schema_length=0))
-        return scan.select(columns).collect(engine='streaming')
-    if suffix.lower() in {".parquet", ".pq"}:
-        return pl.read_parquet(p)
-    return pl.read_csv(
-        p,
-        separator=_SEP.get(suffix.lower(), "\t"),
-        quote_char='"',
-        infer_schema_length=0,
-    )
+    """Read raw repertoire rows with source strings, typed Parquet and optional projection."""
+    path = Path(path)
+    if columns is None:
+        # vdjtools has no eager raw reader. Avoid stream setup for whole-table reads.
+        suffix = _suffix(path)
+        if suffix in {".parquet", ".pq"}:
+            return pl.read_parquet(path)
+        return pl.read_csv(path, separator="," if suffix == ".csv" else "\t", infer_schema_length=0)
+    from vdjtools.io import iter_table_batches
+
+    batches = list(iter_table_batches(path, columns=columns))
+    if batches:
+        return pl.concat(batches, rechunk=False)
+    # vdjtools yields no batches for an empty table. Keep its header and dtypes.
+    return pl.DataFrame(schema=table_schema(path)).select(columns)
 
 
 # Compatibility for callers of the old private table reader.
@@ -36,9 +47,15 @@ _read_table = read_table
 
 
 def _is_wide(raw):
-    return bool({c.lower() for c in raw.columns} & {
-        "junction_aa_alpha", "junction_aa_beta", "cdr3_aa_alpha", "cdr3_aa_beta", "cdr3_alpha", "cdr3_beta"
-    })
+    return any(c.lower() in columns.WIDE_SEQUENCES for c in raw.columns)
+
+
+def _unique_id(raw, name):
+    ids = raw[name]
+    if ids.null_count() or ids.cast(pl.String).str.strip_chars().eq("").any():
+        raise ValueError(f"{name} must be nonempty and non-null")
+    if ids.n_unique() != raw.height:
+        raise ValueError(f"{name} must be unique")
 
 
 def _annotation_frame(raw, *, source="auto", sequence_convention=None):
@@ -62,16 +79,10 @@ def _annotation_frame(raw, *, source="auto", sequence_convention=None):
             raise ValueError("wide input requires junction_aa_alpha and junction_aa_beta; no anchors are fabricated")
         for identity in ("query_id", "sequence_id"):
             if identity in raw.columns:
-                saved = "source_" + identity
-                if saved in raw.columns:
-                    raise ValueError(f"wide input reserves {saved} for the original {identity}")
-                raw = raw.with_columns(pl.col(identity).alias(saved))
+                raw = raw.with_columns(pl.col(identity).alias("source_" + identity))
         if "query_id" in raw.columns:
-            if raw["query_id"].null_count() or raw["query_id"].cast(pl.String).str.strip_chars().eq("").any():
-                raise ValueError("wide query_id must be nonempty and non-null")
-            if raw["query_id"].n_unique() != raw.height:
-                raise ValueError("wide query_id must be unique")
-    found = columns._resolve(raw)
+            _unique_id(raw, "query_id")
+    found = columns._resolve(raw) if wide else columns._query_fields(raw, source, sequence_convention)
     # A cell barcode and a clonotype ID can legitimately name different units.
     # Only alternate spellings of the requested clone ID must agree.
     links = [names[c] for c in ("clone_id", "cloneid") if c in names]
@@ -93,10 +104,7 @@ def _annotation_frame(raw, *, source="auto", sequence_convention=None):
             )
         if "pair_id" not in raw.columns:
             raw = raw.with_columns(pl.col("clone_id").alias("pair_id"))
-        if raw["pair_id"].null_count() or raw["pair_id"].str.strip_chars().eq("").any():
-            raise ValueError("wide pair identity must be nonempty and non-null")
-        if raw["pair_id"].n_unique() != raw.height:
-            raise ValueError("wide pair identity must be unique; multiple pairs cannot be selected arbitrarily")
+        _unique_id(raw, "pair_id")
         row_column = "_vdjmatch_input_row"
         if row_column in raw.columns:
             raise ValueError(f"input reserves {row_column}")
@@ -115,9 +123,6 @@ def _annotation_frame(raw, *, source="auto", sequence_convention=None):
             lanes.append(raw.with_columns(expressions))
         raw = pl.concat(lanes, how="diagonal_relaxed").sort("query_id").drop(row_column)
     else:
-        # Existing normalization owns source conventions and count validation.
-        columns.normalize_query(raw, valid_aa=False, source=source,
-                                sequence_convention=sequence_convention)
         expressions = [pl.col(found["cdr3"]).cast(pl.String).alias("junction_aa")]
         for gene in ("v", "j"):
             expressions.append((pl.col(found[gene]).cast(pl.String) if gene in found else
@@ -130,13 +135,9 @@ def _annotation_frame(raw, *, source="auto", sequence_convention=None):
         raw = raw.with_columns(expressions)
         if "query_id" not in raw.columns:
             raw = raw.with_row_index("query_id")
-        if raw["query_id"].null_count() or raw["query_id"].cast(pl.String).str.strip_chars().eq("").any():
-            raise ValueError("query_id must be nonempty and non-null")
-        if raw["query_id"].n_unique() != raw.height:
-            raise ValueError("query_id must be unique")
+        _unique_id(raw, "query_id")
     if wide:
-        columns.normalize_query(raw, valid_aa=False, source=source,
-                                sequence_convention=sequence_convention)
+        columns._query_fields(raw, source, sequence_convention)
     return raw
 
 
@@ -157,10 +158,11 @@ def normalize_annotation_input(path: str | os.PathLike, *, source="auto", sequen
     original = read_table(path)
     raw = _annotation_frame(original, source=source, sequence_convention=sequence_convention)
     _, report = columns.normalize_query(raw, source="airr", return_report=True)
+    wide = _is_wide(original)
     original_names = {c.lower() for c in original.columns}
     report.update(source_rows=original.height, output_rows=raw.height,
-                  wide_input=_is_wide(original),
-                  paired_input=_is_wide(original) or bool(original_names & {
+                  wide_input=wide,
+                  paired_input=wide or bool(original_names & {
                       "pair_id", "cell_id", "clone_id", "cloneid", "complex.id"}))
     return raw, report
 
@@ -177,27 +179,31 @@ def _read_query(path, *, valid_aa, source, sequence_convention, raw=None, defaul
         return columns.normalize_query(raw, valid_aa=valid_aa, source="airr", return_report=True)
     if "query_id" not in raw.columns:
         raw = raw.with_row_index("query_id")
-    # Validate original counts/convention before upstream readers can default counts.
-    columns.validate_counts(raw)
-    lower = {c.lower() for c in raw.columns}
-    canonical = bool(lower & {"junction_aa", "cdr3_aa", "cdr3"})
-    if canonical:
-        columns.normalize_query(
-            raw, valid_aa=False, source=source, sequence_convention=sequence_convention
-        )
-    # Custom CSV and short-form tables use our alias adapter. Standard repertoire
-    # formats use the published readers, with AIRR collapsing disabled.
     from vdjtools import io as repertoire_io
 
-    p = Path(path)
-    suffix = p.with_suffix("").suffix if p.suffix.lower() == ".gz" else p.suffix
+    fields = columns._resolve(raw)
+    headers = {c.lower() for c in raw.columns}
+    canonical = {"junction_aa", "v_call", "j_call"} <= headers
+    in_memory = isinstance(path, pl.DataFrame)
+    if in_memory and canonical and source in {"auto", "airr"}:
+        # Match the AIRR and AIRR Cell file readers' distinct missing-value rules.
+        cell = "cell_id" in headers
+        missing = ["", "NA", "None"] if cell else ["", "."]
+        aa = fields["cdr3"]
+        raw = raw.with_columns(pl.col(aa).cast(pl.String).replace(missing, None))
+        if cell and "sequence_id" not in raw.columns:
+            raw = raw.with_columns(pl.lit(None, dtype=pl.String).alias("sequence_id"))
+        elif not cell:
+            names = {c.lower(): c for c in raw.columns}
+            nt = next((names[c] for c in ("junction_nt", "junction", "cdr3_nt", "cdr3") if c in names), None)
+            if nt:
+                dna = pl.col(nt).cast(pl.String).replace(missing, None).alias("junction_nt")
+                repertoire_io.schema.normalize_nt_frame(raw.select(dna))
+    custom = (in_memory or source in {"custom", "legacy"} or _suffix(Path(path)) == ".csv" or
+              ("cdr3" in fields and not canonical))
     try:
-        fmt = repertoire_io.sniff_format(path) if suffix.lower() != ".csv" else "custom"
+        fmt = "custom" if custom else repertoire_io.sniff_format(path)
     except ValueError:
-        fmt = "custom"
-    if source in {"custom", "legacy"} or (
-        canonical and not {"junction_aa", "v_call", "j_call"} <= lower
-    ):
         fmt = "custom"
     if fmt == "custom":
         frame = raw
@@ -207,50 +213,29 @@ def _read_query(path, *, valid_aa, source, sequence_convention, raw=None, defaul
         frame = read_airr_cell(path)
     elif fmt in {"airr", "arda"}:
         frame = repertoire_io.read_airr(path, collapse=False)
-    elif fmt == "mitcr" and "collapse" in inspect.signature(repertoire_io.read_mitcr).parameters:
+    elif fmt == "mitcr":
         frame = repertoire_io.read_mitcr(path, collapse=False)
     else:
         frame = repertoire_io.read(path, fmt=fmt)
     if frame.height != raw.height:
-        raise ValueError(
-            "upstream reader changed row count; original query identity cannot be preserved"
-        )
+        raise ValueError("upstream reader changed row count; original query identity cannot be preserved")
     if fmt != "custom":
-        # Some readers cast numeric-looking source IDs. Keep original identifiers
-        # and linkage from the raw rows, whose order is guaranteed by these readers.
-        extras = [c for c in ("query_id", "sequence_id", "clone_id", "cloneid", "clonotype_id") if c in raw.columns]
-        targets = (
-            ("pair_id", "count", "v", "j", "locus")
-            if fmt in {"airr", "airr_cell", "arda", "vdjtools"}
-            else ("pair_id", "count")
-        )
-        for target in targets:
-            original = columns._resolve(raw).get(target)
-            if target == "count" and original is None and fmt == "airr_cell":
-                # AIRR Cell readers materialize absent optional counts as null.
-                # An omitted source count means one observation, not a malformed count.
-                frame = frame.drop(
-                    [c for c in columns.ALIASES["count"] if c in frame.columns]
-                )
-                frame = frame.with_columns(pl.lit(1, dtype=pl.Int64).alias("count"))
-            if original is not None:
-                # Canonical aliases have priority; remove them before restoring raw.
-                for alias in columns.ALIASES[target]:
-                    if alias in frame.columns:
-                        frame = frame.drop(alias)
-                frame = frame.with_columns(raw[original].alias(target))
-        # Link aliases were removed above to select the canonical pair ID; retain
-        # their original spellings and values as source identities too.
-        frame = frame.with_columns(raw[c] for c in extras)
-    if 'locus' not in columns._resolve(raw) and 'locus' in frame.columns:
-        frame = frame.drop('locus')  # Infer only recognised chains, not UNKNOWN -> UNK.
-    return columns.normalize_query(
-        frame,
-        valid_aa=valid_aa,
-        source=source if fmt == "custom" else "airr",
-        sequence_convention=sequence_convention,
-        return_report=True,
-    )
+        # The canonical readers derive loci, default counts and may cast IDs.
+        # Restore source identities and supplied counts before strict validation.
+        keep = ("pair_id", "count", "v", "j", "locus") if fmt in {
+            "airr", "airr_cell", "arda", "vdjtools"
+        } else ("pair_id", "count")
+        originals = {key: raw[fields[key]] for key in keep if key in fields}
+        if fmt == "airr_cell" and "count" not in fields:
+            originals["count"] = pl.lit(1, dtype=pl.Int64)
+        discard = {name for key in originals for name in columns.ALIASES[key]}
+        if "locus" not in fields:
+            discard.add("locus")
+        ids = ("query_id", "sequence_id", "clone_id", "cloneid", "clonotype_id")
+        frame = frame.drop(discard, strict=False).with_columns(
+            *(raw[c] for c in ids if c in raw.columns), **originals)
+    return columns.normalize_query(frame, valid_aa=valid_aa, source=source,
+                                   sequence_convention=sequence_convention, return_report=True)
 
 
 def read_rearrangement(
@@ -262,6 +247,7 @@ def read_rearrangement(
     sequence_convention: str | None = None,
     return_report: bool = False,
     locus: str | None = None,
+    raw: pl.DataFrame | None = None,
 ):
     """Read original query rows with stable IDs; explicitly request key deduplication.
 
@@ -269,10 +255,12 @@ def read_rearrangement(
     identities as ``query_ids`` and (when supplied) ``sequence_ids`` lists.
     ``return_report=True`` returns ``(frame, ingestion_counts)``.
     ``locus`` supplies a TRA/TRB hint only when the input has no locus/chain field.
+    ``raw`` may supply the already-read rows of ``path`` in original order.
+    Producer-specific vdjtools readers still use ``path`` for conversion.
     """
     df, report = _read_query(
         path, valid_aa=valid_aa, source=source, sequence_convention=sequence_convention,
-        default_locus=locus,
+        default_locus=locus, raw=raw,
     )
     if dedup:
         ids = [c for c in ("query_id", "sequence_id") if c in df.columns]
@@ -287,7 +275,7 @@ def read_rearrangement(
 
 
 def read_cell(
-    path: str | os.PathLike,
+    path: str | os.PathLike | pl.DataFrame,
     link: str | None = None,
     valid_aa: bool = True,
     *,
@@ -298,6 +286,7 @@ def read_cell(
 ):
     """Pair TRA/TRB rows in first-cell order, preserving chain IDs and counts.
 
+    Pass a path for producer conversion or an in-memory AIRR/junction frame.
     ``link`` selects the original linkage column. Multiple rows for one cell/locus
     raise by default; ``ambiguity='first'`` explicitly selects the first. Missing
     chains have typed null fields and ``pair_status='missing_alpha'/'missing_beta'``.
@@ -306,57 +295,49 @@ def read_cell(
     """
     if ambiguity not in {"error", "first"}:
         raise ValueError("ambiguity must be 'error' or 'first'")
-    raw = read_table(path)
+    raw = path if isinstance(path, pl.DataFrame) else read_table(path)
     wide_input = _is_wide(raw)
     if wide_input:
         raw = _annotation_frame(raw, source=source, sequence_convention=sequence_convention)
-        df, report = columns.normalize_query(raw, valid_aa=valid_aa, source="airr", return_report=True)
-    else:
-        if link == "clone_id" and "clone_id" not in raw.columns:
-            original = columns._resolve(raw).get("pair_id")
-            if original is not None:
-                raw = raw.with_columns(pl.col(original).cast(pl.String).alias("clone_id"))
-        df, report = _read_query(path, valid_aa=valid_aa, source=source,
-                                 sequence_convention=sequence_convention, raw=raw)
+    elif link == "clone_id" and "clone_id" not in raw.columns:
+        original = columns._resolve(raw).get("pair_id")
+        if original is not None:
+            raw = raw.with_columns(pl.col(original).cast(pl.String).alias("clone_id"))
     if link is not None:
         if link not in raw.columns:
             raise ValueError(f"link column {link!r} is absent")
-        # Reader-created IDs are row offsets, but user-supplied IDs need not be.
-        if "query_id" not in raw.columns:
-            raw = raw.with_row_index("query_id")
-        if raw["query_id"].n_unique() != raw.height:
-            raise ValueError(
-                "query_id must be unique when selecting custom cell linkage"
-            )
-        df = df.drop("pair_id").join(
-            raw.select("query_id", pl.col(link).cast(pl.String).alias("pair_id")),
-            on="query_id",
-            how="left",
-            maintain_order="left",
-        )
+        if "query_id" in raw.columns and raw["query_id"].n_unique() != raw.height:
+            raise ValueError("query_id must be unique when selecting custom cell linkage")
+        raw = raw.with_columns(pl.col(link).cast(pl.String).alias("pair_id"))
+    if wide_input:
+        df, report = columns.normalize_query(raw, valid_aa=valid_aa, source="airr", return_report=True)
+    else:
+        df, report = _read_query(path, valid_aa=valid_aa, source=source,
+                                 sequence_convention=sequence_convention, raw=raw)
     if df["pair_id"].null_count() or df.filter(pl.col("pair_id") == "").height:
         raise ValueError("every retained cell row requires a nonempty cell/clone link")
     if df.filter(~pl.col("locus").is_in(["TRA", "TRB"]).fill_null(False)).height:
         raise ValueError(
             "paired TCR input requires a TRA or TRB locus for every retained row"
         )
-    multiplicity = df.group_by("pair_id", "locus").len()
-    n_ambiguous = multiplicity.filter(pl.col("len") > 1).height
+    fields = ["cdr3", "v", "j", "count", "query_id"]
+    fields.extend(c for c in ("sequence_id", "source_query_id", "source_sequence_id",
+                             "clone_id", "cloneid", "clonotype_id") if c in df.columns)
+    chains = [(pl.col("locus") == locus, suffix) for locus, suffix in (("TRA", "a"), ("TRB", "b"))]
+    wide = df.group_by("pair_id", maintain_order=True).agg(
+        *(pl.col(c).filter(mask).first().alias(c + suffix) for mask, suffix in chains for c in fields),
+        *(mask.sum().alias("n" + suffix) for mask, suffix in chains),
+    )
+    n_ambiguous = (wide["na"] > 1).sum() + (wide["nb"] > 1).sum()
     if n_ambiguous and ambiguity == "error":
         raise ValueError(
             f"ambiguous cell input: {n_ambiguous} cell/locus groups have multiple chains"
         )
-    fields = ["cdr3", "v", "j", "count", "query_id"]
-    fields.extend(c for c in ("sequence_id", "source_query_id", "source_sequence_id",
-                             "clone_id", "cloneid", "clonotype_id") if c in df.columns)
-    wide = (raw.select(pl.col(link or "pair_id").alias("pair_id")).unique(maintain_order=True)
-            if wide_input else df.select("pair_id").unique(maintain_order=True))
-    for locus, suffix in (("TRA", "a"), ("TRB", "b")):
-        chain = df.filter(pl.col("locus") == locus).unique(
-            "pair_id", maintain_order=True
-        )
-        chain = chain.select("pair_id", *[pl.col(c).alias(c + suffix) for c in fields])
-        wide = wide.join(chain, on="pair_id", how="left", maintain_order="left")
+    wide = wide.drop("na", "nb")
+    if wide_input:
+        # A wholly missing wide pair survives even when neither chain was retained.
+        links = raw.select("pair_id").unique(maintain_order=True)
+        wide = links.join(wide, on="pair_id", how="left", maintain_order="left")
     wide = wide.with_row_index("query_id").with_columns(
         pl.when(pl.col("cdr3a").is_null())
         .then(pl.lit("missing_alpha"))
@@ -368,10 +349,7 @@ def read_cell(
     report.update(
         output_rows=wide.height,
         ambiguous_cell_locus_groups=n_ambiguous,
-        selected_chain_rows=wide["cdr3a"].len()
-        - wide["cdr3a"].null_count()
-        + wide["cdr3b"].len()
-        - wide["cdr3b"].null_count(),
+        selected_chain_rows=2 * wide.height - wide["cdr3a"].null_count() - wide["cdr3b"].null_count(),
     )
     return (wide, report) if return_report else wide
 
@@ -407,28 +385,8 @@ def read_tcrvdb(
         pl.col("cdr3a").str.strip_chars().str.to_uppercase(),
         pl.col("cdr3b").str.strip_chars().str.to_uppercase(),
     )
-    missing = (
-        pl.col("cdr3a").is_null()
-        | pl.col("cdr3b").is_null()
-        | (pl.col("cdr3a") == "")
-        | (pl.col("cdr3b") == "")
-    )
-    n_missing = out.select(missing.sum()).item()
-    out = out.filter(~missing)
-    n_nonmissing = out.height
-    if valid_aa:
-        rx = r"^[ACDEFGHIKLMNPQRSTVWY]+$"
-        out = out.filter(
-            pl.col("cdr3a").str.contains(rx) & pl.col("cdr3b").str.contains(rx)
-        )
-    report = {
-        "input_rows": df.height,
-        "missing_sequences": n_missing,
-        "invalid_sequences": n_nonmissing - out.height,
-        "retained_rows": out.height,
-        "dropped_rows": df.height - out.height,
-        "output_rows": out.height,
-    }
+    out, report = columns._filter_sequences(out, ("cdr3a", "cdr3b"), valid_aa)
+    report["output_rows"] = out.height
     return (out, report) if return_report else out
 
 

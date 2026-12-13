@@ -71,16 +71,15 @@ def core(monkeypatch):
     """
     from vdjmatch.runner import annotation
     calls = []
-    def run(sample, part, reference, context, threads, reference_population, exclude_exact, locus,
+    def run(part, reference, context, threads, reference_population, exclude_exact, locus,
             tie_policy, distance_options):
         assert context['species'] in ('human', 'mouse')
         # The deployed rule reaches the core: the position weighting and the division that
         # puts the distance in the deployed unit travel with the table, not beside it.
         assert distance_options['position_weighting'] == 'auto'
         assert distance_options['cost_table_scale'] == context['distance_units'][0] / 4
-        # Only the paired population is written to disk; the core is handed the frame.
         raw = part
-        calls.append((types.SimpleNamespace(sample=str(sample), locus=locus, threads=threads,
+        calls.append((types.SimpleNamespace(locus=locus, threads=threads,
             reference_population=reference_population, exclude_exact=exclude_exact,
             tie_policy=tie_policy, species=context['species']), raw))
         if locus == "paired":
@@ -115,7 +114,7 @@ def test_directory_batches_once_per_population_and_restores_ids(tmp_path, core):
     assert Path(str(tmp_path / "out") + ".queries.tsv").exists()
     assert Path(str(tmp_path / "out") + ".selection.tsv").exists()
     assert out["manifest"]["native_threads"] == 2
-    assert all(not Path(a.sample).exists() for a, _ in core)
+    assert all(isinstance(raw, pl.DataFrame) for _, raw in core)
 
 
 def test_all_valid_baseline_remains_explicit(tmp_path, core):

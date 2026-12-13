@@ -5,6 +5,7 @@ from ..reference import VDJDB_SPECIES
 
 
 def main(a):
+    from ..io.columns import AA_PATTERN
     import json
     import polars as pl
     from .. import db,io
@@ -38,7 +39,7 @@ def main(a):
                 *[pl.lit(value,dtype=pl.String).alias(key) for key,value in task.items()]))
     if not parts:raise ValueError('no queries for selected species/locus')
     q=pl.concat(parts,how='diagonal_relaxed')
-    valid=pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)&pl.col('v').str.strip_chars().ne('').fill_null(False)
+    valid=pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False)&pl.col('v').str.strip_chars().ne('').fill_null(False)
     q=q.with_columns(valid.alias('_valid'))
     if targets:
         keys=['cdr3','v',*PMHC]

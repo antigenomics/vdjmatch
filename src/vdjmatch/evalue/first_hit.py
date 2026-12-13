@@ -10,11 +10,10 @@ decomposition. ``E = (N/M)·n_control(r*)``; ``p_enrichment = Poisson P(X ≥ n_
 
 from __future__ import annotations
 
-import polars as pl
 from seqtree import Index, SearchParams
 from seqtree.evalue import evalue_result
 
-from .._util import chunked, progress
+from .._util import progress
 
 
 def scope(
@@ -34,10 +33,11 @@ def scope(
 
 def _cost_lists(idx: Index, queries, params, threads, exclude_exact, chunk, desc, prog):
     out = []
-    qs = list(queries)
-    chunks = list(chunked(qs, chunk))
-    for ch in progress(chunks, total=len(chunks), desc=desc, enable=prog):
-        for hl in idx.search_batch(ch, params, threads):
+    qs = queries if isinstance(queries, list) else list(queries)
+    size = chunk if chunk > 0 else len(qs) or 1
+    starts = range(0, len(qs), size)
+    for start in progress(starts, total=len(starts), desc=desc, enable=prog):
+        for hl in idx.search_batch(qs[start:start + size], params, threads):
             cs = [(h.n_subs + h.n_ins + h.n_dels, h.ref_id) for h in hl]
             if exclude_exact:
                 cs = [(c, r) for c, r in cs if c > 0]
@@ -66,26 +66,9 @@ def scan(
     cost-sorted list of edits. ``target_epi`` maps each target ``ref_id`` to its epitope. ``chunk`` bounds
     memory / drives the progress bar (``progress=True``)."""
     params = params or scope()
-    th = _cost_lists(
-        target,
-        queries,
-        params,
-        threads,
-        exclude_exact,
-        chunk,
-        "search: target",
-        progress,
-    )
-    ch = _cost_lists(
-        control,
-        queries,
-        params,
-        threads,
-        exclude_exact,
-        chunk,
-        "search: control",
-        progress,
-    )
+    queries = list(queries)
+    th = _cost_lists(target, queries, params, threads, exclude_exact, chunk, "search: target", progress)
+    ch = _cost_lists(control, queries, params, threads, exclude_exact, chunk, "search: control", progress)
     if target_v is not None:
         target_hits = [[(c, target_epi[r], target_v[r]) for c, r in t] for t in th]
     else:
@@ -117,80 +100,3 @@ def pvalue(
     n_c = sum(1 for c in control_costs if c <= r)
     result = evalue_result(n_t, n_c, N, M)
     return {"radius": r, **result}
-
-
-def pvalue_v(
-    target_hits,
-    control_costs,
-    query_v,
-    N: int,
-    M: int,
-    epitope: str | None = None,
-    match_v: bool = True,
-) -> dict:
-    """V+CDR3 joint first-hit E-value. ``target_hits`` are ``(cost, epitope, ref_v)`` (from ``scan`` with
-    ``target_v``). With ``match_v`` the first-hit radius and target counts are restricted to references
-    sharing the query's V gene (``query_v``); pass the same-V same-epitope target size as ``N`` — the
-    control mass term ``P_ref(v)`` cancels, leaving ``E = (N_V/M)·n_control(r*)`` against the full
-    CDR3-only control. With ``match_v=False`` this reduces to the V-agnostic :func:`pvalue`."""
-    if match_v:
-        target_hits = [hit for hit in target_hits if hit[2] == query_v]
-    return pvalue(target_hits, control_costs, N, M, epitope)
-
-
-def query_first_hit(
-    target: Index,
-    target_epi: list[str],
-    control: Index,
-    queries,
-    *,
-    N: int | None = None,
-    M: int | None = None,
-    params: SearchParams | None = None,
-    threads: int = 0,
-    exclude_exact: bool = False,
-    chunk: int = 10000,
-    progress: bool = False,
-) -> pl.DataFrame:
-    """Per-query first-hit E-value + predicted epitope (the nearest target hit). Columns:
-    ``query_cdr3, first_radius, n_target, n_control, E, p_enrichment, top_epitope``."""
-    N = N if N is not None else len(target)
-    M = M if M is not None else len(control)
-    th, cc = scan(
-        target,
-        target_epi,
-        control,
-        queries,
-        params=params,
-        threads=threads,
-        exclude_exact=exclude_exact,
-        chunk=chunk,
-        progress=progress,
-    )
-    rows = []
-    for q, t, c in zip(queries, th, cc):
-        r = pvalue(t, c, N, M)
-        rows.append(
-            (
-                q,
-                r["radius"],
-                r["n_target"],
-                r["n_control"],
-                r["E"],
-                r["p_enrichment"],
-                t[0][1] if t else None,
-            )
-        )
-    return pl.DataFrame(
-        rows,
-        orient="row",
-        schema=[
-            "query_cdr3",
-            "first_radius",
-            "n_target",
-            "n_control",
-            "E",
-            "p_enrichment",
-            "top_epitope",
-        ],
-    )

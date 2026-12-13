@@ -18,8 +18,9 @@ def main(args):
     import polars as pl
     from ..aggregate.graph_acquisition import triangle_supported_degrees
 
-    nodes = pl.read_csv(args.nodes, separator='\t', infer_schema=False)
-    edges = pl.read_csv(args.edges, separator='\t', infer_schema=False)
+    from ..io.airr import read_table
+    nodes = read_table(args.nodes)
+    edges = read_table(args.edges)
     reserved = {'degree', 'triangle_degree', 'noise_rank'}
     if args.retain is not None:
         if not 0 <= args.retain <= nodes.height:

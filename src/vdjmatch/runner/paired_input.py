@@ -1,6 +1,9 @@
 """Prepare linked chain inputs and preserve their source identities."""
 
-def _paired_input(path, raw, model, organism, *, resolved_v_nearest=False):
+from ..reference import ORGANISMS, SPECIES_ALIASES
+
+
+def _paired_input(raw, model, organism, *, resolved_v_nearest=False):
     """Preserve raw pair/chain identities, including rows dropped during ingestion."""
     import polars as pl
     from .. import io
@@ -19,8 +22,7 @@ def _paired_input(path, raw, model, organism, *, resolved_v_nearest=False):
     metadata=[c for c in ['species',*PMHC] if c in raw.columns]
     if 'species' in metadata:
         raw=raw.with_columns(pl.col('species').str.strip_chars().str.to_lowercase().replace(
-            {'human':'human','homosapiens':'human','homo sapiens':'human',
-             'mouse':'mouse','musmusculus':'mouse','mus musculus':'mouse'}).alias('_species'))
+            ORGANISMS).alias('_species'))
     shared=['_species' if c=='species' else c for c in metadata]
     if shared and raw.group_by('pair_id').agg(*(pl.col(c).n_unique().alias(c) for c in shared)).filter(
             pl.any_horizontal(*(pl.col(c)>1 for c in shared))).height:
@@ -35,7 +37,7 @@ def _paired_input(path, raw, model, organism, *, resolved_v_nearest=False):
            pl.lit(None,dtype=pl.String)).alias('v_call_'+name)
           for locus,name in [('TRA','alpha'),('TRB','beta')]])
     pairs=pairs.with_row_index('query_id')
-    cells,ingestion=io.read_cell(path,link='clone_id',source='airr',valid_aa=False,return_report=True)
+    cells,ingestion=io.read_cell(raw,link='clone_id',source='airr',valid_aa=False,return_report=True)
     # Chain IDs and V calls come from raw rows, including missing/invalid sequences.
     cells=cells.drop([c for c in cells.columns if c.startswith('query_id') or c.startswith('sequence_id')])
     pairs=pairs.join(cells,on='pair_id',how='left',validate='1:1',maintain_order='left')
@@ -60,7 +62,7 @@ def _paired_input(path, raw, model, organism, *, resolved_v_nearest=False):
             pl.col(allele).is_in(allowed).fill_null(False).alias('_gene_valid'+suffix))
         pairs=pairs.with_columns((pl.col('_sequence_valid'+suffix)&pl.col('_gene_valid'+suffix)).alias('_valid'+suffix))
     species_ok=(pl.col('species').str.strip_chars().str.to_lowercase().is_in(
-        ['human','homosapiens','homo sapiens'] if organism=='human' else ['mouse','musmusculus','mus musculus'])
+        SPECIES_ALIASES[organism])
         if 'species' in pairs.columns else pl.lit(True))
     pairs=pairs.with_columns(
         (pl.col('_valida') & pl.col('_validb') & species_ok.fill_null(False)).alias('available'),

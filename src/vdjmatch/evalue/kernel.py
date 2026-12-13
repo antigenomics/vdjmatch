@@ -174,22 +174,8 @@ def grouped_kernel_selection(queries, references, groups, *, query_keys, search_
     if progress:
         print(f'Kernel batch: {unique.height} unique query keys, {whole.height} reference keys; '
               f'{unique.height*whole.height} reference-key visits',file=sys.stderr,flush=True)
-    normalise=False
-    if (normalise or _allow_empty_background) and scorer == 'count-enrichment':
+    if _allow_empty_background and scorer == 'count-enrichment':
         raise ValueError('count enrichment requires unweighted target populations')
-    same_v_totals=None
-    if normalise:
-        # Same-V mass and all population denominators belong to the fixed model.
-        gene_columns=['_allelea','_alleleb'] if paired else ['_allele']
-        reference_genes=['_allele_alpha','_allele_beta'] if paired else ['_allele']
-        gene_names=['_gene'+str(i) for i in range(len(gene_columns))]
-        def gene_axes(frame,columns):
-            return frame.with_columns(*[pl.col(c).str.split('*').list.first().alias(g)
-                for c,g in zip(columns,gene_names)])
-        unique=gene_axes(unique,gene_columns)
-        same_v_totals=pl.concat([gene_axes(part.unique(search_keys),reference_genes)
-            .group_by(gene_names).len().with_columns(pl.lit(i).alias('_target'))
-            for i,(_,_,part) in enumerate(groups)])
     targets=pl.DataFrame({'_target':range(len(groups)),
                          'epitope':[task['epitope'] for task,_,_ in groups]})
     if _detailed:
@@ -326,16 +312,6 @@ def grouped_kernel_selection(queries, references, groups, *, query_keys, search_
             N=sizes[:,1:1+T];M=sizes[:,0,None]-sizes[:,1+2*T+target_peptides]
             if not compact_all:
                 row=np.repeat(np.arange(chunk.start,chunk.stop),T);target=np.tile(np.arange(T),C)
-        score_N=N.reshape(-1)
-        if normalise:
-            rows=(pairs.join(unique.select('_row',*gene_names),on='_row',how='left') if sparse else
-                unique.slice(chunk.start,C).select('_row',*gene_names).join(targets.select('_target'),how='cross')).join(same_v_totals,
-                on=['_target',*gene_names],how='left',validate='m:1').sort('_row','_target')
-            same_total=rows['len'].fill_null(0).to_numpy()
-            weight=scorer.split('-')[0]
-            score_N=(score_N if weight=='all' else same_total if weight=='vonly' else
-                     .25*score_N+.75*same_total)
-            score_N=np.where(score_N>0,score_N,1)
         # Immutable native curves already satisfy the validated monotone/subset
         # and population contract. Reuse the exact arithmetic without scanning
         # every generated curve again; public kernel_ladder keeps all checks.
@@ -343,7 +319,7 @@ def grouped_kernel_selection(queries, references, groups, *, query_keys, search_
         # at M=0; its final control randomizations calibrate this case. Reported
         # population sizes below remain actual zero, with no enrichment claim.
         scores=_kernel_scores(shells,same_shells,
-            control,score_N,(np.maximum(M.reshape(-1),1) if normalise or _allow_empty_background else M.reshape(-1)),np.asarray(cutoffs,dtype=np.float64),
+            control,N.reshape(-1),(np.maximum(M.reshape(-1),1) if _allow_empty_background else M.reshape(-1)),np.asarray(cutoffs,dtype=np.float64),
             kernel_scale,.25,.01,scorer,_detailed,_reuse_buffers=not _detailed)
         exact=np.zeros((C,T),dtype=np.uint32) if geometry.get('exclude_exact',False) else np.asarray(chunk.exact_counts)
         if compact_all:

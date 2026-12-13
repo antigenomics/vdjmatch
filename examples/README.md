@@ -1,6 +1,6 @@
-# CLI-first worked examples
+# Worked notebooks and CLI examples
 
-Run from an isolated installation with `vdjmatch` on PATH.
+Run from an isolated installation with `vdjmatch` on PATH. The five Jupyter lessons use synthetic queries. Only the first needs an official VDJdb release.
 
 Browse the [examples gallery](https://docs.isalgo.dev/vdjmatch/examples.html) and
 [notebooks gallery](https://docs.isalgo.dev/vdjmatch/notebooks.html).
@@ -9,7 +9,9 @@ Browse the [examples gallery](https://docs.isalgo.dev/vdjmatch/examples.html) an
 | --- | --- | --- | --- |
 | Official VDJdb annotation | [Preview](https://docs.isalgo.dev/vdjmatch/notebooks/vdjdb_annotation.html) | [vdjdb_annotation.ipynb](vdjdb_annotation.ipynb) | `vdjmatch annotate` |
 | Custom complete pMHC and opaque labels | [Preview](https://docs.isalgo.dev/vdjmatch/notebooks/annotation.html) | [annotation.ipynb](annotation.ipynb) | [annotate.sh](annotate.sh) |
-| Exact-hit policy comparison | [Preview](https://docs.isalgo.dev/vdjmatch/notebooks/comparison.html) | [comparison.ipynb](comparison.ipynb) | [compare.sh](compare.sh) |
+| Exact-hit policy | [Preview](https://docs.isalgo.dev/vdjmatch/notebooks/comparison.html) | [comparison.ipynb](comparison.ipynb) | [compare.sh](compare.sh) |
+| Receptor neighbourhoods | [Preview](https://docs.isalgo.dev/vdjmatch/notebooks/clustering.html) | [clustering.ipynb](clustering.ipynb) | `vdjmatch dist` and `vdjmatch cluster` |
+| Repertoire enrichment report | [Preview](https://docs.isalgo.dev/vdjmatch/notebooks/repertoire_evidence.html) | [repertoire_evidence.ipynb](repertoire_evidence.ipynb) | [repertoire_report.sh](repertoire_report.sh) |
 
 ```sh
 sh examples/annotate.sh NEW_ANNOTATION_DIRECTORY
@@ -27,7 +29,7 @@ must provide receptor species for species-filtered annotation.
 Ordinary annotation uses VDJmatch on supported human and mouse lanes and retains
 exact junction hits. The official VDJdb notebook uses the default reference
 fetch. Set `VDJMATCH_EXAMPLE_VDJDB` to an official release ZIP for an offline
-run. The custom-reference notebook checks a four-row AIRR cohort and two wide
+run. The saved output uses the [6 November 2026 archive](https://github.com/antigenomics/vdjdb-db/releases/download/2026-11-06/vdjdb-legacy-2026-11-06.zip). The custom-reference notebook checks a four-row AIRR cohort and two wide
 pairs, including a missing beta chain. It also demonstrates direct lookup for
 opaque labels via `Annotator.from_labels`. The exact-hit policy notebook
 compares the two search policies using the same VDJmatch score and fixed reference.
@@ -43,8 +45,7 @@ and one supplied synthetic raw control. Exact/one-edit/no-hit queries return
 `p_both` values 1.0/1.0/1.0; exact presence is a separate boolean. These
 small fixtures explain the calculation, not a biological null law.
 
-All inputs were written specifically as deterministic software fixtures, not
-sampled from a biological dataset. `DEMO_A`/`DEMO_B` are demonstration labels,
+The bundled queries and custom reference are deterministic software fixtures. `DEMO_A`/`DEMO_B` are demonstration labels,
 not experimental binding truth. Literal junctions include conserved anchors.
 There is no RNG or fit and no accuracy or calibration claim.
 
@@ -55,7 +56,7 @@ reference and scoring configuration of each fresh invocation.
 ## Verify the gallery against this checkout
 
 From the repository root, install the matching source in an isolated environment
-and run the offline shell workflows and annotation/comparison notebooks:
+and run the offline shell workflows and four offline notebooks:
 
 ```sh
 uv venv .venv-gallery
@@ -77,7 +78,7 @@ have a 300-second limit. The deferred full-cohort vaccination cell has a
 
 ## Biological examples
 
-The historical kernel diagnostic illustrates metric construction on the
+The [historical kernel diagnostic](../bench/accuracy.ipynb) illustrates metric construction on the
 supplied panels. The recorded figures describe that scorer and population.
 The separate historical three-score comparison can be reproduced from the
 terminal:
@@ -97,7 +98,6 @@ The complete mirror control tasks remain separate from the sorted contrast.
 
 | Notebook | Raw inputs | Figures |
 | --- | --- | --- |
-| [accuracy.ipynb](accuracy.ipynb) | Complete dataset 1/2 TRB panels, pinned VDJdb | ROC/PR, score ECDFs, exact TP/FP trajectories |
 | [vaccination.ipynb](vaccination.ipynb) | All local `airr_yfv19` repertoires and metadata | LLW evidence ranks, complete read coverage and neighbourhood support |
 | [precursor_estimates.ipynb](precursor_estimates.ipynb) | Complete TRB sets for GIL, NLV and LLW | Model frequency, expected cells, occupancy |
 
@@ -134,7 +134,7 @@ dependency. On macOS, process inspection requires an ordinary terminal/kernel
 with permission to inspect its own processes. A restricted sandbox may reject it.
 See the [resource measurements](https://docs.isalgo.dev/vdjmatch/performance.html).
 
-The accuracy and precursor notebooks retain reviewed aggregate outputs. The
+The precursor notebook retains reviewed aggregate outputs. The
 full-cohort vaccination notebook is a workflow draft with no completed cohort
 outputs. The recorded four-worker attempt used an earlier canonical-residue
 subset and exceeded 30 minutes; it does not measure the current complete-cohort

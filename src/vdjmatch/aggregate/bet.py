@@ -6,7 +6,7 @@ import polars as pl
 from scipy import sparse
 
 from ..evalue.mock_reference import _sample_event_indices
-from ..io.columns import _integer_count
+from ..io.columns import AA_PATTERN, _integer_count
 
 
 def exact_reference_counts(observations: pl.DataFrame, panels: pl.DataFrame, *,
@@ -278,7 +278,7 @@ def reference_enrichment(observations: pl.DataFrame, reference: pl.DataFrame,
     ref=reference.select('group_id','locus','junction_aa','v','j','pgen_bin').unique().sort('group_id','locus','junction_aa','v','j')
     for frame in [obs,ref]:
         if not set(frame['locus'])<={'TRA','TRB'} or frame['locus'].null_count():raise ValueError('TRA/TRB loci required')
-        if not frame['junction_aa'].str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False).all():
+        if not frame['junction_aa'].str.contains(AA_PATTERN).fill_null(False).all():
             raise ValueError('valid full-junction amino acid sequences required')
     modes=['tra','trb','union','intersection'] if chain_mode=='all' else [chain_mode]
     inventory=ref.select('group_id').unique().sort('group_id')

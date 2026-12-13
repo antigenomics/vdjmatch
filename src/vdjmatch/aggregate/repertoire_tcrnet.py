@@ -2,7 +2,7 @@
 import math
 import polars as pl
 from ..aggregate.candidates import PMHC
-from ..io.columns import _integer_count
+from ..io.columns import AA_PATTERN, _integer_count
 
 
 class TcrnetMatcher:
@@ -38,7 +38,7 @@ class TcrnetMatcher:
             if locus not in {'TRA','TRB'} or not frame.height or 'junction_aa' not in frame.columns:
                 raise ValueError('nonempty TRA/TRB junction controls required')
             sequences=frame['junction_aa'].unique().sort()
-            if not sequences.str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False).all():
+            if not sequences.str.contains(AA_PATTERN).fill_null(False).all():
                 raise ValueError('valid full-junction amino acid controls required')
             self.controls[locus]=Index.build(sequences.to_list(),alphabet='aa')
         retained=[];audits=[]
@@ -70,7 +70,7 @@ class TcrnetMatcher:
         obs=observations.select(required).with_columns(_integer_count('count').alias('count'))
         if any(obs[c].null_count() for c in required) or not set(obs['locus'])<={'TRA','TRB'}:
             raise ValueError('non-null TRA/TRB receptor keys and integer counts required')
-        if not obs['junction_aa'].str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').all():raise ValueError('invalid junction')
+        if not obs['junction_aa'].str.contains(AA_PATTERN).all():raise ValueError('invalid junction')
         totals=obs.group_by('receptor_id').agg(pl.col('count').n_unique().alias('_n'),pl.col('count').first())
         if totals['_n'].ne(1).any():raise ValueError('all chains of a receptor must have the same count')
         total_count=sum(totals['count'].to_list())

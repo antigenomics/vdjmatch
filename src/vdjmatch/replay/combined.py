@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import polars as pl
 
+from ..io.columns import AA_PATTERN
 from ..aggregate.candidates import PMHC
 
 _CASES = ['query_id', *PMHC]
@@ -34,7 +35,7 @@ def _cases(queries, reference, masks):
 
 
 def _valid_single(queries):
-    return queries.filter(pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False))
+    return queries.filter(pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False))
 
 
 def _original(queries, reference, cases, index, prior_background, *, locus, threads, exclude_exact,
@@ -236,7 +237,7 @@ def _reference_population(reference, organism):
             ['human', 'homosapiens'] if organism == 'human' else ['mouse', 'musmusculus']))
     if 'reference_valid' in reference.columns:
         reference = reference.filter(pl.col('reference_valid').fill_null(False))
-    reference = reference.filter(pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False))
+    reference = reference.filter(pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False))
     reference = reference.with_columns(*[pl.lit(None, dtype=pl.String).alias(c) for c in PMHC if c not in reference.columns])
     return reference
 

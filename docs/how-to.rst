@@ -131,9 +131,16 @@ For an ambiguous custom table, state the convention:
        "custom.csv.gz", source="custom", sequence_convention="junction",
    )
 
-Both plain and gzipped CSV/TSV tables are supported. Standard repertoire formats
-use published ``vdjtools`` readers. If a converter collapses or removes source rows
-so that original identities cannot be preserved, ingestion raises explicitly.
+VDJmatch uses the vdjtools readers for standard repertoire formats and
+TSV sample metadata. Projected and streaming reads use
+``vdjtools.io.iter_table_batches``. If a converter changes the row count,
+ingestion raises an error because it cannot restore the source identities.
+
+For raw, unmodified columns, ``read_table`` reads a whole CSV, TSV or Parquet
+file directly with Polars. Text files can be gzip compressed. VDJmatch
+checks anchors and counts against the original columns and keeps ambiguous
+gene calls until the matching rule resolves them. Use ``read_cell`` with a
+long AIRR frame to pair rows already in memory.
 
 By default, retained source rows keep their order, ``query_id``, supplied
 ``sequence_id``, V/J calls, counts and pairing linkage. Missing or invalid sequences

@@ -26,13 +26,3 @@ def _counter(iterable, total, desc):
         print(f"\r{desc} {n}/{total or '?'}", end="", file=sys.stderr, flush=True)
         yield x
     print("", file=sys.stderr)
-
-
-def chunked(seq, size: int):
-    """Yield ``seq`` in lists of at most ``size`` (size<=0 -> one chunk)."""
-    seq = list(seq)
-    if size <= 0:
-        yield seq
-        return
-    for i in range(0, len(seq), size):
-        yield seq[i:i + size]

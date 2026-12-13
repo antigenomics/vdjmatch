@@ -5,15 +5,8 @@ from __future__ import annotations
 from seqtree import Index
 
 def _organism(species: str) -> str:
-    aliases = {
-        "human": "human",
-        "homosapiens": "human",
-        "homo sapiens": "human",
-        "mouse": "mouse",
-        "musmusculus": "mouse",
-        "mus musculus": "mouse",
-    }
-    organism = aliases.get(str(species).strip().lower())
+    from ..reference import ORGANISMS
+    organism = ORGANISMS.get(str(species).strip().lower())
     if organism is None:
         raise ValueError(f"no control for species={species!r}")
     return organism
@@ -45,12 +38,44 @@ def _control_fields(frame):
     return fields
 
 
+def _read_control(path, *, labelled=False, require_v=False, include_j=False):
+    """Project raw control columns without discarding conflicting calls or duplicate rows."""
+    import polars as pl
+    from ..io.airr import read_table, table_schema
+    from ..io.columns import require_anchors
+
+    header = pl.DataFrame(schema=table_schema(path))
+    lower = {name.lower(): name for name in header.columns}
+    fields = _control_fields(header)
+    sequence = fields.get("cdr3")
+    genes = {kind: fields.get(kind) for kind in ("v", "j")}
+    if require_v:
+        if not sequence or not genes["v"]:
+            raise ValueError("total-distance controls require full junction and V columns")
+        if not include_j:
+            genes["j"] = None
+        metadata = {k: lower.get(k, lower.get(alias)) for k, alias in
+                    (("species", "organism"), ("locus", "chain"))}
+    else:
+        if not sequence:
+            raise ValueError("control requires a junction_aa or legacy junction column")
+        metadata = {k: lower[k] for k in ("species", "organism", "locus") if k in lower}
+    selected = [sequence]
+    if labelled or require_v:
+        selected.extend(c for c in (*genes.values(), *metadata.values()) if c)
+    frame = read_table(path, columns=selected)
+    if sequence.lower() in {"cdr3", "cdr3_aa"}:
+        require_anchors(frame, sequence)
+    return frame, sequence, genes, metadata
+
+
 def raw_background(locus="TRB", species="human", path=None, *, labelled=False):
     """Build a fresh control index from a raw table or bundled human TRB junctions.
 
     Returns the index and raw-source provenance; never reads/writes a persisted index.
     Supplied tables explicitly declare junctions of the requested species and locus.
     """
+    from ..io.columns import AA_PATTERN
     import gzip
     import hashlib
     import importlib.resources
@@ -65,28 +90,11 @@ def raw_background(locus="TRB", species="human", path=None, *, labelled=False):
         raise ValueError("raw controls support TRA or TRB only")
     if path:
         path = Path(path)
-        suffix = path.with_suffix("").suffix if path.suffix == ".gz" else path.suffix
-        separator = "," if suffix == ".csv" else "\t"
-        header = pl.read_csv(path, separator=separator, n_rows=0)
-        lower = {name.lower(): name for name in header.columns}
-        fields = _control_fields(header)
-        column = fields.get("cdr3")
-        if column is None:
-            raise ValueError("control requires a junction_aa or legacy junction column")
-        genes = {kind: fields.get(kind) for kind in ("v", "j")}
-        metadata = {lower[c]: c for c in ("species", "organism", "locus") if c in lower}
-        selected = [column]
+        frame, column, genes, metadata = _read_control(path, labelled=labelled)
         if labelled:
-            selected.extend(c for c in genes.values() if c)
-            selected.extend(metadata)
-        frame = pl.read_csv(path, separator=separator, columns=selected, infer_schema_length=0)
-        if labelled:
-            frame = frame.rename(metadata)
-        if column.lower() in {"cdr3", "cdr3_aa"}:
-            from ..io.columns import require_anchors
-            require_anchors(frame, column)
+            frame = frame.rename({source: key for key, source in metadata.items()})
         frame = frame.with_columns(pl.col(column).str.strip_chars().str.to_uppercase())
-        valid = frame.filter(pl.col(column).str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$"))
+        valid = frame.filter(pl.col(column).str.contains(AA_PATTERN))
         sequences = valid[column].unique().sort().to_list()
         provenance = {
             "kind": "explicit_raw_table",
@@ -100,7 +108,7 @@ def raw_background(locus="TRB", species="human", path=None, *, labelled=False):
             "sequence_column": column,
         }
     else:
-        if _organism(species) != "human" or locus != "TRB":
+        if species != "human" or locus != "TRB":
             raise ValueError(
                 "this control is not bundled; supply --control with the matching raw species/locus repertoire"
             )
@@ -154,33 +162,14 @@ def raw_gene_background(path, locus="TRB", species="human", *, deduplicate=True,
     if locus not in {"TRA", "TRB"}:
         raise ValueError("gene controls require TRA or TRB")
     path = Path(path)
-    suffix = path.with_suffix("").suffix if path.suffix == ".gz" else path.suffix
-    separator = "," if suffix == ".csv" else "\t"
-    header = pl.read_csv(path, separator=separator, n_rows=0)
-    lower = {name.lower(): name for name in header.columns}
-    fields = _control_fields(header)
-    sequence, v = fields.get("cdr3"), fields.get("v")
-    if sequence is None or v is None:
-        raise ValueError("total-distance controls require full junction and V columns")
-    j = fields.get("j") if include_j else None
-    species_column = lower.get("species", lower.get("organism"))
-    locus_column = lower.get("locus", lower.get("chain"))
-    raw = pl.read_csv(path, separator=separator,
-                      columns=[sequence, v, *[c for c in (species_column, locus_column, j) if c]],
-                      infer_schema_length=0)
-    if sequence.lower() in {"cdr3", "cdr3_aa"}:
-        from ..io.columns import require_anchors
-        require_anchors(raw, sequence)
+    raw, sequence, genes, metadata = _read_control(path, require_v=True, include_j=include_j)
+    v, j = genes["v"], genes["j"]
+    species_column, locus_column = metadata["species"], metadata["locus"]
     selected = raw
     if species_column:
-        aliases = {}
-        for value in raw[species_column].drop_nulls().unique():
-            try:
-                aliases[value] = _organism(value)
-            except ValueError:
-                aliases[value] = None
-        selected = selected.filter(pl.col(species_column).replace_strict(
-            aliases, default=None, return_dtype=pl.String).eq(organism).fill_null(False))
+        from ..reference import ORGANISMS
+        selected = selected.filter(pl.col(species_column).cast(pl.String).str.strip_chars()
+                                   .str.to_lowercase().replace_strict(ORGANISMS, default=None) == organism)
     if locus_column:
         selected = selected.filter(pl.col(locus_column).str.strip_chars().str.to_uppercase()
             .replace({'ALPHA':'TRA','BETA':'TRB'}).eq(locus).fill_null(False))
@@ -217,22 +206,28 @@ def impute_gene_calls(frame, *, species, locus, kinds=('v', 'j'), reference=None
     import polars as pl
     from .mock_reference import _modal_gene
 
+    from vdjtools.io.schema import strip_allele_values
+
+    def pooled(rows, kind):
+        # Normalize whitespace before the allele marker as in the original call parser.
+        calls = rows[kind].cast(pl.String).str.to_uppercase().str.replace_all(r"\s+\*", "*")
+        genes = strip_allele_values(calls)
+        valid = genes.str.contains("^" + locus + kind.upper() + r"[A-Z0-9/.-]+$").fill_null(False)
+        return genes.set(~valid, None)
+
     for kind in kinds:
         if kind not in frame.columns:
-            frame=frame.with_columns(pl.lit(None,dtype=pl.String).alias(kind))
-        genes=pl.col(kind).cast(pl.String).str.to_uppercase().str.split(',').list.eval(pl.element().str.split('*').list.first().str.strip_chars()).list.unique()
-        value=genes.list.first()
-        valid=((genes.list.len()==1)&value.str.contains('^'+locus+kind.upper()+r'[A-Z0-9/.-]+$')).fill_null(False)
-        prior=pl.col(kind+'_imputed') if kind+'_imputed' in frame.columns else pl.lit(False)
-        original=pl.col('original_'+kind) if 'original_'+kind in frame.columns else pl.col(kind)
-        frame=frame.with_columns(original.alias('original_'+kind), (prior|~valid).alias(kind+'_imputed'))
-        if frame[kind+'_imputed'].any():
-            population=frame if reference is None else reference
-            pool=population.select(genes.alias('_genes')).filter(pl.col('_genes').list.len()==1).select(pl.col('_genes').list.first().alias(kind)).filter(pl.col(kind).str.contains('^'+locus+kind.upper()+r'[A-Z0-9/.-]+$').fill_null(False))
-            replacement=_modal_gene(pool,kind,species=species,locus=locus,kind=kind).split('*')[0]
-            frame=frame.with_columns(pl.when(valid).then(value).otherwise(pl.lit(replacement)).alias(kind))
-        else:
-            frame=frame.with_columns(value.alias(kind))
+            frame = frame.with_columns(pl.lit(None, dtype=pl.String).alias(kind))
+        values = pooled(frame, kind)
+        flag, original = kind + "_imputed", "original_" + kind
+        missing = values.is_null()
+        flags = frame[flag] | missing if flag in frame.columns else missing
+        if missing.any():
+            pool = values if reference is None else pooled(reference, kind)
+            replacement = _modal_gene(pool.drop_nulls().to_frame(), kind, species=species, locus=locus, kind=kind)
+            values = values.fill_null(replacement.split("*")[0])
+        frame = frame.with_columns(pl.col(original if original in frame.columns else kind).alias(original),
+                                   flags.alias(flag), values.alias(kind))
     return frame
 
 
@@ -253,9 +248,10 @@ def conditioned_counts(queries, controls, params, *, match_v=False, match_j=Fals
     if not kinds or not {'cdr3',*kinds} <= set(controls.columns):
         raise ValueError('gene-conditioned controls require junction and requested gene columns')
     parts=[];sizes=[]
-    controls=controls.select('cdr3',*kinds).unique()
+    populations = controls.select("cdr3", *kinds).unique().partition_by(kinds, as_dict=True, include_key=False)
     for key,q in queries.partition_by(kinds,as_dict=True,maintain_order=True).items():
-        population=controls.filter(pl.all_horizontal([pl.col(k).eq(value) for k,value in zip(kinds,key)]))['cdr3'].unique().to_list()
+        group = populations.get(key) if None not in key else None
+        population = group["cdr3"].to_list() if group is not None else []
         sequences=q['cdr3'].unique(maintain_order=True).to_list()
         if population and params.max_total_edits:
             histogram=np.asarray(Index.build(population,'aa').edit_histogram_batch(sequences,params,threads,False),dtype=np.uint64)

@@ -91,6 +91,7 @@ def main(args):
 
     import numpy as np
     import polars as pl
+    from ..io.columns import AA_PATTERN
     from ..runner.score_queries import _queries
     from .. import db
     from ..db.cache import sha256
@@ -195,7 +196,7 @@ def main(args):
             background_memberships=False, source_counts=False)
     queries, ingestion = _queries(args.queries, locus, species, declared=False)
     if queries.is_empty() or queries.height * len(chains) != ingestion["output_rows"] or not queries.select(pl.all_horizontal(
-        pl.col("cdr3" + chain).str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$").fill_null(False) for chain in chains
+        pl.col("cdr3" + chain).str.contains(AA_PATTERN).fill_null(False) for chain in chains
     ).all()).item():
         raise ValueError(f"provide complete {species} {locus} queries with canonical junctions")
     queries = _prepare(queries, chains, context["model"], species=species)

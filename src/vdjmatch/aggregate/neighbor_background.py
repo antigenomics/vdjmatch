@@ -1,6 +1,7 @@
 """Uniform same-size clonotype draws, with one native Hamming graph batch."""
 import numpy as np
 import polars as pl
+from ..io.columns import AA_PATTERN
 
 DRAW_SCHEMA = {name: pl.Int64 for name in ('replicate', 'clonotypes', 'population_clonotypes', 'graph_edges', 'pair_opportunities')}
 DRAW_SCHEMA.update({name: pl.Float64 for name in ('pair_density', 'connected_fraction', 'mean_degree')})
@@ -24,7 +25,7 @@ def uniform_neighbor_draws(junctions, sizes, *, replicates, seed=0, threads=1):
             or type(threads) is not int or threads < 1):
         raise ValueError('integer draw sizes within the nonempty population, positive replicates/threads and nonnegative seed required')
     sequences = pl.Series(pool)
-    if sequences.dtype != pl.String or not sequences.str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False).all():
+    if sequences.dtype != pl.String or not sequences.str.contains(AA_PATTERN).fill_null(False).all():
         raise ValueError('uniform graph draws require valid full amino-acid junctions')
     sizes = np.unique(sizes)
     rng = np.random.default_rng(seed)

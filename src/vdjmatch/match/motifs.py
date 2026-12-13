@@ -1,6 +1,7 @@
 """masked-motif V-conditioned MF×IKF evidence; not a calibrated likelihood or P-value."""
 import polars as pl
 
+from ..io.columns import AA_PATTERN
 from ..aggregate.candidates import PMHC
 from ..evalue.epitope_rules import _tokens
 
@@ -34,7 +35,7 @@ def masked_motif_scores(queries, reference, *, exclude_exact=False, target_refer
     if queries['query_id'].null_count() or queries['query_id'].n_unique()!=queries.height:
         raise ValueError('unique non-null query IDs required')
     for frame in (queries,reference,*([target_reference] if target_reference is not None else [])):
-        if frame.filter(~pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)).height:
+        if frame.filter(~pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False)).height:
             raise ValueError('valid complete junction required')
     present_v=pl.col('v').cast(pl.String).str.strip_chars().ne('').fill_null(False)
     if queries.filter(~present_v).height:
@@ -120,7 +121,7 @@ def masked_motif_presence_counts(frame, *, mode='imgt_wild4'):
     if (not frame.schema['v0'].is_integer() or frame['_id'].null_count() or
             frame['_id'].n_unique() != frame.height or frame['v0'].null_count() or
             frame.filter((pl.col('v0') < 0) | ~pl.col('seq0').str.contains(
-                r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)).height):
+                AA_PATTERN).fill_null(False)).height):
         raise ValueError('motif counts require unique IDs, valid full junctions and nonnegative strata')
     letters = list(dict.fromkeys(IMGT_CLASSES.values())) if 'imgt' in mode else list('ACDEFGHIKLMNPQRSTVWY')
     k = 4 if 'wild' in mode else 3

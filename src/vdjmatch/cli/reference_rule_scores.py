@@ -4,7 +4,7 @@ from pathlib import Path
 
 from . import cpu_budget
 
-from ..reference import VDJDB_SPECIES
+from ..reference import VDJDB_SPECIES, valid_junctions
 
 def register(subparsers):
     parser = subparsers.add_parser('reference-rule-scores', help=__doc__)
@@ -46,7 +46,8 @@ def main(a):
     from ..db.cache import sha256
     from ..evalue.epitope_rules import MOTIFS
     from ..evalue.reference_rule_bank import stream_reference_rules
-    from ..match.geometry import precompute_v_loop_distances, impute_reference_v_alleles, resolve_v_alleles
+    from ..match.geometry import precompute_v_loop_distances, resolve_v_alleles
+    from ..match.v_loop_model import with_v_keys
     from ..runner.annotation import _validate_output_paths
     from ..runner.retrieval_winners import WinnerAccumulator
     from .epitope import pool_epitopes
@@ -88,7 +89,8 @@ def main(a):
             or policy_info.get('outputs_sha256',{}).get(model.name)!=sha256(model)
             or policy_info.get('routes')!=FAST_ROUTES):
             raise ValueError('class policy must match a frozen reference-only FAST_ROUTES manifest')
-        policy_frame = pl.read_csv(model,separator='\t')
+        from ..io.airr import read_table
+        policy_frame = read_table(model)
         if not set(policy_frame['reference_class']) <= set(FAST_ROUTES):
             raise ValueError('class-policy scoring requires existing FAST_ROUTES classes')
         policy_paths = {'policy':model,'manifest':companion}
@@ -142,9 +144,7 @@ def main(a):
     info.pop('min_records')
     for row in info['epitope_inventory']:
         row['classification_eligible'] = row['valid_source_records'] >= a.min_records
-    valid = pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
-    if a.reference_population == 'curated-benchmark':
-        valid &= pl.col('reference_valid').fill_null(False)
+    valid = valid_junctions(a.reference_population)
     if paired:
         from ..evalue.paired import build_paired_ref
         chains=pooled.filter(valid)
@@ -166,20 +166,17 @@ def main(a):
     resolved=['resolved_v'+str(i) for i in range(len(axes))] if paired else ['resolved_v']
     def resolve(frame):
         # Retain original unresolved keys even when their modeled loops coincide.
-        for i, (_, v, locus) in enumerate(axes):
+        for i, (seq, v, locus) in enumerate(axes):
             if v_model_policy == 'resolved-first':
                 frame = frame.with_columns(resolve_v_alleles(frame[v], context['model'], locus=locus)
                     .alias('baseline_v'+str(i)))
-            alleles, imputed = impute_reference_v_alleles(frame[v], context['model'], locus=locus, junctions=frame[axes[i][0]], species=organism)
-            flag = 'v_geometry_imputed'+str(i) if paired else 'v_geometry_imputed'
-            frame = frame.with_columns(alleles.alias(resolved[i]), imputed.alias(flag)).with_columns(
-                pl.when(pl.col(flag)).then(pl.struct(pl.col(v).alias('v')).struct.json_encode())
-                    .otherwise(pl.col(resolved[i])).alias('_v_key'+str(i)))
+            frame = with_v_keys(frame, context["model"], organism, locus, seq=seq, v=v,
+                                allele=resolved[i], flag=flags[i], key=identity_keys[i])
         return frame.with_columns(pl.all_horizontal(*[(pl.col(seq).str.len_chars()>=8) for seq,_,_ in axes]).alias('model_available'))
-    reference=resolve(selected);queries=resolve(queries)
     feature_columns=[column for i,(seq,_,_) in enumerate(axes) for column in [pl.col(seq).alias('seq'+str(i)),pl.col(resolved[i]).alias('v'+str(i))]]
     identity_keys=['_v_key'+str(i) for i in range(len(axes))]
     flags=['v_geometry_imputed'+str(i) for i in range(len(axes))] if paired else ['v_geometry_imputed']
+    reference=resolve(selected);queries=resolve(queries)
     baseline_columns = ['baseline_v'+str(i) for i in range(len(axes))] if v_model_policy == 'resolved-first' else []
     modeled_reference=reference.filter(pl.col('model_available')).select(*feature_columns,*identity_keys,*baseline_columns,'epitope')
     modeled_queries=queries.filter(pl.col('model_available')).select('query_id',*feature_columns,*identity_keys,*baseline_columns)

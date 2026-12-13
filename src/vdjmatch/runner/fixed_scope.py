@@ -4,6 +4,7 @@ from __future__ import annotations
 import polars as pl
 from seqtree import Index
 
+from ..io.columns import AA_PATTERN
 from ..aggregate.candidates import PMHC
 from ..match.scope import search_params
 
@@ -51,7 +52,7 @@ def fixed_scope_scores(queries, reference, *, species='human', paired=False,
     membership=pl.concat(records)
     cases=cases.join(assigned,on='query_id',validate='1:1',maintain_order='left')
     q=q.join(assigned,left_on='_case',right_on='query_id',validate='m:1')
-    canonical=pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
+    canonical=pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False)
     params=search_params(scope,engine='seqtm',matrix='')
     hits={};report={'native_batches':0,'native_queries':{},'native_hits':{},'scope':scope}
     result=cases
@@ -59,7 +60,7 @@ def fixed_scope_scores(queries, reference, *, species='human', paired=False,
         lane=q.filter(pl.col('locus')==chain).select('_case','_group',pl.col('cdr3').alias('_query'))
         refs=membership.filter(pl.col('gene')==chain)
         nodes=reference.filter(pl.col('gene')==chain).filter(canonical).select('cdr3').unique().sort('cdr3')
-        queries_unique=lane.filter(pl.col('_query').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False))['_query'].unique().sort().to_list()
+        queries_unique=lane.filter(pl.col('_query').str.contains(AA_PATTERN).fill_null(False))['_query'].unique().sort().to_list()
         rows=[]
         if nodes.height and queries_unique:
             index=Index.build(nodes['cdr3'].to_list(),'aa')

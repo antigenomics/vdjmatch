@@ -5,6 +5,7 @@ from ..reference import VDJDB_SPECIES
 
 
 def main(a):
+    from ..io.columns import AA_PATTERN
     import json,time
     import polars as pl
     from importlib.metadata import version
@@ -41,13 +42,12 @@ def main(a):
         *[pl.coalesce(c,'_raw_'+c).alias(c) for c in ('v','j','pair_id')],
         pl.coalesce('locus',pl.col('_raw_locus').str.to_uppercase(),pl.col('_raw_v').str.slice(0,3).str.to_uppercase()).alias('locus')).drop(*['_raw_'+c for c in ('v','j','locus','pair_id')])
     reference=db.load(a.vdjdb,species=VDJDB_SPECIES[organism])
-    valid=pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
+    valid=pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False)
     reference=reference.filter(pl.col('reference_valid') if a.reference_population=='curated-benchmark' else valid)
     # Pair validation uses the chosen population, including ordinary valid exacts.
     reference=reference.with_columns(valid.alias('reference_valid'))
     if trained:
         from ..runner.classical import classical_scores
-        import hashlib
         from ..provenance import seqtree_native
         native = seqtree_native()
         scores,statistics=classical_scores(queries,reference,species=organism,paired=a.paired,scope=a.scope,
@@ -58,13 +58,7 @@ def main(a):
         prefix.parent.mkdir(parents=True,exist_ok=True)
         scores.write_csv(str(prefix)+'.scores.tsv',separator='\t')
         source=db.provenance(a.vdjdb)
-        reference_hash=source.get('input_sha256')
-        if reference_hash is None:
-            digest=hashlib.sha256()
-            for name,value in sorted(source['files'].items()):
-                digest.update(name.encode()+b'\0'+bytes.fromhex(value))
-            reference_hash=digest.hexdigest()
-        common=dict(sample_sha256=sha256(Path(a.sample)),reference_sha256=reference_hash,
+        common=dict(sample_sha256=sha256(Path(a.sample)),reference_sha256=source['input_sha256'],
             reference_hash_kind='file_sha256' if Path(a.vdjdb).is_file() else 'relative_name_and_file_sha256_digest',
             source_query_rows=raw.height,output_chain_rows=scores.height,reference_population=a.reference_population,
             scope=a.scope,max_indels=a.max_indels,exclude_exact=a.exclude_exact,native_threads=a.threads,

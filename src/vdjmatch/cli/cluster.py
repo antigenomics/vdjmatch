@@ -100,7 +100,8 @@ def main(args):
         k_distance_curve, kneedle, length_normalised, mutual_reachability,
     )
 
-    population = pl.read_csv(args.population, separator="\t", infer_schema_length=None)
+    from ..io.airr import read_table
+    population = read_table(args.population)
     if args.id_col not in population.columns:
         raise ValueError(f"{args.id_col} absent from the population")
     if population[args.id_col].null_count() or population[args.id_col].n_unique() != population.height:
@@ -108,10 +109,11 @@ def main(args):
     from ..io.columns import junction_column
     if args.geometry == "length-normalised" or args.pgen_features is not None:
         junction = junction_column(population, args.junction_col)
-    order = {key: i for i, key in enumerate(population[args.id_col].to_list())}
+    order = {key: i for i, key in enumerate(population[args.id_col].cast(pl.String).to_list())}
     count = population.height
 
-    edges = (pl.read_csv(args.edges, separator="\t", infer_schema_length=None)
+    edges = (read_table(args.edges)
+               .with_columns(pl.col("query", "reference").cast(pl.String), pl.col("distance").cast(pl.Float64))
                .filter(pl.col("query") != pl.col("reference")))
     missing = (set(edges["query"]) | set(edges["reference"])) - set(order)
     if missing:
@@ -228,7 +230,7 @@ def main(args):
         if junction not in population.columns:
             raise ValueError(f"--pgen-features needs {args.junction_col} in --population "
                              "to join the prepared masses; name it with --junction-col")
-        features = (pl.read_parquet(args.pgen_features).select("junction_aa", "pgen")
+        features = (read_table(args.pgen_features, columns=["junction_aa", "pgen"])
                       .unique(subset="junction_aa"))
         mass = (population.select(pl.col(junction).alias("junction_aa"))
                           .join(features, on="junction_aa", how="left")["pgen"].to_numpy())

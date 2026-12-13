@@ -4,7 +4,7 @@ from pathlib import Path
 
 from . import cpu_budget
 
-from ..reference import VDJDB_SPECIES
+from ..reference import SPECIES_ALIASES, VDJDB_SPECIES, valid_junctions
 
 def register(subparsers):
     p=subparsers.add_parser('database-evidence',help=__doc__)
@@ -33,6 +33,7 @@ def register(subparsers):
 def prepare(path,a):
     """Preserve every source row; normalization never fabricates anchors."""
     import polars as pl
+    from ..io.columns import AA_PATTERN
     from ..io.airr import normalize_annotation_input
     from ..evalue.control import _organism
     raw,report=normalize_annotation_input(path,source=a.input_format,sequence_convention=a.sequence_convention)
@@ -42,20 +43,16 @@ def prepare(path,a):
         raise ValueError('input contains reserved _database_ diagnostic columns')
     raw=raw.with_row_index('_database_row').with_columns(
         pl.col('junction_aa').str.strip_chars().str.to_uppercase().alias('database_junction'))
-    species_ok=pl.lit(True)
-    for column in ('species','organism'):
-        if column not in raw.columns:
-            continue
-        aliases={}
-        for value in raw[column].drop_nulls().unique():
-            try: aliases[value]=_organism(value)==_organism(a.species)
-            except ValueError: aliases[value]=False
-        species_ok=species_ok & pl.col(column).replace_strict(aliases,default=False,return_dtype=pl.Boolean)
+    aliases = SPECIES_ALIASES[_organism(a.species)]
+    species_ok = pl.lit(True)
+    for column in ("species", "organism"):
+        if column in raw.columns:
+            species_ok &= pl.col(column).str.strip_chars().str.to_lowercase().is_in(aliases).fill_null(False)
     locus=pl.col('locus').replace({'ALPHA':'TRA','BETA':'TRB'})
     locus_ok=locus.is_null() | locus.eq(a.locus)
     seq=pl.col('database_junction')
     raw=raw.with_columns(pl.when(seq.is_null() | seq.eq('')).then(pl.lit('missing_sequence'))
-        .when(~seq.str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$')).then(pl.lit('invalid_sequence'))
+        .when(~seq.str.contains(AA_PATTERN)).then(pl.lit('invalid_sequence'))
         .when(~locus_ok).then(pl.lit('locus_mismatch'))
         .when(~species_ok).then(pl.lit('species_mismatch')).otherwise(pl.lit('ready')).alias('database_status'))
     return raw,report
@@ -64,7 +61,11 @@ def prepare(path,a):
 def exact_clonotypes(query,reference,locus):
     """Literal junction/V-gene/J-gene lookup; ambiguous calls stay unavailable."""
     import polars as pl
-    gene=lambda c: pl.col(c).cast(pl.String).str.strip_chars().str.to_uppercase().str.split('*').list.first()
+    from vdjtools.io.schema import resolve_gene
+
+    def gene(c):
+        return resolve_gene(pl.col(c).cast(pl.String).str.to_uppercase())
+
     single=lambda c,kind: pl.col(c).str.strip_chars().str.to_uppercase().str.contains(
         '^'+locus+kind+r'[A-Z0-9/.-]+(?:\*[A-Z0-9]+)?$').fill_null(False) & pl.col(c).str.to_uppercase().str.count_matches(r'TR[A-Z][VJ]').eq(1)
     keys=reference.filter(single('v','V') & single('j','J')).select(
@@ -113,7 +114,7 @@ def main(a):
     source_records=reference.height
     # Ordinary presence searches all valid sequences, without benchmark curation,
     # study-support cutoffs, epitope selection or exact-query exclusion.
-    reference=reference.filter(pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False))
+    reference=reference.filter(valid_junctions("all-valid"))
     targets=reference['cdr3'].unique().sort().to_list()
     if not targets: raise ValueError('reference has no valid junctions')
     query,ingestion=prepare(a.sample,a)

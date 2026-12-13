@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import polars as pl
 
+from ..reference import valid_junctions
 from .structure import _gene_expression
 
 PROFILE_RECIPE = 'v6:label-independent-seed0-frequency-imputed-V;original-key-identities-retained;source>=30;core-exact3;V-KL-and-V-conditional-motif-max;999-label-shuffles;seed0;axis-p<=.005;nonidentical-Levenshtein1;pooled-and-pMHC;descriptive-length-KL-JS'
@@ -125,8 +126,7 @@ def reference_profiles(reference: pl.DataFrame, *, threads=4, shuffles=999) -> p
         return pl.DataFrame(schema=_SCHEMA)
     from .epitope import pool_epitopes
     raw = reference.select(*required).with_columns(
-        (pl.col('reference_valid').fill_null(False) &
-         pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)).alias('_valid'))
+        valid_junctions("curated-benchmark").alias("_valid"))
     pooled, _ = pool_epitopes(raw, min_records=1)
     labels = pooled.select('species', 'epitope', *_MHC).unique()
     all_rows = pl.concat([raw.drop(_MHC).join(labels, on=['species', 'epitope'], how='left',

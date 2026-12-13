@@ -1,6 +1,7 @@
 """Record publicity from one exact batched Hamming<=1 control search."""
 import numpy as np
 import polars as pl
+from ..io.columns import AA_PATTERN
 
 
 def junction_publicity(junctions, control, *, threads=1):
@@ -21,7 +22,7 @@ def junction_publicity(junctions, control, *, threads=1):
     )
     for series in (queries, background):
         if len(series) and (series.dtype != pl.String or
-                not series.str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False).all()):
+                not series.str.contains(AA_PATTERN).fill_null(False).all()):
             raise ValueError('publicity requires valid full amino-acid junctions')
     if not len(background):
         raise ValueError('publicity requires nonempty control junctions')

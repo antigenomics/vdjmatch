@@ -74,7 +74,12 @@ def test_native_oracle_preserves_reference_duplicates_and_unanchored_sequences(
     assert manifest["resources"]["native_batches"] == 1
 
 
-def test_same_key_filter_preserves_row_identity_and_counts(tmp_path):
+def test_same_key_filter_preserves_row_identity_and_counts(tmp_path, monkeypatch):
+    from vdjmatch.io import airr
+    from unittest.mock import Mock
+
+    reads = Mock(wraps=airr.read_table)
+    monkeypatch.setattr(airr, "read_table", reads)
     args = options(tmp_path, None, None, "--same-key-col", "v")
     pl.DataFrame({"aa": ["ASS", "WWW"], "v": ["V1", "V2"]}).write_csv(
         args.query, separator="\t"
@@ -83,6 +88,7 @@ def test_same_key_filter_preserves_row_identity_and_counts(tmp_path):
         args.reference, separator="\t"
     )
     search.main(args)
+    assert [call.args[0] for call in reads.call_args_list] == [args.query, args.reference]
     pairs = pl.read_csv(tmp_path / "out.pairs.tsv", separator="\t")
     assert pairs["reference_row"].to_list() == [1, 2]
     assert pl.read_csv(tmp_path / "out.counts.tsv", separator="\t").rows() == [(0, 2), (1, 0)]

@@ -119,6 +119,9 @@ def _peak_rss_gb() -> float:
     return rss_bytes / 1e9
 
 
+_SELECTORS = ("epitope", "mhc_a", "mhc_b", "reference_id", "exclude_reference_ids", "evidence_type")
+_ASSETS = ["slim", "full", "default", "primary", "legacy", "airr"]
+
 # match flags whose JSON-config value is overridable from the CLI; sentinel default -> "not passed".
 _PARAM_FLAGS = (
     "scope",
@@ -188,13 +191,8 @@ def _cmd_match(a: argparse.Namespace) -> int:
         if locus in raw_paths:
             raise ValueError(f"duplicate raw control for {locus}")
         raw_paths[locus] = path
-    names = []
-    for sample in a.samples:
-        name = Path(sample).name
-        if name.endswith(".gz"):
-            name = name[:-3]
-        name = Path(name).stem
-        names.append(name)
+    from ..runner.annotation import _sample_name
+    names = [_sample_name(sample) for sample in a.samples]
     if len(set(names)) != len(names):
         raise ValueError("sample output names collide; use distinct input basenames")
     reference = a.vdjdb
@@ -210,18 +208,7 @@ def _cmd_match(a: argparse.Namespace) -> int:
         raise ValueError(
             "--species any with calibration requires --control-species human or mouse"
         )
-    reference_filters = {
-        k: getattr(a, k, None)
-        for k in (
-            "epitope",
-            "mhc_a",
-            "mhc_b",
-            "mhc_match",
-            "reference_id",
-            "exclude_reference_ids",
-            "evidence_type",
-        )
-    }
+    reference_filters = {k: getattr(a, k, None) for k in (*_SELECTORS, "mhc_match")}
     if p.locus is not None:
         reference_filters["gene"] = p.locus
     if reference_format == "labels":
@@ -440,12 +427,10 @@ def _cmd_precursor(a: argparse.Namespace) -> int:
         capture_col = None if a.no_unseen else (a.capture_col or "reference_id")
         label = f"VDJdb ({frame.height:,} records)"
     else:
-        sep = "," if a.samples[0].endswith(".csv") else "\t"
-        frame = pl.concat(
-            [pl.read_csv(s, separator=sep, infer_schema_length=0) for s in a.samples],
-            how="vertical_relaxed",
-        )
+        from ..io.airr import read_table
         from ..io.columns import junction_column
+
+        frame = pl.concat([read_table(sample) for sample in a.samples], how="vertical_relaxed")
         junction_col, group_col = junction_column(frame, a.junction_col), a.group_by
         chain_col, capture_col = a.chain_col, (None if a.no_unseen else a.capture_col)
         label = f"{len(a.samples)} file(s) ({frame.height:,} rows)"
@@ -573,31 +558,22 @@ def build_parser() -> argparse.ArgumentParser:
     # dest and default suppressed, as argparse's own version action does: the annotation
     # runner forwards the parsed namespace as scorer options, so an extra `version` key
     # there is rejected as an unknown option by every annotate invocation.
-    p.add_argument("--version", "-V", action=_VersionAction, nargs=0,
-                   dest=argparse.SUPPRESS, default=argparse.SUPPRESS,
+    p.add_argument("--version", "-V", action=_VersionAction, nargs=0, dest=argparse.SUPPRESS, default=argparse.SUPPRESS,
                    help="print vdjmatch, its pinned dependency stack and the reference tag")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND", title="Commands")
 
     up = sub.add_parser("update", help="fetch/cache the latest VDJdb release")
-    up.add_argument(
-        "--asset",
-        default="default",
-        choices=["slim", "full", "default", "primary", "legacy", "airr"],
-        help="reference asset (default: automatic selection with legacy fallback)",
-    )
+    up.add_argument("--asset", default="default", choices=_ASSETS,
+                    help="reference asset (default: automatic selection with legacy fallback)")
     up.add_argument("--cache", default=None, help="reference download directory")
     up.add_argument("--threads", type=int, default=0, help="native indexing threads (0 = automatic, all allocated physical cores)")
-    up.add_argument(
-        "--pin", default=None, help="pin a specific release tag (default: latest)"
-    )
-    up.add_argument(
-        "--force", action="store_true", help="re-download even if already cached"
-    )
+    up.add_argument("--pin", help="pin a specific release tag (default: latest)")
+    up.add_argument("--force", action="store_true", help="re-download even if already cached")
     up.set_defaults(func=_cmd_update)
 
     ix = sub.add_parser("index", help="publish a checksummed reference bundle with native indexes and profile tables")
     ix.add_argument("--vdjdb", help="custom reference table, archive or directory; otherwise fetch VDJdb")
-    ix.add_argument("--asset", default="default", choices=["slim", "full", "default", "primary", "legacy", "airr"])
+    ix.add_argument("--asset", default="default", choices=_ASSETS)
     ix.add_argument("--species", default=None, help="optional reference species filter")
     ix.add_argument("--threads", type=int, default=0, help="native indexing threads (0 = automatic, all allocated physical cores)")
     ix.add_argument("--cache", default=None, help="reference download directory")
@@ -611,88 +587,41 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=_EXAMPLES,
     )
     m.add_argument("samples", nargs="+", help="AIRR rearrangement sample file(s) (TSV)")
-    m.add_argument(
-        "-o",
-        "--output-prefix",
-        default="vdjmatch_out",
-        help="output path prefix; files are <prefix>.<sample>.{hits,calls,summary}.txt",
-    )
-    m.add_argument(
-        "--reference", "--vdjdb", dest="vdjdb", default=None,
-        help="custom reference path (default: fetch latest VDJdb release)"
-    )
+    m.add_argument("-o", "--output-prefix", default="vdjmatch_out",
+                   help="output path prefix; files are <prefix>.<sample>.{hits,calls,summary}.txt")
+    m.add_argument("--reference", "--vdjdb", dest="vdjdb",
+                   help="custom reference path (default: fetch latest VDJdb release)")
     m.add_argument("--reference-format", choices=["vdjdb", "labels"], default="vdjdb",
                    help="VDJdb-format reference or a simple labeled table (default: vdjdb)")
     m.add_argument("--locus", choices=["TRA", "TRB"], default=argparse.SUPPRESS,
                    help="single-chain reference locus and hint for queries without a locus column")
-    m.add_argument(
-        "--asset",
-        default="default",
-        choices=["slim", "full", "default", "primary", "legacy", "airr"],
-        help="reference asset (default: automatic selection with legacy fallback)",
-    )
+    m.add_argument("--asset", default="default", choices=_ASSETS,
+                   help="reference asset (default: automatic selection with legacy fallback)")
     m.add_argument("--cache", default=None, help="reference download directory")
-    m.add_argument(
-        "--input-format",
-        default="auto",
-        choices=["auto", "airr", "legacy", "custom"],
-        help="query sequence producer/convention; repertoire formats are detected by vdjtools",
-    )
-    m.add_argument(
-        "--sequence-convention",
-        default=None,
-        choices=["junction"],
-        help="explicitly declare anchor-inclusive sequence for ambiguous custom tables",
-    )
-    m.add_argument(
-        "--paired", action="store_true", help="read linked TRA/TRB cell rows"
-    )
-    m.add_argument("--search-mode", choices=["fixed", "ball"], default="fixed",
-                   help="fixed scope or five graded balls")
+    m.add_argument("--input-format", default="auto", choices=["auto", "airr", "legacy", "custom"],
+                   help="query sequence producer/convention; repertoire formats are detected by vdjtools")
+    m.add_argument("--sequence-convention", choices=["junction"],
+                   help="explicitly declare anchor-inclusive sequence for ambiguous custom tables")
+    m.add_argument("--paired", action="store_true", help="read linked TRA/TRB cell rows")
+    m.add_argument("--search-mode", choices=["fixed", "ball"], default="fixed", help="fixed scope or five graded balls")
     m.add_argument("--fresh-reference", action="store_true", help="build the reference index from raw input in memory; never read or write a prepared bundle")
     m.add_argument("--no-hit-table", action="store_true", help="omit the expanded observation hit export; retain candidate and call tables")
     m.add_argument("--link", default=None, help="cell linkage column for --paired")
     m.add_argument('--epitope-profiles', action='store_true',
-        help='pool MHC by epitope with its modal annotation; keep all valid tail labels')
-    m.add_argument(
-        "--pin", default=None, help="pin a specific VDJdb release tag (default: latest)"
-    )
-    m.add_argument(
-        "--config",
-        default=None,
-        help="JSON params file (see Params); explicit CLI flags below override its values",
-    )
-    m.add_argument(
-        "-v",
-        "--verbose",
-        action="store_true",
-        help="show native search stages and print per-sample time / queries-per-s / peak RSS",
-    )
-    for selector in (
-        "epitope",
-        "mhc_a",
-        "mhc_b",
-        "reference_id",
-        "exclude_reference_ids",
-        "evidence_type",
-    ):
-        m.add_argument(
-            "--" + selector.replace("_", "-"),
-            action="append",
-            help="reference selector (repeatable)",
-        )
-    m.add_argument(
-        "--mhc-match", choices=["exact", "compatible"], default="exact",
-        help="reference restriction matching at exact or compatible family/allele resolution",
-    )
-    m.add_argument(
-        "--control-species",
-        choices=["human", "mouse"],
-        help="background organism; required with --species any and calibration",
-    )
-    m.add_argument('--paired-marginals',action='store_true',
+                   help='pool MHC by epitope with its modal annotation; keep all valid tail labels')
+    m.add_argument("--pin", help="pin a specific VDJdb release tag (default: latest)")
+    m.add_argument("--config", help="JSON params file (see Params); explicit CLI flags below override its values")
+    m.add_argument("-v", "--verbose", action="store_true",
+                   help="show native search stages and print per-sample time / queries-per-s / peak RSS")
+    for selector in _SELECTORS:
+        m.add_argument("--" + selector.replace("_", "-"), action="append", help="reference selector (repeatable)")
+    m.add_argument("--mhc-match", choices=["exact", "compatible"], default="exact",
+                   help="reference restriction matching at exact or compatible family/allele resolution")
+    m.add_argument("--control-species", choices=["human", "mouse"],
+                   help="background organism; required with --species any and calibration")
+    m.add_argument('--paired-marginals', action='store_true',
                    help='opt-in paired scope/ball axes and linked-first marginal fallback; final selection is uncalibrated')
-    m.add_argument('--max-radius',type=int,choices=range(1,6),default=5,
+    m.add_argument('--max-radius', type=int, choices=range(1,6), default=5,
                    help='ball mode: maximum total substitutions/insertions/deletions per chain (default: 5)')
     m.add_argument("--control", action="append", metavar="LOCUS=TABLE",
                    help="fresh raw junction control per active locus (repeatable)")
@@ -701,72 +630,29 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--exclude-exact", action="store_true",
                    help="opt-in evaluation/record-reliability mode; ordinary queries retain exact hits")
     # --- params (overridable from --config; SUPPRESS default => only override JSON when passed) ---
-    m.add_argument(
-        "--species",
-        default=argparse.SUPPRESS,
-        help="species filter (default: HomoSapiens); any omits reference filtering",
-    )
-    m.add_argument(
-        "--scope",
-        default=argparse.SUPPRESS,
-        help="search budget as substitutions,insertions,deletions,total-edits (default: 1,0,0,1)",
-    )
-    m.add_argument(
-        "--score-matrix", "--matrix", dest="matrix",
-        default=argparse.SUPPRESS,
-        choices=["vdjam", "none"],
-        help="edit-search substitution matrix: vdjam or none (unit edits); --matrix is a compatibility alias",
-    )
-    m.add_argument(
-        "--min-score",
-        dest="min_score",
-        type=int,
-        default=argparse.SUPPRESS,
-        help="minimum VDJdb confidence score (default: 0)",
-    )
+    m.add_argument("--species", default=argparse.SUPPRESS,
+                   help="species filter (default: HomoSapiens); any omits reference filtering")
+    m.add_argument("--scope", default=argparse.SUPPRESS,
+                   help="search budget as substitutions,insertions,deletions,total-edits (default: 1,0,0,1)")
+    m.add_argument("--score-matrix", "--matrix", dest="matrix", default=argparse.SUPPRESS, choices=["vdjam", "none"],
+                   help="edit-search substitution matrix: vdjam or none (unit edits); --matrix is a compatibility alias")
+    m.add_argument("--min-score", type=int, default=argparse.SUPPRESS,
+                   help="minimum VDJdb confidence score (default: 0)")
     m.add_argument("--soft-v", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
                    help="weight single-chain and marginal hits by aligned CDR1/CDR2/HV4 BLOSUM62 similarity (default: enabled)")
-    m.add_argument(
-        "--match-v",
-        dest="match_v",
-        action="store_const",
-        const=True,
-        default=argparse.SUPPRESS,
-        help="require the V gene to match as well as the CDR3",
-    )
-    m.add_argument(
-        "--match-j",
-        dest="match_j",
-        action="store_const",
-        const=True,
-        default=argparse.SUPPRESS,
-        help="require the J gene to match as well as the CDR3",
-    )
+    m.add_argument("--match-v", action="store_const", const=True, default=argparse.SUPPRESS,
+                   help="require the V gene to match as well as the CDR3")
+    m.add_argument("--match-j", action="store_const", const=True, default=argparse.SUPPRESS,
+                   help="require the J gene to match as well as the CDR3")
     calibration = m.add_mutually_exclusive_group()
-    calibration.add_argument("--evalue", dest="evalue", action="store_const", const=True,
-                             default=argparse.SUPPRESS, help="request control-calibrated E-values (opt-in for labeled references)")
-    calibration.add_argument(
-        "--no-evalue",
-        dest="evalue",
-        action="store_const",
-        const=False,
-        default=argparse.SUPPRESS,
-        help="skip the control-calibrated E-value",
-    )
-    m.add_argument(
-        "--no-align",
-        dest="align",
-        action="store_const",
-        const=False,
-        default=argparse.SUPPRESS,
-        help="skip the per-hit CIGAR/alignment output",
-    )
-    m.add_argument(
-        "--threads",
-        type=int,
-        default=argparse.SUPPRESS,
-        help="native search threads (default: 0 = automatic, all allocated physical cores)",
-    )
+    calibration.add_argument("--evalue", action="store_const", const=True, default=argparse.SUPPRESS,
+                             help="request control-calibrated E-values (opt-in for labeled references)")
+    calibration.add_argument("--no-evalue", dest="evalue", action="store_const", const=False, default=argparse.SUPPRESS,
+                             help="skip the control-calibrated E-value")
+    m.add_argument("--no-align", dest="align", action="store_const", const=False, default=argparse.SUPPRESS,
+                   help="skip the per-hit CIGAR/alignment output")
+    m.add_argument("--threads", type=int, default=argparse.SUPPRESS,
+                   help="native search threads (default: 0 = automatic, all allocated physical cores)")
     m.set_defaults(func=_cmd_match)
 
     pc = sub.add_parser(
@@ -775,110 +661,37 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=_PRECURSOR_EPILOG,
     )
-    pc.add_argument(
-        "samples", nargs="*", help="TCR table(s) (TSV/CSV); omit with --vdjdb"
-    )
-    pc.add_argument(
-        "--vdjdb", action="store_true", help="score VDJdb itself instead of a file"
-    )
-    pc.add_argument(
-        "--table", default=None, help="custom VDJdb table path (default: fetch latest)"
-    )
+    pc.add_argument("samples", nargs="*", help="TCR table(s) (TSV/CSV); omit with --vdjdb")
+    pc.add_argument("--vdjdb", action="store_true", help="score VDJdb itself instead of a file")
+    pc.add_argument("--table", help="custom VDJdb table path (default: fetch latest)")
     pc.add_argument("--pin", default=None, help="pin a specific VDJdb release tag")
-    pc.add_argument(
-        "--species", default="HomoSapiens", help="VDJdb species (default: HomoSapiens)"
-    )
-    pc.add_argument(
-        "--mhc-class",
-        dest="mhc_class",
-        default=None,
-        choices=["MHCI", "MHCII"],
-        help="restrict VDJdb to one MHC class",
-    )
-    pc.add_argument(
-        "-o", "--output", default="vdjmatch_precursor.txt", help="output TSV path"
-    )
+    pc.add_argument("--species", default="HomoSapiens", help="VDJdb species (default: HomoSapiens)")
+    pc.add_argument("--mhc-class", choices=["MHCI", "MHCII"], help="restrict VDJdb to one MHC class")
+    pc.add_argument("-o", "--output", default="vdjmatch_precursor.txt", help="output TSV path")
     # --- input columns ---
-    pc.add_argument(
-        "--junction-col",
-        dest="junction_col",
-        default="junction_aa",
-        help="full junction (default: junction_aa, then anchored cdr3_aa or cdr3)",
-    )
-    pc.add_argument(
-        "--group-by",
-        dest="group_by",
-        default=None,
-        help="column to group by, one row of output per group (e.g. epitope)",
-    )
-    pc.add_argument(
-        "--chain-col",
-        dest="chain_col",
-        default=None,
-        help="locus column; each chain is scored with its own model",
-    )
-    pc.add_argument(
-        "--capture-col",
-        dest="capture_col",
-        default=None,
-        help="capture-unit column for the unseen-species fields (e.g. reference_id)",
-    )
-    pc.add_argument(
-        "--no-unseen",
-        dest="no_unseen",
-        action="store_true",
-        help="skip the Horvitz-Thompson unseen-species estimate",
-    )
+    pc.add_argument("--junction-col", default="junction_aa",
+                    help="full junction (default: junction_aa, then anchored cdr3_aa or cdr3)")
+    pc.add_argument("--group-by", help="column to group by, one row of output per group (e.g. epitope)")
+    pc.add_argument("--chain-col", help="locus column; each chain is scored with its own model")
+    pc.add_argument("--capture-col", help="capture-unit column for the unseen-species fields (e.g. reference_id)")
+    pc.add_argument("--no-unseen", action="store_true", help="skip the Horvitz-Thompson unseen-species estimate")
     # --- model + estimator ---
-    pc.add_argument(
-        "--locus", default="TRB", help="model locus when --chain-col is absent"
-    )
-    pc.add_argument(
-        "--source", default="olga", help="recombination model set (default: olga, the frozen human olga-legacy alias)"
-    )
-    pc.add_argument(
-        "--organism", default="human", help="model organism (mouse: --source arda)"
-    )
-    pc.add_argument(
-        "-r",
-        "--radius",
-        type=int,
-        default=1,
-        help="neighbourhood radius in substitutions (default: 1, part of the estimator)",
-    )
-    pc.add_argument(
-        "--alpha",
-        type=float,
-        default=0.1,
-        help="cognacy retention per edit (default: 0.1, Mayer & Callan 2023)",
-    )
-    pc.add_argument(
-        "--q",
-        type=float,
-        default=1.0,
-        help="selection constant; 1 = uncalibrated raw mass (ALICE's TRB value: 9.41)",
-    )
-    pc.add_argument(
-        "--min-junctions",
-        dest="min_junctions",
-        type=int,
-        default=1,
-        help="skip groups with fewer distinct junctions",
-    )
+    pc.add_argument("--locus", default="TRB", help="model locus when --chain-col is absent")
+    pc.add_argument("--source", default="olga",
+                    help="recombination model set (default: olga, the frozen human olga-legacy alias)")
+    pc.add_argument("--organism", default="human", help="model organism (mouse: --source arda)")
+    pc.add_argument("-r", "--radius", type=int, default=1,
+                    help="neighbourhood radius in substitutions (default: 1, part of the estimator)")
+    pc.add_argument("--alpha", type=float, default=0.1,
+                    help="cognacy retention per edit (default: 0.1, Mayer & Callan 2023)")
+    pc.add_argument("--q", type=float, default=1.0,
+                    help="selection constant; 1 = uncalibrated raw mass (ALICE's TRB value: 9.41)")
+    pc.add_argument("--min-junctions", type=int, default=1, help="skip groups with fewer distinct junctions")
     # --- absolute numbers ---
-    pc.add_argument(
-        "--n-cells",
-        dest="n_cells",
-        type=float,
-        default=1e11,
-        help="total T cells, for the expected precursor count (default: 1e11)",
-    )
-    pc.add_argument(
-        "--compartment",
-        type=float,
-        default=1.0,
-        help="fraction of the pool the restriction addresses (e.g. 0.3 for CD8)",
-    )
+    pc.add_argument("--n-cells", type=float, default=1e11,
+                    help="total T cells, for the expected precursor count (default: 1e11)")
+    pc.add_argument("--compartment", type=float, default=1.0,
+                    help="fraction of the pool the restriction addresses (e.g. 0.3 for CD8)")
     pc.add_argument(
         "--n-eff",
         dest="n_eff",
@@ -893,24 +706,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="depth selection factor for the occupancy counts: a float, or 'auto' for "
         "the measured per-chain values (TRB 4.62, TRA 1.07)",
     )
-    pc.add_argument(
-        "--threads", type=int, default=0, help="worker threads (0 = automatic, all allocated physical cores)"
-    )
-    pc.add_argument(
-        "-v", "--verbose", action="store_true", help="per-group progress bar"
-    )
+    pc.add_argument("--threads", type=int, default=0,
+                    help="worker threads (0 = automatic, all allocated physical cores)")
+    pc.add_argument("-v", "--verbose", action="store_true", help="per-group progress bar")
     pc.set_defaults(func=_cmd_precursor)
 
-    from .first_hit import register
+    from . import first_hit, database, search, neighbours
 
-    register(sub)
-    from .database import register as register_database
-    register_database(sub)
-    from .search import register as register_search
+    for command in (first_hit, database, search, neighbours):
+        command.register(sub)
 
-    register_search(sub)
-    from .neighbours import register as register_neighbours
-    register_neighbours(sub)
     annotation = sub.add_parser("annotate", help="VDJmatch peptide–MHC annotation")
     annotation.add_argument("sample", nargs="?", help="AIRR junction table or directory of tables")
     annotation.add_argument("--vdjdb", help="local VDJdb release or labelled receptor table (default: pinned release)")
@@ -945,70 +750,23 @@ def build_parser() -> argparse.ArgumentParser:
     annotation.add_argument('--fpr', type=float, default=.01,
                             help='any-call false-positive rate with --score-null-dir (default: 0.01)')
     annotation.set_defaults(func=_cmd_annotate)
-    from .dist import register as register_dist
-    register_dist(sub)
-    from .cohort import register as register_cohort
-    register_cohort(sub)
-    from .cluster import register as register_cluster
-    register_cluster(sub)
-    from .evalue import register as register_evalue
-    register_evalue(sub)
-    from .matrix_scale import register as register_matrix_scale
-    register_matrix_scale(sub)
-    from .pgen import register as register_pgen
-    register_pgen(sub)
-    from .calibration import register as register_calibration
-    register_calibration(sub)
-    from .ordered_calls import register as register_ordered_calls
-    register_ordered_calls(sub)
-    from .reference_calls import register as register_reference_calls
-    register_reference_calls(sub)
-    from .reference_confusion import register as register_reference_confusion
-    register_reference_confusion(sub)
-    from .reference_profiles import register as register_reference_profiles
-    register_reference_profiles(sub)
-    from .reference_rule_scores import register as register_reference_rule_scores
-    register_reference_rule_scores(sub)
-    from .paired_labels import register as register_paired_labels
-    register_paired_labels(sub)
-    from .paired_score import register as register_paired_score
-    register_paired_score(sub)
-    from .paired_order import register as register_paired_order
-    register_paired_order(sub)
-    from .graph_noise import register as register_graph_noise
-    register_graph_noise(sub)
-    from .radius import register as register_radius
-    register_radius(sub)
-    from .support import register as register_support
-    register_support(sub)
-    from .structure import register as register_structure
-    register_structure(sub)
-    from .coverage import register as register_coverage
-    register_coverage(sub)
-    from .diagnostics import register as register_diagnostics
-    register_diagnostics(sub)
-    from .control_model import register as register_control_model
-    register_control_model(sub)
-    from .competitive import register as register_competitive
-    register_competitive(sub)
-    from .score import register as register_score
-    register_score(sub)
-    from .blast import register as register_blast
-    register_blast(sub)
-    from .background import register as register_background
-    register_background(sub)
-    from .reference_pairing import register as register_reference_pairing
-    register_reference_pairing(sub)
-    from .reference_density import register as register_reference_density
-    register_reference_density(sub)
-    from .bet import register as register_bet
-    register_bet(sub)
-    from .repertoire_tcrnet import register as register_repertoire_tcrnet
-    register_repertoire_tcrnet(sub)
-    from .repertoire_exact import register as register_repertoire_exact
-    register_repertoire_exact(sub)
-    from .repertoire_report import register as register_repertoire_report
-    register_repertoire_report(sub)
+    from . import (
+        dist, cohort, cluster, evalue, matrix_scale, pgen, calibration as calibration_cli,
+        ordered_calls, reference_calls, reference_confusion, reference_profiles,
+        reference_rule_scores, paired_labels, paired_score, paired_order, graph_noise,
+        radius, support, structure, coverage, diagnostics, control_model, competitive,
+        score, blast, background, reference_pairing, reference_density, bet,
+        repertoire_tcrnet, repertoire_exact, repertoire_report,
+    )
+    for command in (
+        dist, cohort, cluster, evalue, matrix_scale, pgen, calibration_cli,
+        ordered_calls, reference_calls, reference_confusion, reference_profiles,
+        reference_rule_scores, paired_labels, paired_score, paired_order, graph_noise,
+        radius, support, structure, coverage, diagnostics, control_model, competitive,
+        score, blast, background, reference_pairing, reference_density, bet,
+        repertoire_tcrnet, repertoire_exact, repertoire_report,
+    ):
+        command.register(sub)
 
     primary = ("update", "annotate", "score", "dist", "match", "cluster")
     entries = {item.dest: item for item in sub._choices_actions}

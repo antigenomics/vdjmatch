@@ -7,7 +7,7 @@ from ..runner.paired_input import _paired_input
 
 from . import cpu_budget
 
-from ..reference import VDJDB_SPECIES
+from ..reference import SPECIES_ALIASES, VDJDB_SPECIES, mark_valid_junctions
 
 def _grouped_detailed_eligible(a,kernel,selection_only,groups,references):
     """Keep advanced radius/rank and null-label diagnostics on their existing route."""
@@ -121,7 +121,6 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
                                   distance_units, distance_cutoff, _substitution_costs, geometry_source_sha256)
     from ..evalue.control import _organism
     start=time.perf_counter()
-    j_geometry=False
     kernel=a.neighbour_weighting=='kernel'
     selection_only=getattr(a,'selection_only',False)
     rules_only=getattr(a,'rules_only',False)
@@ -249,7 +248,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         raise ValueError('--control is required only for --background real or generative')
     if a.position_weighting in ('significance','ndn','retention') and (not a.background or a.junction_ends!='trim32'):
         raise ValueError('full positional weighting requires --background and excludes an additional trim3')
-    raw=read_table(a.sample)
+    original_rows = raw = read_table(a.sample)
     if 'query_id' not in raw.columns:raw=raw.with_row_index('query_id')
     if raw['query_id'].null_count() or raw['query_id'].n_unique()!=raw.height:
         raise ValueError('query_id must be non-null and unique')
@@ -266,15 +265,16 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         raise ValueError('run-local V tables must match the requested species and geometry')
     model=v_loop_distances['model']
     if paired:
-        pair_rows,ingestion=_paired_input(a.sample,raw,model,organism,resolved_v_nearest=resolved_v_nearest)
+        pair_rows,ingestion=_paired_input(raw, model, organism, resolved_v_nearest=resolved_v_nearest)
         q=pair_rows.filter(pl.col('available'))
         metadata=pair_rows.select('query_id',*[c for c in ['species',*PMHC] if c in pair_rows.columns])
     else:
-        data,ingestion=io.read_rearrangement(a.sample,source='airr',valid_aa=False,return_report=True)
+        data,ingestion=io.read_rearrangement(a.sample,raw=original_rows,source='airr',valid_aa=False,return_report=True)
         data=data.with_columns(pl.when(pl.col('locus').is_null() | (pl.col('locus').str.strip_chars()==''))
             .then(pl.lit(a.locus)).otherwise(pl.col('locus')).alias('locus'))
         _,q=_prepare(data.rename({"cdr3": "junction_aa"}))
         metadata=raw
+    del original_rows
     reference_provenance = db.provenance(a.vdjdb)
     reference_species=VDJDB_SPECIES[organism]
     def reference_selection(**filters):
@@ -286,58 +286,42 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
               mhc_a=None if kernel else a.mhc_a,mhc_b=None if kernel else a.mhc_b,mhc_match=a.mhc_match)
     original=r.height
     if a.reference_population=='all-valid':
-        r=r.with_columns(pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False).alias('reference_valid'))
+        r = mark_valid_junctions(r)
     if missing_withheld:=set(a.withhold_epitope or [])-set(r.filter(pl.col('reference_valid'))['epitope']):
         raise ValueError('withheld epitopes absent from valid species reference: '+', '.join(sorted(missing_withheld)))
     withheld_records=r.filter(pl.col('epitope').is_in(a.withhold_epitope or [])).height
-    allowed=[v for v,m in model.items() if m['locus']==a.locus]
-    def prepare(frame):
-        alleles, imputed = impute_reference_v_alleles(frame['v'], model, locus=a.locus, junctions=frame['cdr3'], species=organism)
-        # Imputation shares geometry, but must not merge distinct original keys.
-        return frame.with_columns(alleles.alias('_allele'), imputed).with_columns(
-            pl.when(pl.col('v_geometry_imputed')).then(pl.struct('v').struct.json_encode())
-                .otherwise(pl.col('_allele')).alias('_v_key')).filter(
-                pl.col('_allele').is_in(allowed)&(pl.col('cdr3').str.len_chars()>=minimum_length))
+    from ..match.v_loop_model import with_v_keys
+
+    def prepare(frame, locus, suffix=""):
+        sequence = suffix or "cdr3"
+        tag = "_" + suffix if suffix else ""
+        frame = with_v_keys(frame, model, organism, locus, seq=sequence, v="v" + tag,
+                            allele="_allele" + tag, flag="v_geometry_imputed" + tag, key="_v_key" + tag)
+        return frame.filter(pl.col("_allele" + tag).is_not_null(), pl.col(sequence).str.len_chars() >= minimum_length)
+
     if paired:
         from ..evalue.paired import build_paired_ref
-        r=build_paired_ref(r)
-        paired_observations=r.height
-        for suffix,locus in [('alpha','TRA'),('beta','TRB')]:
-            allowed_chain=[v for v,m in model.items() if m['locus']==locus]
-            alleles, imputed = impute_reference_v_alleles(r['v_'+suffix], model, locus=locus, junctions=r[suffix], species=organism)
-            r=r.with_columns(alleles.alias('_allele_'+suffix), imputed.alias('v_geometry_imputed_'+suffix)).with_columns(
-                pl.when(pl.col('v_geometry_imputed_'+suffix)).then(pl.struct(pl.col('v_'+suffix).alias('v')).struct.json_encode())
-                    .otherwise(pl.col('_allele_'+suffix)).alias('_v_key_'+suffix)).filter(
-                    pl.col('_allele_'+suffix).is_in(allowed_chain) & (pl.col(suffix).str.len_chars()>=minimum_length))
-        search_keys=['alpha','beta','_allele_alpha','_allele_beta','_v_key_alpha','_v_key_beta']
-        if j_geometry:
-            for column in ('j_alpha','j_beta'):
-                r=r.with_columns(pl.col(column).fill_null('').str.split('*').list.first())
-            for column in ('ja','jb'):
-                q=q.with_columns(pl.col(column).fill_null('').str.split('*').list.first())
-            search_keys += ['j_alpha','j_beta']
-        r=r.unique(subset=[*search_keys,*PMHC,*(['j_alpha','j_beta'] if not j_geometry and (a.position_weighting in ('ndn','retention') or a.conditional_j) else [])],maintain_order=True)
+        r = build_paired_ref(r)
+        paired_observations = r.height
+        r = prepare(prepare(r, "TRA", "alpha"), "TRB", "beta")
+        search_keys = ["alpha", "beta", "_allele_alpha", "_allele_beta", "_v_key_alpha", "_v_key_beta"]
     else:
-        q=prepare(q.filter(pl.col('locus')==a.locus))
-        r=prepare(r.filter(pl.col('reference_valid')))
-        search_keys=['cdr3','_allele','_v_key']
-        if j_geometry:
-            q=q.with_columns(pl.col('j').fill_null('').str.split('*').list.first())
-            r=r.with_columns(pl.col('j').fill_null('').str.split('*').list.first())
-            search_keys += ['j']
-        r=r.unique(subset=[*search_keys,*PMHC,*(['j'] if not j_geometry and (a.position_weighting in ('ndn','retention') or a.conditional_j) else [])],maintain_order=True)
-    if not paired and 'species' in metadata.columns:
-        aliases=['human','homosapiens','homo sapiens'] if organism=='human' else ['mouse','musmusculus','mus musculus']
-        q=q.join(metadata.filter(pl.col('species').str.strip_chars().str.to_lowercase().is_in(aliases)).select('query_id'),on='query_id',how='semi')
+        q = prepare(q.filter(pl.col("locus") == a.locus), a.locus)
+        r = prepare(r.filter(pl.col("reference_valid")), a.locus)
+        search_keys = ["cdr3", "_allele", "_v_key"]
+    membership = [*search_keys, *PMHC]
+    if a.position_weighting in ("ndn", "retention") or a.conditional_j:
+        membership.extend(["j_alpha", "j_beta"] if paired else ["j"])
+    r = r.unique(subset=membership, maintain_order=True)
+    if (not paired or a.all_targets) and "species" in metadata.columns:
+        species_ok = pl.col("species").str.strip_chars().str.to_lowercase().is_in(SPECIES_ALIASES[organism])
+        q = q.join(metadata.filter(species_ok).select("query_id"), on="query_id", how="semi")
     if a.targets_from_sample:
         if a.epitope or a.mhc_a or a.mhc_b:
             raise ValueError('--targets-from-sample cannot be combined with explicit target selectors')
         from ..aggregate.assayed_targets import assayed_targets
         groups=assayed_targets(q.drop([c for c in ['species',*PMHC] if c in q.columns]),metadata,r,a.species)
     elif a.all_targets:
-        if 'species' in metadata.columns:
-            aliases=['human','homosapiens','homo sapiens'] if organism=='human' else ['mouse','musmusculus','mus musculus']
-            q=q.join(metadata.filter(pl.col('species').str.strip_chars().str.to_lowercase().is_in(aliases)).select('query_id'),on='query_id',how='semi')
         groups=[(dict(zip(PMHC,key)),q,part) for key,part in r.group_by(PMHC,maintain_order=True)]
     elif kernel:
         selected=reference_selection(species=reference_species,gene=None if paired else a.locus,
@@ -435,8 +419,6 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
             from ..evalue.kernel import ladder_cutoffs,kernel_ladder
             kernel_cutoffs=ladder_cutoffs(matrix_scale,radius_factor=a.radius/matrix_scale)
         query_keys=['cdr3a','cdr3b','_allelea','_alleleb','_v_keya','_v_keyb'] if paired else ['cdr3','_allele','_v_key']
-        if j_geometry:
-            query_keys += ['ja','jb'] if paired else ['j']
         options=dict(species=organism,threads=a.threads,ctrim=ctrim,
                      position_weighting=a.position_weighting,exclude_exact=a.exclude_exact,linear_mass=linear,v_loop_weight=a.v_loop_weight,alphabet=a.alphabet,stem_depth=a.stem_depth,stem_weight=a.stem_weight,matrix=a.distance_matrix,v_loop_distances=v_loop_distances)
         def boundaries(sequences,genes):
@@ -553,7 +535,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
                 'shared_key_policy':'other epitope annotations retained; no arbitrary label selection',
                 'observation_unit':('distinct linked full alpha/beta junctions + resolved V alleles' if paired else
                                     'distinct full junction + resolved V allele')+
-                                    (' + literal J families' if j_geometry else '')+'; no abundance weights',
+                                    '; no abundance weights',
                 'search_keys':search_keys,
                 'restriction':'same species/locus; other epitopes may have other MHC restrictions'}
         grouped_kernel=(selection_only and kernel and a.background=='vdjdb-other' and
@@ -587,21 +569,9 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
             if a.all_targets and not groups:
                 selection_dispositions=dict.fromkeys(q['query_id'],'no_reference')
             groups.sort(key=lambda group: group[0]['epitope'] or '')
-        if grouped_kernel:
+        if grouped_kernel or grouped_detailed:
             from ..evalue.kernel import grouped_kernel_selection
-            count_start=time.perf_counter()
-            selection_state,selection_hit_ids=grouped_kernel_selection(q,r,groups,
-                query_keys=query_keys,search_keys=search_keys,paired=paired,
-                cutoffs=kernel_cutoffs,radius=a.radius,kernel_scale=22.5*matrix_scale,
-                scorer=a.kernel_scorer,assayed=a.targets_from_sample,
-                progress=getattr(a,'verbose',False),
-                **{k:v for k,v in options.items() if k!='linear_mass'})
-            background_costs['native_count_batches']+=time.perf_counter()-count_start
-            background_provenance['reduction']='one grouped reference traversal; whole search-key counts minus keys exclusive to target peptide; shared-label keys retained'
-        if grouped_detailed:
-            from ..evalue.kernel import grouped_kernel_enrichment,grouped_kernel_selection
-            count_start=time.perf_counter()
-            detailed=(grouped_kernel_selection if evidence_only else grouped_kernel_enrichment)
+            count_start = time.perf_counter()
             stream=None
             if stream_evidence:
                 import gzip
@@ -620,25 +590,26 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
                 streamed_selections.append(selected.select('query_id','selected_epitope','kernel_score',
                     'kernel_competing_score','tied_peptides','exact_peptides'))
             try:
-                result=detailed(q,r,groups,query_keys=query_keys,search_keys=search_keys,
-                    paired=paired,cutoffs=kernel_cutoffs,radius=a.radius,kernel_scale=22.5*matrix_scale,
-                    scorer=a.kernel_scorer,assayed=a.targets_from_sample,
-                    progress=getattr(a,'verbose',False),
-                    **({'_detailed':True,'_return_hits':True} if evidence_only else {}),
-                    **({'_consume':consume_evidence} if stream_evidence else {}),
-                    **{k:v for k,v in options.items() if k!='linear_mass'})
+                rows, hit_ids = grouped_kernel_selection(q, r, groups, query_keys=query_keys,
+                    search_keys=search_keys, paired=paired, cutoffs=kernel_cutoffs,
+                    radius=a.radius, kernel_scale=22.5*matrix_scale, scorer=a.kernel_scorer,
+                    assayed=a.targets_from_sample, progress=getattr(a, "verbose", False),
+                    _detailed=grouped_detailed, _return_hits=evidence_only,
+                    _consume=consume_evidence if stream_evidence else None,
+                    **{k: v for k, v in options.items() if k != "linear_mass"})
             finally:
-                if stream is not None:stream.close()
-            if evidence_only:
-                evidence,selection_hit_ids=result
-            else:
-                evidence=result
-            if evidence is not None:
-                enrichment_rows.append(evidence)
+                if stream is not None:
+                    stream.close()
+            if grouped_kernel or evidence_only:
+                selection_hit_ids = hit_ids
+            if grouped_kernel:
+                selection_state = rows
+            elif rows is not None:
+                enrichment_rows.append(rows)
             background_costs['native_count_batches']+=time.perf_counter()-count_start
             background_provenance['reduction']='one grouped reference traversal; whole search-key counts minus keys exclusive to target peptide; shared-label keys retained'
         population_queries=(q.select(query_keys).unique(maintain_order=True)
-                            if kernel and not a.targets_from_sample else None)
+                            if kernel and not (grouped_kernel or grouped_detailed or a.targets_from_sample) else None)
         for task,part,reference_part in ([] if rules_only or grouped_kernel or grouped_detailed else groups):
             radius=target_radii[tuple(task[c] for c in PMHC)] if a.reference_radius else a.radius
             unique=(population_queries if population_queries is not None else
@@ -881,9 +852,10 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
     else:
         status=raw.select([c for c in ('query_id','sequence_id') if c in raw.columns]).join(q.select('query_id').with_columns(pl.lit(True).alias('available')),on='query_id',how='left',maintain_order='left',validate='1:1')
     if not paired:
-        v_column=io.columns._resolve(raw).get('v')
-        raw_calls=raw[v_column] if v_column else pl.Series([None]*raw.height,dtype=pl.String)
-        alleles, imputed = impute_reference_v_alleles(raw_calls, model, locus=a.locus, junctions=raw[io.columns._resolve(raw)['cdr3']], species=organism)
+        fields = io.columns._resolve(raw)
+        raw_calls = raw[fields["v"]] if "v" in fields else pl.repeat(None, raw.height, dtype=pl.String, eager=True)
+        alleles, imputed = impute_reference_v_alleles(raw_calls, model, locus=a.locus,
+                                                       junctions=raw[fields["cdr3"]], species=organism)
         status=status.with_columns(raw_calls.alias('v_call'),
             alleles.alias('resolved_v_allele'), imputed)
     status=status.with_columns(pl.col('available').fill_null(False))
@@ -891,7 +863,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         valid_target_ids=set(dispositions)
         hit_ids=selection_hit_ids if selection_only or evidence_only else rules_hit_ids if rules_only else set(out['query_id'])
         species_ids=set(raw.filter(pl.col('species').str.strip_chars().str.to_lowercase().is_in(
-            ['human','homosapiens','homo sapiens'] if organism=='human' else ['mouse','musmusculus','mus musculus']))['query_id']) if 'species' in raw.columns else set(raw['query_id'])
+            SPECIES_ALIASES[organism]))['query_id']) if 'species' in raw.columns else set(raw['query_id'])
         status=status.with_columns(pl.Series('status',[
             'unselected_species' if query_id not in species_ids else
             'invalid_query_or_gene' if query_id not in valid_target_ids else

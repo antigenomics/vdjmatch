@@ -235,25 +235,30 @@ REARRANGEMENT_MODELS = {('human', 'TRA'): ('TRA', 'human'), ('human', 'TRB'): ('
                         ('mouse', 'TRA'): ('TRA', 'mouse'), ('mouse', 'TRB'): ('TRB', 'mouse')}
 
 
+def rearrangement_model(name):
+    """Load the bundled vdjtools model shared by scoring and matrix export."""
+    parts = name[len(REARRANGEMENT_PREFIX):].split('-')
+    bundled = REARRANGEMENT_MODELS.get(tuple(parts)) if len(parts) == 2 else None
+    if bundled is None:
+        raise ValueError(f'unknown rearrangement model {name} must name one of '
+                         + ', '.join(f'{REARRANGEMENT_PREFIX}{s}-{l}'
+                                     for s, l in sorted(REARRANGEMENT_MODELS)))
+    from vdjtools.model import load_bundled
+    return load_bundled(bundled[0], organism=bundled[1])
+
+
 def _rearrangement_costs(name):
     """Costs for a ``rearrangement-<species>-<locus>`` matrix name, or None."""
     import numpy as np
 
     if not isinstance(name, str) or not name.startswith(REARRANGEMENT_PREFIX):
         return None
-    parts = name[len(REARRANGEMENT_PREFIX):].split('-')
-    bundled = REARRANGEMENT_MODELS.get(tuple(parts)) if len(parts) == 2 else None
-    if bundled is None:
-        raise ValueError(f'{name} must name one of '
-                         + ', '.join(f'{REARRANGEMENT_PREFIX}{s}-{l}'
-                                     for s, l in sorted(REARRANGEMENT_MODELS)))
-    from vdjtools.model import load_bundled
     from seqtree import amino_acids
     from .rearrangement import RESOLVED_SCALE, STANDARD, cost_table
     # Scored at the resolved scale, not the half-bit printing unit, so this table is not
     # tying a fifth of its residue pairs; and padded with the ceiling, like the empirical
     # table, so a symbol no junction contains can never set the geometry's distance unit.
-    table = cost_table(load_bundled(bundled[0], organism=bundled[1]), scale=RESOLVED_SCALE)
+    table = cost_table(rearrangement_model(name), scale=RESOLVED_SCALE)
     symbols = amino_acids()
     costs = np.full((len(symbols), len(symbols)), int(table.max()), dtype=np.int32)
     index = [symbols.index(a) for a in STANDARD]

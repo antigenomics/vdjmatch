@@ -73,7 +73,7 @@ Compare exact-hit policies
 This runs the same VDJmatch scorer with ordinary exact-hit retention and with
 ``--exclude-exact``. It writes ``exact-retained.selection.tsv`` and
 ``exact-excluded.selection.tsv``. The reference stays fixed. The notebook
-compares the rankings and dispositions on the same synthetic queries.
+compares the selected targets and scores on the same synthetic queries.
 
 * :doc:`Read the rendered notebook <notebooks/comparison>`
 * :download:`Notebook source <../examples/comparison.ipynb>` · :download:`Shell script <../examples/compare.sh>`
@@ -176,9 +176,8 @@ divides the reads in the included clonotypes by all eligible TRB reads
 from that replicate. Fractions are blank for replicates with zero eligible
 reads. Raw identities and detailed outputs stay private.
 
-The :doc:`notebooks` gallery covers ROC/PR and true/false positives,
-vaccination-repertoire neighbourhood evidence, and precursor-frequency estimates. Its setup
-section lists the required local mirrors. See :doc:`performance` for measured
+The :doc:`notebooks` gallery covers receptor annotation, exact-hit eligibility,
+clustering and repertoire reporting. See :doc:`performance` for measured
 workload sizes, runtime and memory.
 
 Execution notes

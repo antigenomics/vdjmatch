@@ -592,3 +592,17 @@ def test_panel_abundances_preserve_source_clones_and_deduplicate_panel_keys():
     assert out['matched_reads'].to_list()==[4,0]
     assert sorted(out['matched_abundances'][0].to_list())==[1,1,2]
     assert out['matched_abundances'][1].to_list()==[]
+
+
+def test_enrichment_metadata_preserves_ids_and_validates_paths(tmp_path):
+    from vdjmatch.cli import repertoire_inputs
+
+    manifest = tmp_path / "manifest.tsv"
+    manifest.write_text("#sample_id\tpath\tbatch\n001\ta.tsv\tX\n1\tb.tsv\tY\n")
+    _, frame, paths = repertoire_inputs(manifest, ["batch"])
+    assert frame["sample_id"].to_list() == ["001", "1"]
+    assert paths == [tmp_path / "a.tsv", tmp_path / "b.tsv"]
+    for row, error in [("s\ta.tsv\tNaN", "missing"), ("s\t./a.tsv\tY", "once")]:
+        manifest.write_text("sample_id\tpath\tbatch\ns1\ta.tsv\tX\n" + row + "\n")
+        with pytest.raises(ValueError, match=error):
+            repertoire_inputs(manifest, ["batch"])

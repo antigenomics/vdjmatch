@@ -42,11 +42,11 @@ def register(subparsers):
     return parser
 
 
-def _sequences(path, column, role):
+def _sequences(path, column, role, *, key_column=None):
     import polars as pl
     from ..io.airr import read_table
 
-    from ..io.columns import junction_column
+    from ..io.columns import AA_PATTERN, junction_column
 
     frame = read_table(path)
     column = junction_column(frame, column)
@@ -54,13 +54,17 @@ def _sequences(path, column, role):
         raise ValueError(f"{role} is missing sequence column {column!r}")
     sequences = frame[column].cast(pl.String)
     null = sequences.null_count()
-    invalid = int((~sequences.str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$")).sum())
+    invalid = int((~sequences.str.contains(AA_PATTERN)).sum())
     if null or invalid:
         raise ValueError(
             f"{role} has {null + invalid} invalid amino-acid rows: "
             f"{null} null, {invalid} empty/nonstandard; {len(sequences)} total rows"
         )
-    return sequences
+    if not key_column:
+        return sequences
+    if key_column not in frame.columns or frame[key_column].null_count():
+        raise ValueError(f"{role} requires non-null {key_column!r} keys")
+    return sequences, frame[key_column].cast(pl.String).to_list()
 
 
 def _positional_scores(queries, references, pairs, matrix):
@@ -131,20 +135,13 @@ def main(args):
     from ..match.scoring import DEFAULT_SCALE, load_vdjam
 
     reference_col = args.reference_sequence_col or args.sequence_col
-    queries = _sequences(args.query, args.sequence_col, "query")
-    references = _sequences(args.reference, reference_col, "reference")
     key_column = getattr(args, "same_key_col", None)
+    queries = _sequences(args.query, args.sequence_col, "query", key_column=key_column)
+    references = _sequences(args.reference, reference_col, "reference", key_column=key_column)
     query_keys = reference_keys = None
     if key_column:
-        from ..io.airr import read_table
-
-        keys = []
-        for path, role in ((args.query, "query"), (args.reference, "reference")):
-            table = read_table(path)
-            if key_column not in table.columns or table[key_column].null_count():
-                raise ValueError(f"{role} requires non-null {key_column!r} keys")
-            keys.append(table[key_column].cast(pl.String).to_list())
-        query_keys, reference_keys = keys
+        queries, query_keys = queries
+        references, reference_keys = references
     positional = getattr(args, "position_significance", False)
     _, ins, dels, _ = parse_scope(args.scope)
     if positional and (args.engine != "seqtm" or ins or dels or args.matrix == "none"):

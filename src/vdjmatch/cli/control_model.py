@@ -87,6 +87,8 @@ def load_control_model(directory, raw_path, *, species, locus, modes):
     from zipfile import ZipFile
     import numpy as np
     import polars as pl
+    from ..io.airr import read_table
+    from ..io.columns import AA_PATTERN
     from ..db.cache import sha256
     from ..evalue.control import _organism
     from ..evalue.epitope_rules import MOTIFS
@@ -115,7 +117,7 @@ def load_control_model(directory, raw_path, *, species, locus, modes):
             raise ValueError('control model file identity mismatch: '+name)
         return path
     def table(name, columns):
-        frame = pl.read_parquet(checked(name))
+        frame = read_table(checked(name))
         entry = files[name]
         if (set(frame.columns) != set(columns) or
                 (isinstance(columns, dict) and dict(frame.schema) != columns) or frame.height != entry.get('rows') or
@@ -132,7 +134,7 @@ def load_control_model(directory, raw_path, *, species, locus, modes):
     if (not events.height or not events.schema['event_weight'].is_integer() or
             any(events[c].null_count() for c in events.columns) or
             events.filter((pl.col('event_weight') <= 0) | (pl.col('species') != _organism(species)) |
-                (pl.col('locus') != locus) | ~pl.col('junction_aa').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$')).height or
+                (pl.col('locus') != locus) | ~pl.col('junction_aa').str.contains(AA_PATTERN)).height or
             events.select('junction_aa', 'v', 'j').n_unique() != events.height or
             events.height != manifest['control_info'].get('event_keys') or
             int(events['event_weight'].sum()) != manifest['control_info'].get('total_events')):

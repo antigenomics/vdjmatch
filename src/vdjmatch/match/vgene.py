@@ -34,21 +34,6 @@ def load_v_cdr12(chain: str | None = None, path=None) -> dict[str, str]:
     return out
 
 
-def load_v_regions(chain: str | None = None, path=None) -> dict[str, dict[str, str]]:
-    """Map V gene family -> germline framework/CDR regions ``{fwr1,cdr1,fwr2,cdr2,fwr3}`` (first
-    allele per family, from ``resources/vgene/human_v_regions.tsv``; the DE-loop/"CDR2.5" lives inside
-    ``fwr3``). Used to ask which FR/CDR region's identity, if any, recovers the same-V prior."""
-    src = path or (resources.files("vdjmatch.resources") / "vgene" / "human_v_regions.tsv")
-    out: dict[str, dict[str, str]] = {}
-    with open(src) as fh:
-        hdr = next(fh).rstrip("\n").split("\t")
-        for line in fh:
-            d = dict(zip(hdr, line.rstrip("\n").split("\t")))
-            if chain is None or d["chain"] == chain:
-                out[d["v"]] = {r: d[r] for r in ("fwr1", "cdr1", "fwr2", "cdr2", "fwr3")}
-    return out
-
-
 _LOOPS: dict[str, str] = {}
 
 
@@ -157,21 +142,3 @@ def v_clusters(chain: str, cut: float = 0.8) -> dict[str, int]:
                 parent[find(a)] = find(b)
     roots = {}
     return {v: roots.setdefault(find(v), len(roots)) for v in vs}
-
-
-def _demo():
-    assert vsim("TRBV5-1", "TRBV5-1*02") == 1.0          # same family / allele -> identical
-    assert vsim("TRBV5-1", "NOPE") == 0.0                # unknown gene -> 0
-    # contacting-loop similarity tracks germline relatedness but NOT family number: TRBV5-1 and
-    # TRBV5-8 share CDR1 yet differ in CDR2, so they are only moderately similar.
-    assert vsim("TRBV5-1", "TRBV5-8") > vsim("TRBV5-1", "TRBV19")
-    cl = v_clusters("TRB", cut=0.8)
-    assert len(set(cl.values())) < len(cl)               # some genes merge into fuzzy V groups
-    merged = next((a, b) for a in cl for b in cl if a < b and cl[a] == cl[b])
-    print("vsim(5-1,5-8)=%.3f  vsim(5-1,19)=%.3f  TRB groups=%d/%d (e.g. %s~%s)"
-          % (vsim("TRBV5-1", "TRBV5-8"), vsim("TRBV5-1", "TRBV19"),
-             len(set(cl.values())), len(cl), merged[0], merged[1]))
-
-
-if __name__ == "__main__":
-    _demo()

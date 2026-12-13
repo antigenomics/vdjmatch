@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -14,6 +15,7 @@ from pathlib import Path, PurePosixPath
 
 import polars as pl
 
+from ..io import read_table
 from . import schema
 from .cache import cache_dir, locked, publish, sha256, staging, valid
 
@@ -24,6 +26,13 @@ _MEMBER = {
     "slim": "vdjdb.slim.txt",
     "default": "vdjdb.txt",
     "legacy": "vdjdb.txt",
+}
+_ASSETS = {*_MEMBER, "primary", "airr"}
+_AIRR_TABLES = {"vdjdb.rearrangement.tsv", "vdjdb.reactivity.tsv"}
+_RECORD_TABLES = {"records.tsv", "records.parquet"}
+_RELEASE_TABLES = _AIRR_TABLES | _RECORD_TABLES | {"chains.tsv", "chains.parquet"}
+_RELEASE_MEMBERS = _RELEASE_TABLES | {
+    *_MEMBER.values(), "vdjdb.parquet", "evidence.tsv", "evidence.parquet", "vdjdb.schema.json",
 }
 _HF_REPO = "isalgo/airr_benchmark"
 _HF_TAG = "2026-06-11-ZENODO"
@@ -126,7 +135,7 @@ def _release_json(pin: str | None) -> dict:
 
 
 def _select_asset(rel: dict, asset: str) -> tuple[dict, dict | None]:
-    if asset not in {"default", "primary", "legacy", "slim", "full", "airr"}:
+    if asset not in _ASSETS:
         raise ValueError(f"unsupported VDJdb asset: {asset!r}")
     assets = rel.get("assets", [])
     manifests = [a for a in assets if a["name"] == "manifest.json"]
@@ -225,18 +234,7 @@ def _validate_zip(path: Path, entry: dict | None = None):
                 raise ValueError("archive size differs from manifest")
         if bad := zf.testzip():
             raise ValueError(f"corrupt archive member: {bad}")
-        if not any(
-            n in names
-            for n in (
-                "vdjdb.txt",
-                "vdjdb.slim.txt",
-                "vdjdb_full.txt",
-                "vdjdb.parquet",
-                "records.tsv",
-                "records.parquet",
-                "vdjdb.rearrangement.tsv",
-            )
-        ):
+        if not names.keys() & {*_MEMBER.values(), *_RECORD_TABLES, "vdjdb.parquet", "vdjdb.rearrangement.tsv"}:
             raise ValueError("archive contains no supported VDJdb reference")
 
 
@@ -267,7 +265,6 @@ def fetch_latest(
             raise ValueError("GitHub release tag does not match requested pin")
         remote, entry = _select_asset(rel, asset)
     # URL identity separates assets/tags and avoids untrusted names becoming filesystem paths.
-    import hashlib
 
     identity = hashlib.sha256(remote["browser_download_url"].encode()).hexdigest()[:24]
     folder = cache_dir(cache) / "github" / identity
@@ -327,7 +324,7 @@ def fetch_latest(
                 with staging(out) as stage:
                     with zf.open(names[member]) as src, stage.open("wb") as dst:
                         shutil.copyfileobj(src, dst)
-                    schema.normalize(_read_table(stage, parquet=False, legacy=True))
+                    schema.normalize(_read_legacy(stage))
                     publish(stage, out)
         return out
 
@@ -345,7 +342,6 @@ def fetch_hf(
         raise ValueError(f"unsupported HF legacy asset: {asset!r}")
     if revision is None:
         revision = _HF_REVISION if repo == _HF_REPO else "main"
-    import hashlib
 
     member = _MEMBER[asset]
     filename = f"vdjdb/vdjdb-{tag}/{member}.gz"
@@ -371,7 +367,7 @@ def fetch_hf(
             with staging(out) as stage:
                 with Path(gz).open("rb") as src, stage.open("wb") as dst:
                     shutil.copyfileobj(src, dst)
-                schema.normalize(_read_table(stage, parquet=False, legacy=True))
+                schema.normalize(_read_legacy(stage))
                 publish(stage, out)
         metadata = {
             "source": "huggingface",
@@ -399,8 +395,6 @@ def provenance(source: str | os.PathLike) -> dict:
     if path.is_file():
         out["input_sha256"] = sha256(path)
         if path.suffix == ".zip":
-            import hashlib
-
             with zipfile.ZipFile(path) as zf:
                 member = _archive_members(zf).get("vdjdb.schema.json")
                 if member:
@@ -411,8 +405,7 @@ def provenance(source: str | os.PathLike) -> dict:
             for p in sorted(path.rglob("*"))
             if p.is_file()
         }
-        import hashlib
-        digest=hashlib.sha256()
+        digest = hashlib.sha256()
         for name,value in sorted(out['files'].items()):
             digest.update(name.encode()+b'\0'+bytes.fromhex(value))
         out['input_sha256']=digest.hexdigest()
@@ -420,45 +413,21 @@ def provenance(source: str | os.PathLike) -> dict:
     return out
 
 
-def _read_table(
-    path: Path, *, parquet: bool | None = None, legacy: bool | None = None
-) -> pl.DataFrame:
-    is_parquet = parquet if parquet is not None else path.suffix == ".parquet"
-    if is_parquet:
-        return pl.read_parquet(path)
-    if legacy is None:
-        legacy = Path(_logical_name(path.name)).suffix == ".txt"
-    suffix = path.with_suffix("").suffix if path.suffix.lower() == ".gz" else path.suffix
-    return pl.read_csv(
-        path, separator="," if suffix.lower() == ".csv" else "\t",
-        quote_char=None if legacy else '"', infer_schema_length=0
-    )
+def _read_legacy(path: Path) -> pl.DataFrame:
+    # VDJdb text releases contain literal quotes, including in JSON metadata.
+    return pl.read_csv(path, separator="\t", quote_char=None, infer_schema_length=0)
 
 
-def _join(
-    left: pl.DataFrame,
-    right: pl.DataFrame,
-    keys: list[str],
-    name: str,
-    *,
-    unique: bool = True,
-) -> pl.DataFrame:
+def _join(left: pl.DataFrame, right: pl.DataFrame, key: str, name: str) -> pl.DataFrame:
+    # Each source key is checked by _require before joining.
     for frame in (left, right):
-        if not set(keys).issubset(frame.columns):
-            raise ValueError(f"{name} requires join keys {keys}")
-        if frame.select(
-            pl.any_horizontal(
-                *(pl.col(k).is_null() | (pl.col(k).cast(pl.String) == "") for k in keys)
-            ).any()
-        ).item():
+        if frame[key].null_count() or frame[key].cast(pl.String).eq("").any():
             raise ValueError(f"{name} has missing join keys")
-    if unique and right.select(keys).n_unique() != right.height:
-        raise ValueError(f"{name} has duplicate join keys {keys}")
-    if left.join(right.select(keys).unique(), on=keys, how="anti").height:
+    if right[key].n_unique() != right.height:
+        raise ValueError(f"{name} has duplicate join keys {[key]}")
+    if left.join(right.select(key), on=key, how="anti").height:
         raise ValueError(f"{name} has orphan reference rows")
-    return left.join(
-        right, on=keys, how="left", suffix="_" + name, maintain_order="left"
-    )
+    return left.join(right, on=key, how="left", suffix="_" + name, maintain_order="left")
 
 
 def _require(frame: pl.DataFrame, columns: set[str], name: str):
@@ -470,29 +439,17 @@ def _load_directory(path: Path, asset: str) -> pl.DataFrame:
     files: dict[str, Path] = {}
     for file in path.rglob("*"):
         name = _logical_name(file.name)
-        if file.is_file() and name in {
-            "vdjdb.parquet",
-            "records.parquet",
-            "records.tsv",
-            "chains.parquet",
-            "chains.tsv",
-            "evidence.parquet",
-            "evidence.tsv",
-            "vdjdb.schema.json",
-            "vdjdb.rearrangement.tsv",
-            "vdjdb.reactivity.tsv",
-            *_MEMBER.values(),
-        }:
+        if file.is_file() and name in _RELEASE_MEMBERS:
             if name in files:
                 raise ValueError(f"ambiguous release member: {file.name}")
             files[name] = file
-    if asset not in {"default", "primary", "legacy", "slim", "full", "airr"}:
+    if asset not in _ASSETS:
         raise ValueError(f"unsupported VDJdb asset: {asset!r}")
     if asset in {"legacy", "slim", "full"}:
         member = _MEMBER[asset]
         if member not in files:
             raise ValueError(f"release directory missing {member}")
-        return _read_table(files[member])
+        return _read_legacy(files[member])
     registry = None
     if "vdjdb.schema.json" in files:
         registry = json.loads(files["vdjdb.schema.json"].read_text())
@@ -521,7 +478,7 @@ def _load_directory(path: Path, asset: str) -> pl.DataFrame:
         )
         if file is None:
             raise ValueError(f"incomplete rich release: missing {name} table")
-        frame = _read_table(file)
+        frame = read_table(file)
         if registry and name in registry["tables"]:
             names = {f["name"]: f["ships_as"] for f in registry["fields"]}
             required = {names.get(c, c) for c in registry["tables"][name]}
@@ -548,13 +505,13 @@ def _load_directory(path: Path, asset: str) -> pl.DataFrame:
         return out.join(grouped, on="record_id", how="left", maintain_order="left")
 
     if asset != "airr" and "vdjdb.parquet" in files:
-        out = _read_table(files["vdjdb.parquet"])
+        out = read_table(files["vdjdb.parquet"])
         if not {"record_id", "gene"}.issubset(out.columns):
             raise ValueError("joined primary table requires record_id and gene")
         if out.select("record_id", "gene").n_unique() != out.height:
             raise ValueError("joined primary table has duplicate (record_id, gene)")
         return evidence(out, out)
-    if asset != "airr" and any(k.startswith("records.") for k in files):
+    if asset != "airr" and files.keys() & _RECORD_TABLES:
         chains, records = read("chains"), read("records")
         _require(chains, {"record_id", "gene", "cdr3"}, "chains")
         _require(records, {"record_id"}, "records")
@@ -564,14 +521,13 @@ def _load_directory(path: Path, asset: str) -> pl.DataFrame:
             chains.select("record_id").unique(), on="record_id", how="anti"
         ).height:
             raise ValueError("records has rows without chains")
-        out = _join(chains, records, ["record_id"], "records")
+        out = _join(chains, records, "record_id", "records")
         return evidence(out, records)
     if "vdjdb.rearrangement.tsv" in files or asset == "airr":
-        required = {"vdjdb.rearrangement.tsv", "vdjdb.reactivity.tsv"}
-        if missing := required - files.keys():
+        if missing := _AIRR_TABLES - files.keys():
             raise ValueError(f"incomplete AIRR release: missing {sorted(missing)}")
-        chains = _read_table(files["vdjdb.rearrangement.tsv"])
-        activity = _read_table(files["vdjdb.reactivity.tsv"])
+        chains = read_table(files["vdjdb.rearrangement.tsv"])
+        activity = read_table(files["vdjdb.reactivity.tsv"])
         if "junction_aa" not in chains.columns:
             raise ValueError("AIRR reference requires anchored junction_aa")
         if not {"reactivity_readout", "reactivity_unit", "reactivity_value"}.issubset(
@@ -591,11 +547,11 @@ def _load_directory(path: Path, asset: str) -> pl.DataFrame:
             chains.select("cell_id").unique(), on="cell_id", how="anti"
         ).height:
             raise ValueError("AIRR Reactivity contains cells without rearrangements")
-        return _join(chains, activity, ["cell_id"], "reactivity")
+        return _join(chains, activity, "cell_id", "reactivity")
     if asset == "primary":
         raise ValueError("incomplete primary release: missing rich tables")
     if "vdjdb.txt" in files:
-        return _read_table(files["vdjdb.txt"])
+        return _read_legacy(files["vdjdb.txt"])
     raise ValueError("directory contains no supported reference tables")
 
 
@@ -669,17 +625,10 @@ def load(
     elif path.suffix == ".zip":
         _validate_zip(path)
         raw = _load_archive(path, asset)
-    elif _logical_name(path.name) in {
-        "records.tsv",
-        "records.parquet",
-        "chains.tsv",
-        "chains.parquet",
-        "vdjdb.rearrangement.tsv",
-        "vdjdb.reactivity.tsv",
-    }:
+    elif _logical_name(path.name) in _RELEASE_TABLES:
         raw = _load_directory(path.parent, asset)
     else:
-        raw = _read_table(path)
+        raw = _read_legacy(path) if _logical_name(path.name).endswith(".txt") else read_table(path)
         schema.require_reference_anchors(raw)
     df = schema.normalize(raw)
     return _select_reference(df, species=species, gene=gene, mhc_class=mhc_class,
@@ -781,7 +730,8 @@ def replicated(df: pl.DataFrame, min_refs: int = 2, *, gene_level: bool = False)
             & pl.col('j').str.contains(r'^TR[AB]J[0-9]+(?:-[0-9]+)?(?:\*[0-9]+)?$').fill_null(False)
             & pl.col('v').str.starts_with(pl.col('gene')+'V').fill_null(False)
             & pl.col('j').str.starts_with(pl.col('gene')+'J').fill_null(False))
-        df = df.with_columns(pl.col('v', 'j').str.replace(r'\*.*$', ''))
+        from vdjtools.io.schema import strip_allele_values
+        df = df.with_columns(strip_allele_values(df[c]) for c in ("v", "j"))
     df = df.filter(pl.all_horizontal(
         pl.col(c).is_not_null() & (pl.col(c).cast(pl.String).str.strip_chars() != '') for c in key))
     key += [c for c in ('species', 'mhc_a', 'mhc_b', 'mhc_class') if c in df.columns]

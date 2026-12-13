@@ -17,8 +17,8 @@ def assayed_targets(queries, raw, reference, species):
     if raw['query_id'].null_count() or raw['query_id'].n_unique() != raw.height:
         raise ValueError('query_id must be unique and non-null')
     organism = _organism(species)
-    aliases = ['human', 'homosapiens', 'homo sapiens'] if organism == 'human' else ['mouse', 'musmusculus', 'mus musculus']
-    metadata = raw.filter(pl.col('species').str.strip_chars().str.to_lowercase().is_in(aliases))
+    from ..reference import SPECIES_ALIASES
+    metadata = raw.filter(pl.col('species').str.strip_chars().str.to_lowercase().is_in(SPECIES_ALIASES[organism]))
     # Apply the same conventions as db.schema.normalize to the declared side.
     # User-defined labels remain case-sensitive.
     if "label" not in reference.columns and metadata.schema["epitope"] == pl.String:

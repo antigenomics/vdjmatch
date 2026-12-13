@@ -82,12 +82,13 @@ def notebook(path):
         nbformat.write(nb, output / (Path(path).stem + ".ipynb"))
 
 
-for path in ("examples/annotation.ipynb", "examples/comparison.ipynb", "examples/repertoire_evidence.ipynb"):
+for name in ("annotation", "comparison", "clustering", "repertoire_evidence"):
+    path = f"examples/{name}.ipynb"
     run(path, lambda path=path: notebook(path))
 if args.vdjdb_reference is not None:
     run("examples/vdjdb_annotation.ipynb", lambda: notebook("examples/vdjdb_annotation.ipynb"))
 if args.scientific:
-    for name in ('accuracy', 'vaccination', 'precursor_estimates'):
+    for name in ('vaccination', 'precursor_estimates'):
         run(f'examples/{name}.ipynb', lambda name=name: notebook(f'examples/{name}.ipynb'))
     run("docs/notebooks/precursor.ipynb", lambda: notebook("docs/notebooks/precursor.ipynb"))
     # Export a source-identical copy so marimo session files stay with this fresh run.

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_repository_naming_boundary():
     if not (ROOT/".git").exists():
         pytest.skip("repository-only check requires Git checkout metadata")
-    policy = json.loads((ROOT/'examples/comparison-provenance.ipynb').read_text())
+    policy = json.loads((ROOT/'bench/comparisons/comparison-provenance.ipynb').read_text())
     pattern = re.compile('|'.join(policy['metadata']['forbidden_package_patterns']), re.I)
     names = subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard'],
         cwd=ROOT,text=True).splitlines()
@@ -23,9 +23,7 @@ def test_repository_naming_boundary():
         if not path.is_file():
             continue
         canonical = path.resolve().relative_to(ROOT)
-        comparison = (canonical.parts[:2] == ('bench','comparisons') or
-            str(canonical) in {'examples/comparison.ipynb','examples/comparison-provenance.ipynb'})
-        if comparison and path.suffix == '.ipynb':
+        if canonical.parts[:2] == ('bench', 'comparisons') and path.suffix == '.ipynb':
             notebook = json.loads(path.read_text())
             assert notebook['metadata'].get('comparison_notebook') is True
             continue
@@ -54,7 +52,7 @@ def test_repository_naming_boundary():
 def test_cli_help_uses_only_package_names(capsys):
     import pytest
     from vdjmatch.cli.__main__ import main
-    policy = json.loads((ROOT/'examples/comparison-provenance.ipynb').read_text())
+    policy = json.loads((ROOT/'bench/comparisons/comparison-provenance.ipynb').read_text())
     pattern = re.compile('|'.join(policy['metadata']['forbidden_package_patterns']), re.I)
     with pytest.raises(SystemExit) as stopped:
         main(['--help'])

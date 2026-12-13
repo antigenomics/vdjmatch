@@ -168,9 +168,10 @@ def composition(records, junctions, *, include_punctures=True):
 def _gene_expression(locus, segment):
     """One shared allele-pooled gene projection; unresolved calls stay null."""
     import polars as pl
+    from vdjtools.io.schema import resolve_gene
     gene = pl.col(segment.lower()).cast(pl.String).str.strip_chars().str.to_uppercase()
     resolved = gene.str.contains('^' + locus + segment + r'[A-Z0-9/.-]+(?:\*[A-Z0-9]+)?$').fill_null(False)
-    return pl.when(resolved).then(gene.str.split('*').list.first()).otherwise(None)
+    return pl.when(resolved).then(resolve_gene(gene)).otherwise(None)
 
 
 def reference_gene_usage(records, *, locus):
@@ -181,11 +182,12 @@ def reference_gene_usage(records, *, locus):
     distinct full-junction/gene keys within the segment and length scope,
     including unresolved keys. These are composition, not background enrichment.
     """
+    from ..io.columns import AA_PATTERN
     import polars as pl
 
     if locus not in {'TRA', 'TRB'} or not {'cdr3', 'v', 'j'}.issubset(records.columns):
         raise ValueError('gene usage requires TRA/TRB and cdr3/v/j reference columns')
-    if records['cdr3'].null_count() or not records['cdr3'].str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').all():
+    if records['cdr3'].null_count() or not records['cdr3'].str.contains(AA_PATTERN).all():
         raise ValueError('gene usage requires valid full amino-acid junctions')
     parts = []
     for segment in ('V', 'J'):
@@ -226,8 +228,7 @@ def control_gene_usage(events, *, locus):
     parts = []
     for segment in ('V', 'J'):
         frame = events.select(pl.col('junction_aa').str.len_chars().alias('junction_length'),
-            pl.col(segment.lower()).cast(pl.String).str.strip_chars().str.to_uppercase()
-                .str.split('*').list.first().alias('gene'), 'event_weight')
+            _gene_expression(locus, segment).alias('gene'), 'event_weight')
         for scope in ('all_lengths', 'exact_length'):
             selected = frame.with_columns(pl.lit(None, dtype=pl.UInt32).alias('junction_length')) if scope == 'all_lengths' else frame
             parts.append(selected.group_by('junction_length', 'gene').agg(

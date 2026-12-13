@@ -92,7 +92,7 @@ def conditional_linked_calls(scores, withheld):
 
 def main(args):
     import json
-    import polars as pl
+    from ..io.airr import read_table
     from ..db.cache import sha256
     from ..runner.annotation import _validate_output_paths
 
@@ -113,7 +113,7 @@ def main(args):
                     stem_depth=4, kernel_scorer='v-bounded')
     if any(manifest.get('parameters', {}).get(k) != v for k,v in required.items()):
         raise ValueError('native paired stem4 v-bounded VDJdb-other selection required')
-    native = pl.read_csv(paths[0], separator='\t', infer_schema=False)
+    native = read_table(paths[0])
     if ('query_pairs' in manifest or withheld_manifest is not None) and native.height != manifest.get('query_pairs'):
         raise ValueError('paired score input row count disagrees with its manifest')
     if manifest.get('selection_sha256') != before[str(paths[0])]:
@@ -128,7 +128,7 @@ def main(args):
             raise ValueError('a matching peptide-withheld reference-calls population is required')
         if null_manifest.get('calls_sha256') != before[str(withheld_calls)]:
             raise ValueError('withheld calls file differs from its producer manifest or has no recorded digest')
-        withheld = pl.read_csv(withheld_calls, separator='\t', infer_schema=False)
+        withheld = read_table(withheld_calls)
         if withheld.height != null_manifest.get('query_pairs'):
             raise ValueError('withheld calls row count disagrees with its manifest')
         scores = conditional_linked_calls(scores, withheld)

@@ -492,3 +492,12 @@ def test_the_vectorised_dbscan_reproduces_the_reference_scan_label_for_label():
                 mine = dbscan(neighbours, indices, float(eps), k)
                 theirs = reference(neighbours, indices, float(eps), k)
                 np.testing.assert_array_equal(mine, theirs, err_msg=f"{count=} {k=} {eps=}")
+
+
+def test_numeric_looking_ids_round_trip_as_distinct_keys(tmp_path):
+    population = tmp_path / "population.tsv"
+    population.write_text("id\tjunction_aa\tv_call\n01\tCASSLGQAYEQYF\tTRBV7-9\n1\tCASSLGQAYEQYF\tTRBV7-9\n")
+    edges = _edges(tmp_path, population, 40)
+    _cluster(tmp_path, population, edges, "--eps", "1", "--min-points", "2")
+    result = pl.read_csv(tmp_path / "clusters.tsv", separator="\t", infer_schema=False)
+    assert result["id"].to_list() == ["01", "1"]

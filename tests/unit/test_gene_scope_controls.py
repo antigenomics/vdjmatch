@@ -6,16 +6,17 @@ from vdjmatch.evalue.control import conditioned_counts,impute_gene_calls
 from vdjmatch.match.scope import search_params
 
 @pytest.mark.parametrize('exclude_exact',[False,True])
-def test_conditioned_histogram_matches_explicit_fixed_populations(exclude_exact):
+@pytest.mark.parametrize('scope', ['0', '2,1,1,2'])
+def test_conditioned_histogram_matches_explicit_fixed_populations(exclude_exact, scope):
     q=pl.DataFrame({'query_id':[0,1,2,3],'cdr3':['CASSF','CASSF','CASRF','CAAAF'],'v':['TRBV19','TRBV5-1','TRBV19','TRBV9']})
     control=pl.DataFrame({'cdr3':['CASSF','CASSF','CASRF','CASSF'],'v':['TRBV19','TRBV19','TRBV19','TRBV5-1']})
-    params=search_params('2,1,1,2',gap_open=1,gap_extend=1)
+    params=search_params(scope,gap_open=1,gap_extend=1)
     cdf,totals,sizes=conditioned_counts(q,control,params,match_v=True,exclude_exact=exclude_exact)
     assert sizes.sort('query_id')['_control_size'].to_list()==[2,1,2,0]
     for row in q.iter_rows(named=True):
         sequences=control.filter(pl.col('v')==row['v'])['cdr3'].unique().to_list()
         hits=Index.build(sequences,'aa').search_batch([row['cdr3']],params,1)[0] if sequences else []
-        expected=[sum(h.n_subs+h.n_ins+h.n_dels<=r and (not exclude_exact or sequences[h.ref_id]!=row['cdr3']) for h in hits) for r in range(3)]
+        expected=[sum(h.n_subs+h.n_ins+h.n_dels<=r and (not exclude_exact or sequences[h.ref_id]!=row['cdr3']) for h in hits) for r in range(params.max_total_edits + 1)]
         assert cdf.filter(pl.col('query_id')==row['query_id']).sort('edits')['_nc'].to_list()==expected
         assert totals.filter(pl.col('query_id')==row['query_id'])['n_control'][0]==expected[-1]
 

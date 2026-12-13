@@ -7,6 +7,7 @@ from vdjtools.cores import kernel_threads, require_serial_pools
 import polars as pl
 from seqtree import Index, SearchParams
 
+from ..io.columns import AA_PATTERN
 from ..db import schema
 from . import cigar
 
@@ -61,7 +62,8 @@ class VdjdbIndex:
             from ..reference import catalogue_organism, catalogue_species
             df = catalogue_species(df).filter(pl.col("species") == catalogue_organism(species))
         if reference_population == 'all-valid':
-            df = df.with_columns(pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False).alias('reference_valid'))
+            from ..reference import mark_valid_junctions
+            df = mark_valid_junctions(df)
         all_records = df
         df = df.filter(pl.col("reference_valid"))
         # Observation IDs stay distinct from sequence search keys, including custom frames.
@@ -215,7 +217,7 @@ class VdjdbIndex:
                 'mhc_class', 'reference_id', 'vdjdb_score', 'antigen_species')
         q = q.filter(
             pl.col("cdr3").is_not_null()
-            & pl.col("cdr3").str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$")
+            & pl.col("cdr3").str.contains(AA_PATTERN)
         ).with_row_index("qi")
         if q.height == 0:
             return self.empty_hits(

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from . import cpu_budget
 
-from ..reference import VDJDB_SPECIES
+from ..reference import VDJDB_SPECIES, mark_valid_junctions
 
 def register(subparsers):
     parser = subparsers.add_parser('reference-profiles', help=__doc__)
@@ -23,7 +23,6 @@ def main(a):
     import json
     import time
     from importlib.metadata import version
-    import polars as pl
     from ..provenance import seqtree_native
     native = seqtree_native()
     from .. import db
@@ -47,8 +46,7 @@ def main(a):
     species = VDJDB_SPECIES.get(a.species, a.species)
     reference = db.load(a.vdjdb, species=species)
     if a.reference_population == 'all-valid':
-        reference = reference.with_columns(pl.col('cdr3').str.contains(
-            r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False).alias('reference_valid'))
+        reference = mark_valid_junctions(reference)
     profiles = reference_profiles(reference, threads=a.threads, shuffles=a.shuffles)
     joint = joint_reference_profiles(profiles)
     prefix.parent.mkdir(parents=True, exist_ok=True)

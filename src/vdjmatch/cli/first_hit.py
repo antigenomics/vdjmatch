@@ -6,7 +6,6 @@ Parser registration stays stdlib-only so the parent can set native thread budget
 
 from __future__ import annotations
 
-import hashlib
 import importlib.metadata
 import json
 from pathlib import Path
@@ -42,18 +41,11 @@ def register(subparsers):
 
 
 def _digest(path):
+    from ..db.cache import sha256
     path = Path(path)
     if path.is_dir():
-        return {
-            str(p.relative_to(path)): _digest(p)
-            for p in sorted(path.rglob("*"))
-            if p.is_file()
-        }
-    with path.open("rb") as handle:
-        digest = hashlib.sha256()
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return {str(p.relative_to(path)): sha256(p) for p in sorted(path.rglob("*")) if p.is_file()}
+    return sha256(path)
 
 
 def _control(args):
@@ -69,6 +61,7 @@ def main(args):
     if args.min_refs < 1:
         raise ValueError("min-refs must be a positive integer")
     import polars as pl
+    from ..io.columns import AA_PATTERN
     from seqtree import Index
     from .. import db, io
     from ..evalue import first_hit
@@ -76,14 +69,15 @@ def main(args):
     from ..match.scope import search_params
 
     params = search_params(args.scope)
-    raw = read_table(args.sample).with_row_index("_input_row")
+    raw = read_table(args.sample)
     query, ingestion = io.read_rearrangement(
-        args.sample,
+        args.sample, raw=raw,
         valid_aa=False,
         source=args.input_format,
         sequence_convention=args.sequence_convention,
         return_report=True,
     )
+    raw = raw.with_row_index("_input_row")
     # The published reader preserves order and drops only empty sequences here.
     # Retain their positions separately so supplied duplicate IDs remain distinct.
     sequence_col = io.columns._resolve(raw).get("cdr3")
@@ -104,7 +98,7 @@ def main(args):
     if len(positions) != query.height:
         raise ValueError("query reader did not preserve original sequence positions")
     query = query.with_columns(positions)
-    valid = pl.col("cdr3").str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$")
+    valid = pl.col("cdr3").str.contains(AA_PATTERN)
     same_locus = pl.col("locus").is_null() | (pl.col("locus") == args.locus)
     retained = query.filter(valid & same_locus)
     reference = db.load(args.vdjdb, species=args.species, gene=args.locus)

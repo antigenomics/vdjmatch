@@ -33,7 +33,8 @@ def main(a):
     from ..aggregate.candidates import PMHC
     from ..evalue.control import _organism
     from ..evalue.paired import build_paired_ref
-    from ..match.geometry import (load_v_loops, impute_reference_v_alleles, reference_nearest_distances,
+    from ..match.v_loop_model import with_v_keys
+    from ..match.geometry import (load_v_loops, reference_nearest_distances,
                                 kneedle_radius, regularize_reference_radii, reference_structure,
                                 distance_units, _substitution_costs)
 
@@ -69,12 +70,10 @@ def main(a):
                 pl.col('v_'+suffix if paired else 'v').alias(f'v{i}')])
         frame = observations.select(fields)
         for i in range(2 if paired else 1):
-            alleles, imputed = impute_reference_v_alleles(frame[f'v{i}'], model, junctions=frame[f'seq{i}'], species=organism,
-                locus=('TRA', 'TRB')[i] if paired else a.locus)
-            frame = frame.with_columns(pl.col(f'v{i}').alias(f'original_v{i}'),
-                alleles.alias(f'v{i}'), imputed.alias(f'v_geometry_imputed{i}')).with_columns(
-                pl.when(pl.col(f'v_geometry_imputed{i}')).then(pl.struct(pl.col(f'original_v{i}').alias('v')).struct.json_encode())
-                    .otherwise(pl.col(f'v{i}')).alias(f'_v_key{i}'))
+            frame = frame.with_columns(pl.col(f'v{i}').alias(f'original_v{i}'))
+            frame = with_v_keys(frame, model, organism, ("TRA", "TRB")[i] if paired else a.locus,
+                                seq=f"seq{i}", v=f"original_v{i}", allele=f"v{i}",
+                                flag=f"v_geometry_imputed{i}", key=f"_v_key{i}")
         available = pl.all_horizontal([pl.col(f'v{i}').is_not_null() &
             pl.col(f'seq{i}').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]{8,}$').fill_null(False)
             for i in range(2 if paired else 1)])

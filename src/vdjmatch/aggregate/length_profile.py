@@ -7,6 +7,7 @@ import numpy as np
 import polars as pl
 from scipy.special import rel_entr
 
+from ..io.columns import AA_PATTERN
 from .structure import _gene_expression
 
 
@@ -22,7 +23,7 @@ def length_histogram(records, *, locus, sequence_column='cdr3'):
     selected = records.select(pl.col(sequence_column).cast(pl.String).alias('cdr3'),
         _gene_expression(locus, 'V').alias('v_gene'),
         _gene_expression(locus, 'J').alias('j_gene')).filter(
-            pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False))
+            pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False))
     keys = selected.unique().with_columns(
         pl.col('cdr3').str.len_chars().alias('junction_length'),
         (pl.col('v_gene').is_null() | pl.col('j_gene').is_null()).alias('_unresolved'))

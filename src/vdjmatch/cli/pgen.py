@@ -4,7 +4,7 @@ from pathlib import Path
 
 from . import cpu_budget
 
-from ..reference import VDJDB_SPECIES
+from ..reference import SPECIES_ALIASES, VDJDB_SPECIES
 
 def register(subparsers):
     p = subparsers.add_parser('pgen', help='marginal full-junction generation probability')
@@ -35,7 +35,7 @@ def main(a):
     from ..db.cache import sha256
     from ..evalue.control import _organism
     from ..io.airr import read_table
-    from ..io.columns import normalize_query, _resolve
+    from ..io.columns import AA_PATTERN, normalize_query, _resolve
 
     start = time.perf_counter()
     if a.threads < 1:
@@ -100,15 +100,14 @@ def main(a):
     rows = raw.join(normalized.select('query_id', pl.col('cdr3').alias('junction_aa_normalized')),
                     on='query_id', how='left', validate='1:1', maintain_order='left')
     species_ok = (pl.col('species').str.strip_chars().str.to_lowercase().is_in(
-        ['human', 'homosapiens', 'homo sapiens'] if organism == 'human' else
-        ['mouse', 'musmusculus', 'mus musculus']) if 'species' in rows.columns else pl.lit(True))
+        SPECIES_ALIASES[organism]) if 'species' in rows.columns else pl.lit(True))
     # --locus supplies absent locus metadata, without requiring a V call.
     locus_ok = pl.col('_pgen_locus').fill_null(a.locus) == a.locus
     rows = rows.with_columns(
         pl.when(~species_ok.fill_null(False)).then(pl.lit('unselected_species'))
         .when(~locus_ok).then(pl.lit('unselected_locus'))
         .when(pl.col('junction_aa_normalized').is_null()).then(pl.lit('missing_junction'))
-        .when(~pl.col('junction_aa_normalized').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$'))
+        .when(~pl.col('junction_aa_normalized').str.contains(AA_PATTERN))
         .then(pl.lit('invalid_junction')).otherwise(pl.lit('scored')).alias('status'))
     selected = rows.filter(pl.col('status') == 'scored')
     sequences = selected.select('junction_aa_normalized')
@@ -126,7 +125,7 @@ def main(a):
         control_rows = control_rows.select(
             pl.col('junction_aa').str.strip_chars().str.to_uppercase().alias('junction_aa_normalized'))
         canonical = control_rows.filter(pl.col('junction_aa_normalized').str.contains(
-            r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False))
+            AA_PATTERN).fill_null(False))
         control = dict(path=str(Path(a.control).resolve()), sha256=sha256(Path(a.control)),
             source_rows=control_rows.height, canonical_rows=canonical.height,
             excluded_rows=control_rows.height-canonical.height,

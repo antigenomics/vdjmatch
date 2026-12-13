@@ -6,6 +6,7 @@ from vdjtools.cores import kernel_threads
 import numpy as np
 
 import polars as pl
+from ..io.columns import AA_PATTERN
 from seqtree import SubstitutionMatrix, gapblock
 
 
@@ -48,7 +49,7 @@ def historical_pssm_extension(queries, reference, control, *, species='human', t
     def prepare(frame):
         return frame.with_columns(pl.col('cdr3','v').cast(pl.String)).with_columns(
             pl.col('v').str.replace(r'\*.*$', '').fill_null('').alias('_gene'),
-            pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False).alias('_available'))
+            pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False).alias('_available'))
     q=prepare(queries)
     ref=prepare(reference.unique('cdr3',keep='first',maintain_order=True))
     n_reference=ref.height

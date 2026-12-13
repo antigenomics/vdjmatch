@@ -7,7 +7,7 @@ separately, without fitting graphs or inferring pairs from marginal frequencies.
 """
 from pathlib import Path
 
-from ..reference import VDJDB_SPECIES
+from ..reference import VDJDB_SPECIES, valid_junctions
 
 PMHC = ['epitope', 'mhc_a', 'mhc_b', 'mhc_class']
 CONTEXT = ['species', *PMHC]
@@ -165,11 +165,7 @@ def main(a):
         raw, grouping = load_reference(a, species, keep_tail_chains=True)
     else:
         raw = db.load(a.vdjdb, species=species, epitope=a.epitope)
-    valid = pl.col('gene').is_in(['TRA', 'TRB']) & pl.col('cdr3').str.contains(
-        r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
-    if a.reference_population == 'curated-benchmark':
-        valid &= pl.col('reference_valid').fill_null(False)
-    selected = raw.filter(valid)
+    selected = raw.filter(valid_junctions(a.reference_population), pl.col("gene").is_in(["TRA", "TRB"]))
     tables = pairing_tables(selected, *frames)
     prefix.parent.mkdir(parents=True, exist_ok=True)
     outputs = {}

@@ -67,8 +67,9 @@ def _junctions(path, column, fallback, *, unique):
     """
     import polars as pl
 
-    table = pl.read_csv(path, separator="\t", infer_schema_length=None)
+    from ..io.airr import read_table
     from ..io.columns import junction_column
+    table = read_table(path)
     name = junction_column(table, column or fallback)
     if name not in table.columns:
         raise ValueError(f"{name} absent from {path}; it has {', '.join(table.columns)}")

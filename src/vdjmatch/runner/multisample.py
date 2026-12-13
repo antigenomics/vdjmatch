@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import polars as pl
 
+from ..io.columns import AA_PATTERN
 from .. import aggregate, io, match
 from ..api import Annotator, _append_calls, _prepare
 from ..aggregate.candidates import PMHC
@@ -60,9 +61,12 @@ def annotate_sample(
     params = match.search_params(
         scope, engine="seqtm", matrix=matrix or "", gap_open=gap, gap_extend=gap
     )
-    if paired and paired_marginals:
+    if paired and not paired_marginals and (match_v or match_j):
+        raise ValueError("paired matching does not support match_v/match_j; use single-chain matching or disable these flags")
+    if paired:
         queries,report = io.read_cell(sample_path,link=link,source=source,
             sequence_convention=sequence_convention,return_report=True)
+    if paired and paired_marginals:
         axes,prepared = ann.paired_scope_candidates(queries,scope=params,
             ball=search_mode=='ball',soft_v=soft_v,matrix=matrix,match_v=match_v,match_j=match_j,
             control=control,calibrate=with_evalue,species=species,threads=threads,
@@ -70,7 +74,7 @@ def annotate_sample(
         calls = _paired_scope_calls(queries,axes,species=species,radii=range(1,max_radius+1) if search_mode=='ball' else [None])
         for name,q in zip(('alpha','beta'),prepared):
             flags = q.select('query_id',
-                (pl.col('cdr3').is_not_null() & pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$')).fill_null(False).alias(name+'_query_valid'),
+                (pl.col('cdr3').is_not_null() & pl.col('cdr3').str.contains(AA_PATTERN)).fill_null(False).alias(name+'_query_valid'),
                 *[pl.col(field).alias(name+'_'+field) for kind in ('v','j')
                     for field in ('original_'+kind,kind+'_imputed') if field in q.columns])
             calls = calls.join(flags,on='query_id',how='left',validate='m:1')
@@ -83,23 +87,12 @@ def annotate_sample(
             'TRB.candidates':axes['TRB'],'calls':calls,'summary':summary,
             'ingestion':pl.DataFrame([report])}
     if paired:
-        if match_v or match_j:
-            raise ValueError(
-                "paired matching does not support match_v/match_j; "
-                "use single-chain matching or disable these flags"
-            )
-        queries, report = io.read_cell(
-            sample_path,
-            link=link,
-            source=source,
-            sequence_convention=sequence_convention,
-            return_report=True,
-        )
+        _, qa = _prepare(queries, "cdr3a", locus="TRA")
+        _, qb = _prepare(queries, "cdr3b", locus="TRB")
         # Joint calibration is handled explicitly by the paired API.
         result = ann.paired_candidates(
             queries,
-            cdr3a="cdr3a",
-            cdr3b="cdr3b",
+            _prepared_queries=(qa, qb),
             scope=params,
             threads=threads,
             control=control,
@@ -112,8 +105,6 @@ def annotate_sample(
             exclude_exact=exclude_exact,
         )
         hits,c = result if retain_hits else (index.empty_hits(queries.schema['query_id']),result)
-        _, qa = _prepare(queries, "cdr3a", locus="TRA")
-        _, qb = _prepare(queries, "cdr3b", locus="TRB")
         q = qa.join(qb.select("query_id"), on="query_id")
         calls = _append_calls(queries, q, c, index.genes, "vdjmatch_", paired=True)
         return {
@@ -172,6 +163,7 @@ def annotate_sample(
         score_scale=400.0 if matrix is not None else 1.0,
         exclude_exact=exclude_exact,
         retain_hits=retain_hits,
+        _queries_prepared=True,
         _hit_consumer=None if retain_hits else summarize,
     )
     calls = _append_calls(queries, queries, c, index.genes, "vdjmatch_")

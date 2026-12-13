@@ -23,16 +23,12 @@ def resolve_v_alleles(calls, model, *, locus=None):
     Mouse -DV and /DV spellings merge only when their aligned templates agree.
     """
     import polars as pl
-    aliases,exact_targets=_v_allele_aliases(model)
-    values=pl.Series(calls,dtype=pl.String)
-    unique=values.drop_nulls().unique()
-    resolved=[]
-    for raw in unique:
-        token=raw.strip()
-        exact=token if '*' in token else token+'*01'
-        candidates={exact_targets[exact]} if exact in model else aliases.get(token,set())
-        target=next(iter(candidates)) if len(candidates)==1 else None
-        resolved.append(target if target is not None and (locus is None or model[target]['locus']==locus) else None)
+    values = pl.Series(calls, dtype=pl.String)
+    unique = values.drop_nulls().unique()
+    lookup = _v_allele_lookup(model)
+    resolved = [lookup.get(raw.strip()) for raw in unique]
+    if locus is not None:
+        resolved = [g if g and model[g]["locus"] == locus else None for g in resolved]
     return values.replace_strict(unique,pl.Series(resolved,dtype=pl.String),default=None,return_dtype=pl.String)
 
 
@@ -109,6 +105,18 @@ def impute_reference_v_alleles(calls, model, *, locus, cdr_loops=('cdr1', 'cdr2'
         raise ValueError('no complete co-locus V-loop template for reference imputation')
     alleles, imputed, _ = resolve_with_fallback(calls, complete, locus=locus, junctions=junctions, species=species)
     return alleles, imputed.alias('v_geometry_imputed')
+
+
+def with_v_keys(frame, model, species, locus, *, seq="cdr3", v="v", allele="_allele",
+                flag="v_geometry_imputed", key="_v_key"):
+    """Share modeled loops without collapsing distinct unresolved V calls into one search key."""
+    import polars as pl
+
+    alleles, imputed = impute_reference_v_alleles(frame[v], model, locus=locus,
+                                                  junctions=frame[seq], species=species)
+    original = pl.struct(pl.col(v).alias("v")).struct.json_encode()
+    return frame.with_columns(alleles.alias(allele), imputed.alias(flag),
+                              pl.when(imputed).then(original).otherwise(alleles).alias(key))
 
 
 def _v_allele_aliases(model):

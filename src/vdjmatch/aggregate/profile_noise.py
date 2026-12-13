@@ -8,6 +8,7 @@ import polars as pl
 from scipy import sparse
 from scipy.special import rel_entr
 
+from ..io.columns import AA_PATTERN
 from .structure import _gene_expression
 from ..evalue.epitope_rules import _tokens
 
@@ -40,7 +41,7 @@ def profile_noise(rows, *, locus, eligible_targets, motif_modes=('exact3',), shu
     if not targets:
         return {}
     source = rows.select('_target', 'cdr3', _gene_expression(locus, 'V').fill_null(_UNKNOWN).alias('_v'))
-    if source['cdr3'].null_count() or not source['cdr3'].str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').all():
+    if source['cdr3'].null_count() or not source['cdr3'].str.contains(AA_PATTERN).all():
         raise ValueError('profile noise requires valid full amino-acid junctions')
     keys = source.select('cdr3', '_v').unique().sort('_v', 'cdr3').with_row_index('_key')
     if keys.is_empty():

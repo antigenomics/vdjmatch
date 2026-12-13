@@ -3,6 +3,7 @@ from itertools import islice
 
 import numpy as np
 import polars as pl
+from ..io.columns import AA_PATTERN
 
 
 def abundance_coverage(counts, *, nboot=200, seed=0, threads=1):
@@ -201,7 +202,7 @@ def reference_graph(records, *, geometry, radius=None, species='human', locus='T
     from seqtree import gapblock
     if geometry not in ('levenshtein', 'sw') or threads < 1 or pair_budget < 1:
         raise ValueError('known geometry, positive threads and pair budget required')
-    if records.filter(~pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)).height:
+    if records.filter(~pl.col('cdr3').str.contains(AA_PATTERN).fill_null(False)).height:
         raise ValueError('graph requires valid full junctions')
     nodes = records.group_by('group_id', 'cdr3', 'v', 'j').len(name='occurrences').sort(
         'group_id', 'cdr3', 'v', 'j', nulls_last=True).with_row_index('node')

@@ -221,3 +221,45 @@ def test_airr_cell_optional_count_absent_is_one_observation(tmp_path):
     )
     out = read_cell(write_table(tmp_path, frame))
     assert out["counta"].to_list() == [1] and out["countb"].to_list() == [1]
+
+
+def test_in_memory_airr_keeps_source_rows_and_custom_link(tmp_path):
+    frame = pl.DataFrame({
+        "query_id": ["007", "002", "081"], "junction_aa": ["CAVF", "CASSF", None],
+        "locus": ["TRA", "TRB", "TRB"], "cell_id": ["a", "b", "c"],
+        "clone_id": ["001", "001", "002"], "duplicate_count": ["3", "2", "7"],
+    })
+    path = write_table(tmp_path, frame)
+    cells, report = read_cell(frame, source="airr", link="clone_id", return_report=True)
+    expected, expected_report = read_cell(path, source="airr", link="clone_id", return_report=True)
+    assert cells.equals(expected) and report == expected_report
+    assert cells.select("pair_id", "query_ida", "query_idb").rows() == [("001", "007", "002")]
+    assert read_rearrangement(path, raw=frame).equals(read_rearrangement(path))
+    with pytest.raises(ValueError, match="counts"):
+        read_cell(frame.with_columns(pl.lit("2.5").alias("duplicate_count")), link="clone_id")
+
+
+def test_empty_raw_projection_keeps_header_and_types(tmp_path):
+    from vdjmatch.io.airr import read_table, table_schema
+
+    frame = pl.DataFrame(schema={"sequence_id": pl.String, "count": pl.Int64})
+    for path in (write_table(tmp_path, frame), tmp_path / "empty.pq"):
+        if path.suffix == ".pq":
+            frame.write_parquet(path)
+        expected = read_table(path)
+        assert table_schema(path) == expected.schema
+        assert read_table(path, columns=pl.exclude("sequence_id")).schema == expected.select("count").schema
+
+
+@pytest.mark.parametrize("placeholder,cell", [(".", False), ("NA", True)])
+def test_in_memory_airr_obeys_producer_nulls_and_nt_validation(tmp_path, placeholder, cell):
+    frame = pl.DataFrame({
+        "clone_id": ["007", "007"], "junction_aa": ["CAVF", placeholder],
+        "v_call": ["TRAV1", "TRBV1"], "j_call": ["TRAJ1", "TRBJ1"],
+    })
+    if cell:
+        frame = frame.with_columns(pl.col("clone_id").alias("cell_id"))
+    assert read_cell(frame, valid_aa=False).equals(read_cell(write_table(tmp_path, frame), valid_aa=False))
+    if not cell:
+        with pytest.raises(ValueError, match="invalid DNA"):
+            read_cell(frame.with_columns(pl.lit("T?G").alias("junction")))
