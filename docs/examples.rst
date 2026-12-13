@@ -38,7 +38,12 @@ the supplied synthetic queries; it does not rebuild the database or measure
 biological accuracy. The manifest records the chosen reference identity.
 
 The cohort contains four single-chain rows across two samples and two paired
-receptors, including an incomplete pair. Inspect these outputs:
+receptors, including an incomplete pair. In ``cohort.queries.tsv``, find
+the ``UNKNOWN`` V call for ``q2`` in sample B. Inspect ``resolved_v_b``,
+``v_fallback_b`` and ``v_proposals_b`` together. A proposal based on the
+junction is an inference. With the bundled templates the example reports
+``TRBV19*01``, a true fallback flag and three proposals. Keep the submitted
+call in the source record.
 
 .. list-table:: Annotation outputs
    :header-rows: 1

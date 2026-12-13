@@ -42,7 +42,15 @@ def _paired_input(path, raw, model, organism, *, resolved_v_nearest=False):
     sequence_pattern = r'^[ACDEFGHIKLMNPQRSTVWY]{5,}$' if resolved_v_nearest else r'^[ACDEFGHIKLMNPQRSTVWY]{8,}$'
     for suffix,locus,name in [('a','TRA','alpha'),('b','TRB','beta')]:
         allele='_allele'+suffix
-        alleles, imputed = impute_reference_v_alleles(pairs['v_call_'+name], model, locus=locus, impute=not resolved_v_nearest)
+        if resolved_v_nearest:
+            from ..match.v_loop_model import resolve_with_fallback
+            alleles, imputed, proposals = resolve_with_fallback(pairs['v_call_'+name], model, locus=locus,
+                                                        junctions=pairs["cdr3"+suffix], species=organism)
+            pairs = pairs.with_columns(proposals.alias("v_proposals_" + suffix),
+                                       imputed.alias("v_fallback_" + suffix), alleles.alias("native" + suffix))
+        else:
+            alleles, imputed = impute_reference_v_alleles(pairs['v_call_'+name], model, locus=locus,
+                                                          junctions=pairs["cdr3"+suffix], species=organism)
         pairs=pairs.with_columns(alleles.alias(allele), imputed.alias('v_geometry_imputed_'+name)).with_columns(
             pl.when(pl.col('v_geometry_imputed_'+name)).then(pl.struct(pl.col('v_call_'+name).alias('v')).struct.json_encode())
                 .otherwise(pl.col(allele)).alias('_v_key'+suffix))

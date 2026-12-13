@@ -11,6 +11,13 @@ matching API. The submodules below cover reference access, sequence search,
 calibration and table input/output. Use :func:`vdjmatch.io.read_table` to
 read raw CSV, TSV, gzip-compressed text or Parquet with an optional column projection.
 
+The batch API accepts ``epitope``, ``antigen_species``, ``mhc_a``, ``mhc_b``
+and ``mhc_match`` to select a reference before scoring. See :ref:`cli-annotate`
+for V-call fallbacks, matched calibration and filter semantics.
+For clustering, ``vdjmatch.cluster`` provides fuzzy overlap functions,
+``vdjmatch.match.cluster`` implements receptor DBSCAN, and vdjtools
+handles clustering of repertoire samples.
+
 CPU budgets
 -----------
 
@@ -45,8 +52,7 @@ default compact output reports VDJmatch ranks. Pass one matching null directory 
 primary locus through ``score_null_dir`` for calibrated calls with the matching
 VDJdb release ZIP. ``score_target_fpr`` defaults to ``0.01``. With paired input,
 ``TRA.selection`` and ``TRB.selection`` report uncalibrated rankings for the
-observed chains. ``score_model="kernel"`` selects the previous score and
-``selection_only=False`` requests its full candidate and target evidence.
+observed chains.
 ``threads`` also bounds the Polars pool. Set ``POLARS_MAX_THREADS`` before importing
 Polars if that library has already initialized its pool; a larger existing pool
 raises an error before input loading. Generated-field collisions retain input
@@ -249,12 +255,11 @@ Experimental V-conditioned motif evidence
 Measured V-loop contact weights
 -------------------------------
 
-Candidate, not deployed: the V-loop term still sums every aligned column at unit weight.
-:mod:`vdjmatch.match.contacts` reads a structural atlas of how often each IMGT position of
-the V domain is in contact with the peptide, the MHC, or the receptor's opposite chain, and
-turns it into per-column weights for that sum. Request one through ``contact_partner=`` on
-:func:`vdjmatch.match.geometry.precompute_v_loop_distances` and pass the prepared context to
-the scoring batch as usual.
+The default ``cdr12-fmu`` geometry uses uniform CDR1 and CDR2 weights
+and atlas-derived MHC contact weights for the framework. For a diagnostic
+comparison, ``contact_partner=`` on
+:func:`vdjmatch.match.geometry.precompute_v_loop_distances` selects
+contact weights for the loops. Keep this setting with the reported distance.
 
 .. automodule:: vdjmatch.match.contacts
    :members: contact_counts, loop_columns, column_weights, load_atlas, atlas_path

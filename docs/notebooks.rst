@@ -14,7 +14,7 @@ Start here
      <a class="proj-card" href="notebooks/vdjdb_annotation.html">
        <span class="proj-card__type">Official VDJdb release</span>
        <h3>Annotate an AIRR query against VDJdb</h3>
-       <p>Use the current release or a pinned local ZIP. Read VDJmatch evidence,
+       <p>Use the package’s pinned release or a local ZIP. Read VDJmatch evidence,
        query dispositions, and the reference manifest.</p>
      </a>
      <a class="proj-card" href="notebooks/annotation.html">

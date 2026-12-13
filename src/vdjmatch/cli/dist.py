@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import cpu_budget
-from .rule_options import add_rule_options
+from .rule_options import GERMLINE_HELP, add_rule_options
 
 #: A block of this many query rows keeps one distance plane inside a few hundred MiB
 #: whatever the reference size, which is what lets the command stream a large query set.
@@ -20,7 +20,7 @@ PLANE_CELLS = 4_000_000
 
 def register(subparsers):
     parser = subparsers.add_parser(
-        "dist", help="receptor distances under the declared scoring rule")
+        "dist", description=GERMLINE_HELP, help="receptor distances under the declared scoring rule")
     parser.add_argument("queries", type=Path, help="TSV of query receptors")
     parser.add_argument("--reference", type=Path, required=True,
                         help="TSV of reference receptors")
@@ -45,17 +45,35 @@ def register(subparsers):
     return parser
 
 
-def _receptors(frame, args, chains):
+def _receptors(frame, args, chains, model):
     """Per-chain junction and V columns, in the order the paired geometry expects."""
     if len(chains) == 2:
         columns = ((args.alpha_junction_col, args.alpha_v_col), (args.junction_col, args.v_col))
     else:
         columns = ((args.junction_col, args.v_col),)
-    missing = [c for pair in columns for c in pair if c not in frame.columns]
+    aliases = {"v_call": ("v",)}
+    if len(chains) == 2:
+        aliases = {"v_call_alpha": ("v_alpha",), "v_call": ("v_call_beta", "v_beta"),
+                   "junction_aa": ("junction_aa_beta", "cdr3_aa_beta", "cdr3_beta")}
+    def column(name):
+        return next((key for key in (name, *aliases.get(name, ())) if key in frame.columns), name)
+    from ..io.columns import junction_column
+    columns = [(junction_column(frame, column(j)), column(v)) for j, v in columns]
+    missing = [c for j, v in columns for c in (j, v) if c not in frame.columns and (c == j or v not in {"v_call", "v_call_alpha"})]
     if missing:
         raise ValueError(f"{', '.join(sorted(set(missing)))} absent from the input")
-    return ([frame[junction].to_list() for junction, _ in columns],
-            [frame[v].to_list() for _, v in columns])
+    from ..match.v_loop_model import resolve_with_fallback
+    import polars as pl
+
+    seqs, genes = [], []
+    for chain, (junction, v) in zip(chains, columns):
+        seq = frame[junction].cast(pl.String).str.strip_chars().str.to_uppercase()
+        calls = frame[v] if v in frame.columns else pl.repeat(None, frame.height, dtype=pl.String, eager=True)
+        alleles, _, _ = resolve_with_fallback(calls, model, locus="TRA" if chain == "a" else "TRB",
+                                           junctions=seq, species=args.species)
+        seqs.append(seq.to_list())
+        genes.append(alleles.to_list())
+    return seqs, genes
 
 
 def main(args):
@@ -83,9 +101,9 @@ def main(args):
     loci = loci_for(chains)
     shaped = junction_shaping(args.score_position_weighting, args.species, loci)
 
-    query_seq, query_v = _receptors(queries, args, chains)
-    ref_seq, ref_v = _receptors(reference, args, chains)
-    reference_profiles = [profiles_or_flat(shaped[c], ref_seq[c], ref_v[c], loci[c])
+    query_seq, query_v = _receptors(queries, args, chains, context["model"])
+    ref_seq, ref_v = _receptors(reference, args, chains, context["model"])
+    reference_profiles = [profiles_or_flat(shaped[c], ref_seq[c], ref_v[c], loci[c], species=args.species)
                           for c in range(len(chains))]
     query_ids = (queries[args.id_col] if args.id_col else
                  pl.Series("query", np.arange(queries.height)))
@@ -108,7 +126,7 @@ def main(args):
         block_v = [chain[start:stop] for chain in query_v]
         extras = block_extras(
             shaped, chains, interface_weight=args.score_interface_weight,
-            query=[profiles_or_flat(shaped[c], block_query[c], block_v[c], loci[c])
+            query=[profiles_or_flat(shaped[c], block_query[c], block_v[c], loci[c], species=args.species)
                    for c in range(len(chains))],
             reference=reference_profiles)
         if matrix == "vdjam":

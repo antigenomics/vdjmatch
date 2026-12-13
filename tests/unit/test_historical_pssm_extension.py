@@ -99,9 +99,9 @@ def test_missing_positional_kernel_fails_before_control_loading(monkeypatch):
 
 
 def test_stale_native_binding_is_rejected(monkeypatch):
-    from seqtree import _core
+    from vdjmatch.provenance import seqtree_native
     from vdjmatch.replay.pssm import require_historical_pssm_kernel
-    monkeypatch.setattr(_core,'gapblock_matrix',lambda:None)
+    monkeypatch.setattr(seqtree_native(),'gapblock_matrix',lambda:None)
     with pytest.raises(RuntimeError,match='requires positional seqtree'):
         require_historical_pssm_kernel()
 

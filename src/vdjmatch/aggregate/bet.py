@@ -179,7 +179,7 @@ def matched_enrichment(observations, control, matches, targets, *, replicates=20
             fields['excess_'+endpoint]=observed-mean
             fields['enrichment_'+endpoint]=np.divide(observed,mean,out=np.full(inventory.height,np.nan),where=mean>0)
             fields.update({'mock_mean_'+endpoint:mean,'mock_lower_'+endpoint:np.quantile(values,.025,axis=0),'mock_upper_'+endpoint:np.quantile(values,.975,axis=0),'p_'+endpoint:(1+np.count_nonzero(values>=observed,axis=0))/(replicates+1)})
-        summaries.append(pl.concat([inventory.drop('_target'),pl.DataFrame(fields)],how='horizontal'))
+        summaries.append(inventory.drop('_target').hstack(pl.DataFrame(fields)))
         mock=pl.DataFrame(dict(_target=np.tile(np.arange(inventory.height),replicates),replicate=np.repeat(np.arange(replicates),inventory.height),mock_records=mock_records.ravel(),mock_reads=mock_reads.ravel())).with_columns(pl.col('_target').cast(inventory.schema['_target']),pl.lit(sample).alias('sample_id'))
         mock_tables.append(mock.join(inventory,on='_target',validate='m:1').drop('_target'))
     return pl.concat(summaries),pl.concat(mock_tables),pl.DataFrame(audits)
@@ -474,8 +474,8 @@ def kernel_reference_counts(observations, panels, inventory, full_reference, *,
         search_keys=['cdr3','_allele','_v_key']
         models=panels.select('replicate').unique().sort('replicate').with_row_index('_model')
         model_axis=dict(models.select('replicate','_model').iter_rows())
-        prepared=_prepare_kernel_chain(panels.rename({'junction_aa':'cdr3'}),contexts['vdjam']['model'],locus)
-        q=_prepare_kernel_chain(queries,contexts['vdjam']['model'],locus)
+        prepared=_prepare_kernel_chain(panels.rename({'junction_aa':'cdr3'}),contexts['vdjam']['model'],locus,species)
+        q=_prepare_kernel_chain(queries,contexts['vdjam']['model'],locus,species)
         eligible=np.zeros((models.height,queries.height),dtype=bool)
         if prepared.height and q.height:
             sizes=prepared.select('replicate','group_id',*search_keys).unique().group_by('replicate','group_id').len().group_by('replicate').agg(pl.col('len').min())
@@ -484,7 +484,7 @@ def kernel_reference_counts(observations, panels, inventory, full_reference, *,
             members=prepared.select('replicate',*search_keys).unique().join(models,on='replicate',validate='m:1').join(whole,on=search_keys,validate='m:1').sort('_ref','_model')
             lengths=whole.select('_ref').join(members.group_by('_ref').len(),on='_ref',how='left',maintain_order='left')['len'].to_numpy()
             offsets=np.concatenate((np.zeros(1,dtype=np.uint64),np.cumsum(lengths,dtype=np.uint64)))
-            scale,_=distance_units(_substitution_costs('full','blosum62'))
+            scale,_=distance_units(_substitution_costs('full','vdjam'))
             axes=lambda frame:frame.select(pl.col('cdr3').alias('seq0'),pl.col('_allele').alias('v0'))
             chunks=grouped_total_distance_count_batch(axes(q),axes(whole),[distance_cutoff(22.5*scale)],
                 species=species,threads=threads,ctrim=3,v_loop_weight=1,alphabet='full',stem_depth=4,

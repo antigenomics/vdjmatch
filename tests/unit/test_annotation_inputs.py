@@ -521,3 +521,41 @@ def test_invalid_explicit_table_budget_rejected(tmp_path, core, monkeypatch, val
     with pytest.raises(ValueError, match='POLARS_MAX_THREADS'):
         annotate_repertoires('missing.tsv', reference=REFERENCE, output_prefix=tmp_path / 'out')
     assert not core
+
+
+def test_v_fallback_preserves_input_and_reports_ambiguity(tmp_path):
+    query = tmp_path / "input.tsv"
+    junction = "CASSIRSSYEQYF"
+    calls = ["TRBV19", "TRBV19*99", None, "TRAV1-1", "TRBV2,TRBV19"]
+    pl.DataFrame({"junction_aa": [junction]*len(calls), "v_call": calls, "locus": ["TRB"]*len(calls)}).write_csv(query, separator="\t")
+    reference = Path(__file__).parents[2] / "examples/inputs/reference.tsv"
+    result = annotate_repertoires(query, reference=reference, output_prefix=tmp_path/"calls")["queries"]
+    assert result["v_call"].to_list() == calls
+    assert result["resolved_v_b"].to_list() == ["TRBV19*01"]*3 + [None, None]
+    assert result["v_fallback_b"].to_list() == [False, True, True, False, False]
+    assert result["v_proposals_b"][1] == 0 and result["v_proposals_b"][2] > 1
+    assert result["status"].to_list() == ["matched"]*3 + ["invalid_query_or_gene"]*2
+    query.write_text("junction_aa\n" + junction + "\n")
+    inferred = annotate_repertoires(query, locus="TRB", reference=reference, output_prefix=tmp_path/"inferred")
+    assert inferred["queries"]["resolved_v_b"].item() == "TRBV19*01"
+
+
+def test_annotation_filters_wide_calls_and_catalogue_spelling(tmp_path):
+    inputs = Path(__file__).parents[2] / "examples/inputs"
+    query, reference = tmp_path / "wide.tsv", tmp_path / "reference.tsv"
+    pl.read_csv(inputs/"paired.tsv", separator="\t").head(1).rename({
+        f"{g}_{lane}": f"{g}_call_{lane}" for g in ("v", "j") for lane in ("alpha", "beta")
+    }).write_csv(query, separator="\t")
+    pl.read_csv(inputs/"reference.tsv", separator="\t").with_columns(
+        pl.lit("human").alias("species"), pl.col("cdr3", "epitope").str.to_lowercase(),
+        pl.when(pl.col("epitope") == "DEMO_A").then(pl.lit("self")).otherwise(pl.lit("viral")).alias("antigen.species"),
+    ).write_csv(reference, separator="\t")
+    filters = dict(mhc_a=["HLA-A*02"], mhc_b=["B2M"], mhc_match="compatible", antigen_species=["self"])
+    result = annotate_repertoires(query, reference=reference, output_prefix=tmp_path/"out", **filters)
+    assert result["manifest"]["reference_filters"] == filters
+    assert result["selection"]["selected_epitope"].item() == "DEMO_A"
+    assert result["queries"].select("v_calla", "v_callb", "j_calla", "j_callb").row(0) == (
+        "TRAV12-1", "TRBV19", "TRAJ33", "TRBJ2-7")
+    with pytest.raises(ValueError, match="filtered reference"):
+        annotate_repertoires(query, reference=reference, output_prefix=tmp_path/"bad",
+                             score_null_dir=tmp_path/"bank", epitope=["demo_a"])

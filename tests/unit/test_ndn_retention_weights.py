@@ -16,6 +16,15 @@ from vdjmatch.match.regions import (
 CHAIN, V, J = "TRB", "TRBV19*01", "TRBJ2-7*01"
 
 
+def test_retention_stops_at_first_allele_and_is_species_specific():
+    gene = "TRBV12-4"
+    assert germline_retention("TRB", gene, None, 17)[14] == 0
+    assert ndn_weights(17, gene, None, "TRB")[14] > 0
+    mouse = ndn_weights(17, gene, None, "TRB", species="mouse")
+    assert mouse == pytest.approx(significance_weights(17))
+    assert mouse != ndn_weights(17, gene, None, "TRB")
+
+
 def test_the_weight_is_the_product_of_the_two_profiles_at_mean_one():
     length = 13
     retention = germline_retention(CHAIN, V, J, length)

@@ -34,6 +34,17 @@ def background(
     return load_background(locus=locus, species=species, size=size, cache_dir=cache_dir)
 
 
+def _control_fields(frame):
+    """Prefer explicit AIRR and VDJtools junctions to ambiguous producer fields."""
+    from ..io.columns import _resolve
+
+    fields = _resolve(frame)
+    lower = {name.lower(): name for name in frame.columns}
+    if "junction_aa" not in lower and "cdr3aa" in lower:
+        fields["cdr3"] = lower["cdr3aa"]
+    return fields
+
+
 def raw_background(locus="TRB", species="human", path=None, *, labelled=False):
     """Build a fresh control index from a raw table or bundled human TRB junctions.
 
@@ -56,24 +67,24 @@ def raw_background(locus="TRB", species="human", path=None, *, labelled=False):
         path = Path(path)
         suffix = path.with_suffix("").suffix if path.suffix == ".gz" else path.suffix
         separator = "," if suffix == ".csv" else "\t"
-        headers = pl.read_csv(path, separator=separator, n_rows=0).columns
-        column = next(
-            (c for c in ("junction_aa", "cdr3_aa", "cdr3", "cdr3aa") if c in headers),
-            None,
-        )
+        header = pl.read_csv(path, separator=separator, n_rows=0)
+        lower = {name.lower(): name for name in header.columns}
+        fields = _control_fields(header)
+        column = fields.get("cdr3")
         if column is None:
             raise ValueError("control requires a junction_aa or legacy junction column")
-        if column != "junction_aa" and (
-            any(c in headers for c in ("v_call", "j_call", "sequence_id"))
-        ):
-            raise ValueError(
-                "AIRR control requires junction_aa; bare CDR3 cannot be calibrated"
-            )
-        genes = {kind: next((c for c in aliases if c in headers), None) for kind, aliases in
-            [('v', ('v_call', 'v_gene', 'v.segm', 'v')), ('j', ('j_call', 'j_gene', 'j.segm', 'j'))]}
-        frame = pl.read_csv(
-            path, separator=separator, columns=list(dict.fromkeys([column, *[c for c in genes.values() if c], *[c for c in ('species','organism','locus') if c in headers]])) if labelled else [column], infer_schema_length=0
-        )
+        genes = {kind: fields.get(kind) for kind in ("v", "j")}
+        metadata = {lower[c]: c for c in ("species", "organism", "locus") if c in lower}
+        selected = [column]
+        if labelled:
+            selected.extend(c for c in genes.values() if c)
+            selected.extend(metadata)
+        frame = pl.read_csv(path, separator=separator, columns=selected, infer_schema_length=0)
+        if labelled:
+            frame = frame.rename(metadata)
+        if column.lower() in {"cdr3", "cdr3_aa"}:
+            from ..io.columns import require_anchors
+            require_anchors(frame, column)
         frame = frame.with_columns(pl.col(column).str.strip_chars().str.to_uppercase())
         valid = frame.filter(pl.col(column).str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$"))
         sequences = valid[column].unique().sort().to_list()
@@ -145,19 +156,21 @@ def raw_gene_background(path, locus="TRB", species="human", *, deduplicate=True,
     path = Path(path)
     suffix = path.with_suffix("").suffix if path.suffix == ".gz" else path.suffix
     separator = "," if suffix == ".csv" else "\t"
-    headers = pl.read_csv(path, separator=separator, n_rows=0).columns
-    sequence = next((c for c in ("junction_aa", "cdr3_aa", "cdr3", "cdr3aa") if c in headers), None)
-    v = next((c for c in ("v_call", "v_gene", "v.segm", "v") if c in headers), None)
+    header = pl.read_csv(path, separator=separator, n_rows=0)
+    lower = {name.lower(): name for name in header.columns}
+    fields = _control_fields(header)
+    sequence, v = fields.get("cdr3"), fields.get("v")
     if sequence is None or v is None:
         raise ValueError("total-distance controls require full junction and V columns")
-    if sequence != "junction_aa" and any(c in headers for c in ("v_call", "j_call", "sequence_id")):
-        raise ValueError("AIRR control requires junction_aa; bare CDR3 cannot be calibrated")
-    j = next((c for c in ("j_call", "j_gene", "j.segm", "j") if c in headers), None) if include_j else None
-    species_column = next((c for c in ("species", "organism") if c in headers), None)
-    locus_column = next((c for c in ("locus", "chain") if c in headers), None)
+    j = fields.get("j") if include_j else None
+    species_column = lower.get("species", lower.get("organism"))
+    locus_column = lower.get("locus", lower.get("chain"))
     raw = pl.read_csv(path, separator=separator,
                       columns=[sequence, v, *[c for c in (species_column, locus_column, j) if c]],
                       infer_schema_length=0)
+    if sequence.lower() in {"cdr3", "cdr3_aa"}:
+        from ..io.columns import require_anchors
+        require_anchors(raw, sequence)
     selected = raw
     if species_column:
         aliases = {}

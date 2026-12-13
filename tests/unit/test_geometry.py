@@ -180,12 +180,12 @@ def test_reference_loop_imputation_retains_known_templates_and_flags_missing():
     model = load_v_loops('human')
     calls = pl.Series('v', ['TRBV19', None, 'TRBV999', 'TRBV1', 'TRBV19'])
     before = calls.clone()
-    alleles, missing = impute_reference_v_alleles(calls, model, locus='TRB')
-    assert alleles.to_list() == ['TRBV19*01', 'TRBV1*01', 'TRBV1*01', 'TRBV1*01', 'TRBV19*01']
-    assert impute_reference_v_alleles(['TRBV20-1'] * 8 + [None], model, locus='TRB')[0][-1] == alleles[1]
+    alleles, missing = impute_reference_v_alleles(calls, model, locus='TRB',
+        junctions=['CASSIRSSYEQYF'] * len(calls))
+    assert alleles.to_list() == ['TRBV19*01', 'TRBV19*01', 'TRBV19*01', 'TRBV1*01', 'TRBV19*01']
     assert missing.to_list() == [False, True, True, False, False]
     assert calls.equals(before)
-    assert impute_reference_v_alleles([None], model, locus='TRB')[0].null_count() == 0
+    assert impute_reference_v_alleles([None], model, locus='TRB')[0].null_count() == 1
 
 
 def test_rhesus_beta_distance_matches_external_landmark(comparator_table):

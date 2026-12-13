@@ -1,81 +1,70 @@
 Reproducing the paper
 =====================
 
-Every figure and table in the paper is drawn from a recorded table, and every recorded
-table is the output of one of the commands below. This page is the map.
+The manuscript builds figures and typesets recorded tables. The analysis
+project prepares assay inputs, runs the installed CLI and reduces its outputs.
+Rebuilding the document checks the deposits. Recomputing a measurement also
+requires the matching software, reference, model parameters and raw inputs.
 
-The command line designs and scores; the statistics and the plots live in the analysis
-repository. That split is deliberate, but it is only honest if the core calculation is
-reachable from the installed package. Where one is not yet exposed, the row says so.
+Recorded results and new runs
+-----------------------------
 
-Before anything else
---------------------
+The six functional views and the calibration replay use the pair-relative
+VDJAM rule from VDJmatch ``e1a422d62b1a378ab3dc138b88d68ed847ab47db`` with
+seqtree 1.5.2. The analysis receipt ``analysis/receipts/publication-20261212.md``
+records the equivalent explicit-prior producer and input checks. The
+manuscript's ``ANALYSIS_SCRIPTS.md`` identifies the separate versions used for
+clustering, repertoire studies and historical comparisons.
 
-Record the stack and pin the catalogue. Every recipe below starts here:
+Use the current scorer for new runs. Its aligned BLOSUM62 V-region penalties,
+retention weights and allele handling can change rankings. Rebuild matched
+null distributions before applying thresholds. Preserve the reference model
+when excluding exact hits from the hit list.
 
-.. code-block:: bash
-
-   vdjmatch --version
-   vdjmatch update --pin 2026-11-06 --asset legacy --cache ./reference-inputs
-
-The fetch verifies the asset against the release's ``manifest.json`` and ``SHA256SUMS``
-and refuses it if they disagree. The legacy bundle of ``2026-11-06`` is
-``vdjdb-legacy-2026-11-06.zip``, SHA-256 ``abf27975…`` -- the catalogue the paper reports.
-See :ref:`cli-provenance`.
-
-The map
--------
+Main figures
+------------
 
 .. list-table::
    :header-rows: 1
-   :widths: 20 34 46
+   :widths: 15 35 50
 
-   * - Float
-     - Command that produced its input
-     - Notes
-   * - Figure 1
-     - none
-     - A drawn schematic. It carries no data and states the score of equation (1).
-   * - Figure 2, Supplementary Figures S2–S7
-     - ``vdjmatch score-targets``
-     - Scores a comparator's own declared target rectangle, with ``--exclude-exact`` for
-       the benchmark hit-list mask. This is the matched-rectangle replay, a different
-       task from the catalogue search, and the two sets of values are not interchangeable.
-   * - Figure 3
-     - ``vdjmatch score``
-     - The frozen receptor score over the internally sorted NLV cohort. The precision
-       --recall reduction that the panel plots is an analysis script.
-   * - Figure 4
-     - ``vdjmatch score``, then the clustering reduction
-     - Graph construction, partitioning and the cluster metrics are **not** subcommands
-       today; they are driven by ``cluster_by_class.py`` and ``cluster_radius_replay.py``
-       in the analysis repository against the installed package.
-   * - Figure 5, Supplementary Figure S9
-     - ``vdjmatch score`` then ``vdjmatch blast``
-     - The score and margin surfaces over each generated null bank, and the calibrated
-       call decision on top of them.
-   * - Figure 6, Supplementary Figure S10
-     - ``vdjmatch repertoire-exact``
-     - One batched search per population, at the radius the row names.
-   * - Figure 7
-     - none
-     - Retrieval under an ablation substitution matrix is an analysis script,
-       ``matrix_retrieval.py``, against the installed package; ``score`` has no option
-       that selects the matrix. The structural contact counts are a separate tabulation.
-   * - Supplementary Table S1 (eligibility)
-     - none
-     - Generated from the recorded eligibility ledger; every cell is a count of recorded
-       rows, so regenerating it is the contract that keeps it true.
+   * - Figure
+     - Source
+     - What to check
+   * - 1
+     - Workflow diagram
+     - The illustrated scores explain the calculation.
+   * - 2
+     - Junction-prior count tables and ``export_junction_costs.py``
+     - Preserve the pair-relative projection and source table precision.
+   * - 3
+     - Neighbourhood example and structural atlas
+     - The contact maps are fixed inputs. Structural processing is separate
+       from sequence matching.
+   * - 4
+     - ``vdjmatch score`` and the functional assay reductions
+     - TCRvdb retains exact hits. Measured NLV excludes only source-exclusive
+       hits from issue 252. The three-target panel uses its own mini-database
+       with exact hits masked. Compare within each receptor view.
+   * - 5
+     - Distance graphs, clustering and retained-label summaries
+     - The single-chain and paired partitions and the paired retention
+       frontier have distinct rosters. Use the script roster for each panel.
+   * - 6
+     - ``vdjmatch repertoire-exact`` and cohort summaries
+     - Use the recorded vaccination and challenge inputs, sampling units,
+       Pgen settings and matching rule for each cohort.
 
-What is not here yet
---------------------
+For an independent check, run ``make`` in a clean manuscript checkout.
+The analysis script ``check_paper_deposits.py`` compares the submission
+archive with the original functional and calibration outputs. Its
+``--primary-only --include-pgen`` mode checks the primary series without
+requiring private comparator predictions.
 
-The PR and ROC reductions, the clustering metrics and the figure scripts are analysis
-code, and the resource contract allows that for post-analysis. What it does not allow is
-a *core* calculation reachable only through a private import, because a leading
-underscore is not a contract.
+Public reference helpers
+------------------------
 
-Four such imports existed; they are now public and tested, in :mod:`vdjmatch.reference`:
+Use these public names for analysis scripts.
 
 .. list-table::
    :header-rows: 1
@@ -92,21 +81,20 @@ Four such imports existed; they are now public and tested, in :mod:`vdjmatch.ref
    * - ``evalue.mock_reference._pgen_model_identity``
      - :func:`vdjmatch.reference.pgen_model_identity`
 
-The private names still work. What remains is the reductions themselves: until they are
-exposed, a row naming an analysis script is reproducible through the package plus that
-repository, not the package alone.
-
 Pinning a run of your own
 -------------------------
 
 .. code-block:: bash
 
+   mkdir -p run
    vdjmatch --version > run/stack.txt
    vdjmatch annotate queries.tsv \
-     --vdjdb reference-inputs/.../vdjdb-legacy-2026-11-06.zip \
+     --vdjdb "$VDJDB_ZIP" \
      --output-prefix run/annotation
 
-``--vdjdb`` on an explicit archive is the strongest form: it names the bytes rather than
-a tag. Without it the run resolves :func:`~vdjmatch.db.vdjdb.reference_tag`, which is a
-fixed release and not the newest one, and records what it used in the run's
-``*.params.json``.
+Set ``VDJDB_ZIP`` to the verified local release archive. The paper used the
+legacy bundle from 2026-11-06 with SHA-256
+``abf2797546753ed8a8c02c05d849a46514d903798d27ddd1ec3d38746471b82f``.
+Omitting ``--vdjdb`` selects :func:`~vdjmatch.db.vdjdb.reference_tag`.
+For this command, keep ``run/annotation.manifest.json`` alongside the output
+tables. The edit-search command ``vdjmatch match`` also writes ``*.params.json``.

@@ -28,7 +28,7 @@ def test_imputed_geometry_never_merges_original_reference_keys():
     from vdjmatch.aggregate.structure import composition
     from vdjmatch.match.geometry import impute_reference_v_alleles
     ref=pl.DataFrame(dict(cdr3=['CASSF']*4,v=['TRBV1',None,'UNKNOWN',None]))
-    allele,flag=impute_reference_v_alleles(ref['v'],{'TRBV1*01':dict(locus='TRB',cdr1='A',cdr2='A',cdr25='A')},locus='TRB')
+    allele,flag=impute_reference_v_alleles(ref['v'],{'TRBV1*01':dict(locus='TRB',cdr1='A',cdr2='A',cdr25='A')},locus='TRB',junctions=ref['cdr3'])
     ref=ref.with_columns(allele.alias('_allele'),flag)
     full,_=composition(ref,ref.select('cdr3').unique(),include_punctures=False)
     assert full['clonotype_keys']==3 and full['reference_records']==4

@@ -39,7 +39,8 @@ class PairedVdjdbIndex:
         if species is not None:
             if "species" not in vdjdb.columns or vdjdb.height and vdjdb["species"].null_count() == vdjdb.height:
                 raise ValueError("reference has no species metadata; use species=None explicitly")
-            vdjdb = vdjdb.filter(pl.col("species") == species)
+            from ..reference import catalogue_organism, catalogue_species
+            vdjdb = catalogue_species(vdjdb).filter(pl.col("species") == catalogue_organism(species))
         observations = build_paired_ref(vdjdb)
         keys = observations.select("alpha", "beta").unique().sort("alpha", "beta").with_row_index("pair_id")
         complexes = observations.join(keys, on=["alpha", "beta"], validate="m:1")

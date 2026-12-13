@@ -48,8 +48,8 @@ def test_kernel_hit_exclusion_keeps_reference_and_control_models():
 
 
 def test_grouped_exact_exclusion_rejects_old_native_model_semantics(monkeypatch):
-    from seqtree import _core
-    monkeypatch.setattr(_core,'exact_exclusion_hits_only',False,raising=False)
+    from vdjmatch.provenance import seqtree_native
+    monkeypatch.setattr(seqtree_native(),'exact_exclusion_hits_only',False,raising=False)
     empty=pl.DataFrame(schema={'seq0':pl.String,'v0':pl.String})
     with pytest.raises(RuntimeError,match='hit-list-only exact exclusion'):
         geometry.grouped_total_distance_count_batch(empty,empty,[0],exclude_exact=True)

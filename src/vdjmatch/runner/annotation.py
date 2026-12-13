@@ -169,8 +169,7 @@ def _score_population(sample, part, reference, context, threads, reference_popul
         reference, context["model"], species=species, locus=locus, allow_empty=True, source_counts=False)
     if locus == "paired":
         pairs, _ = _paired_input(sample, part, context["model"], species, resolved_v_nearest=True)
-        queries = _prepare(pairs.with_columns(pl.col("v_call_alpha").alias("va"),
-                                             pl.col("v_call_beta").alias("vb")), chains, context["model"])
+        queries = pairs.with_columns(pl.col("v_call_alpha").alias("va"), pl.col("v_call_beta").alias("vb"))
     else:
         aliases = {"human": ["human", "homosapiens", "homo sapiens"],
                    "mouse": ["mouse", "musmusculus", "mus musculus"]}
@@ -178,11 +177,17 @@ def _score_population(sample, part, reference, context, threads, reference_popul
                       if "species" in part.columns else pl.lit(True))
         queries = _prepare(part.with_columns(
             pl.col("junction_aa").str.strip_chars().str.to_uppercase().alias("cdr3" + chains),
-            pl.col("v_call").alias("v" + chains)), chains, context["model"])
+            pl.col("v_call").alias("v" + chains)), chains, context["model"], species=species)
         queries = queries.with_columns(
             pl.when(~species_ok).then(pl.lit("unselected_species"))
             .when((pl.col("locus") != locus) | ~_eligible(chains, "native", 5))
             .then(pl.lit("invalid_query_or_gene")).otherwise(pl.lit("searched")).alias("status"))
+    # Capture the inferred call before masking unsearchable pairs for the reducer.
+    inferred = []
+    for c in chains:
+        if queries["v_fallback_" + c].any():
+            inferred.extend([pl.col("native" + c).alias("resolved_v_" + c), pl.col("v_fallback_" + c), pl.col("v_proposals_" + c)])
+    query = queries.select("query_id", "status", *inferred)
     first_chain = "native" + chains[0]
     queries = queries.with_columns(
         pl.when(pl.col("status") == "searched").then(pl.col(first_chain)).otherwise(None).alias(first_chain))
@@ -211,10 +216,9 @@ def _score_population(sample, part, reference, context, threads, reference_popul
     disposition = disposition.with_columns(
         pl.when(pl.col("targets").is_not_null())
         .then(pl.col("targets").str.split(";")).otherwise(pl.col("target").reshape((-1, 1)))
-        .alias("target")).explode("target").drop("targets")
+        .alias("target")).explode("target", empty_as_null=True).drop("targets")
     disposition = disposition.join(selected, on="target", how="left", validate="m:1", maintain_order="left")
-    query = queries.select("query_id", "status").join(
-        maxima.select("query_id", "maximum"), on="query_id", validate="1:1", maintain_order="left")
+    query = query.join(maxima.select("query_id", "maximum"), on="query_id", validate="1:1", maintain_order="left")
     query = query.with_columns(
         pl.when(pl.col("status") != "searched").then(pl.col("status"))
         .when(pl.lit(targets.is_empty())).then(pl.lit("no_reference"))
@@ -234,6 +238,7 @@ def _score_population(sample, part, reference, context, threads, reference_popul
 
 def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_prefix="annotation",
                          locus="auto", species="HomoSapiens", threads=0,
+                         epitope=None, mhc_a=None, mhc_b=None, mhc_match="exact", antigen_species=None,
                          score_null_dir=None, score_target_fpr=.01, score_tie_policy=None, **options):
     """Annotate files, a directory, or path/sample_id metadata as population batches.
 
@@ -291,6 +296,8 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     frames, counts, reports, offset = [], [], [], 0
     for sample_id, path, info in rows:
         raw, report = io.normalize_annotation_input(path)
+        if locus in {"TRA", "TRB"}:
+            raw = raw.with_columns(pl.col("locus").fill_null(locus))
         # Resolve validated counts before the cohort introduces absent-alias nulls.
         count_column = io.columns._count_column(raw)
         count = (io.columns._integer_count(count_column) if count_column is not None else
@@ -343,7 +350,12 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     from ..evalue.control import _organism
     organism = _organism(species)
     banks = {}
+    filters = {name: value for name, value in dict(
+        epitope=epitope, mhc_a=mhc_a, mhc_b=mhc_b, antigen_species=antigen_species
+    ).items() if value is not None}
     if score_null_dir is not None:
+        if filters:
+            raise ValueError("filtered reference requires a matched null bank, not a full-reference --score-null-dir")
         active_lanes = ([locus] if locus != "auto" else
                         cohort.filter(pl.col("_population") == "single")["locus"].unique().to_list()
                         + (["paired"] if paired_rows.height else []))
@@ -400,7 +412,8 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
     def reference_loader():
         nonlocal normalized_reference
         if normalized_reference is None:
-            normalized_reference = db.load(reference)
+            from ..reference import catalogue_species
+            normalized_reference = catalogue_species(db.load(reference, mhc_match=mhc_match, **filters))
         return normalized_reference
     with TemporaryDirectory(prefix="vdjmatch-annotation-") as temporary:
         for population in ("TRA", "TRB", "paired"):
@@ -504,6 +517,7 @@ def annotate_repertoires(inputs=None, *, metadata=None, reference=None, output_p
         "populations": batches, "population_service_calls": score_service_calls,
         "native_threads": threads,
         "table_threads": pl.thread_pool_size(), "species": species, "locus": locus,
+        **({"reference_filters": dict(filters, mhc_match=mhc_match)} if filters else {}),
         "selection_only": True, "core_manifests": manifests, "outputs": outputs,
         "score_models": sorted({manifest["score_model"] for manifest in manifests}),
         **({"marginal_chain_rows": marginal_rows} if marginal_rows else {}),

@@ -77,8 +77,8 @@ def test_bound_evalue_round_trip_and_rejects_exact_policy_mismatch(tmp_path):
     assert main(args) == 0
     result = pl.read_csv(tmp_path / "out.calls.tsv", separator="\t", schema_overrides={"query_id": pl.String})
     assert result["query_id"].to_list() == ["00", "01", "02"]
-    assert result["E_null"].to_list() == [.2, .4, 0.]
-    assert result["null_tail_count"].to_list() == [2, 4, 0]
+    assert result["E_null"].to_list() == [.2, .4, .2]
+    assert result["null_tail_count"].to_list() == [2, 4, 2]
     assert result["call_score"].to_list() == [9., None, None]
     manifest = json.loads((tmp_path / "out.manifest.json").read_text())
     assert manifest["calibration"]["empirical_E_cutoff"] == .3
@@ -87,6 +87,16 @@ def test_bound_evalue_round_trip_and_rejects_exact_policy_mismatch(tmp_path):
     args.queries = excluded
     with pytest.raises(ValueError, match="exact-hit policy"):
         main(args)
+
+
+def test_null_ties_contribute_to_boundary_and_tail_but_cannot_be_called():
+    from vdjmatch.runner.calibration import _calibrate
+    cases = pl.DataFrame(dict(query_id=range(10), outcome=["null"]*10, null_source=["test"]*10,
+                              maximum=list(range(10)), tied=[False]*9+[True], score=[*range(9), None]))
+    calls, recipe = _calibrate(cases, {}, cases, {}, "test", .5, .75)
+    assert recipe["strict_boundary"] == 6
+    assert calls["null_tail_count"][-2:].to_list() == [2, 1]
+    assert calls["call_score"][-2:].to_list() == [8, None]
 
 
 def test_bound_evalue_rejects_tampered_export_and_fold_input(tmp_path):

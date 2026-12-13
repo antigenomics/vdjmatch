@@ -1,25 +1,42 @@
-# Bundled resources
+# Bundled scoring resources
 
-Provenance of the scoring resources carried over from the legacy Java vdjmatch
-(`legacy-java` branch, tag `1.3.1`). These are the v1 ("vdjam-2018") defaults; the
-manuscript re-derives segment/chain-specific matrices ("vdjam-2026") that drop in here
-without code changes.
+## Specificity scoring
 
-| File | Origin | Format | Use |
-|------|--------|--------|-----|
-| `vdjam.txt` | legacy `src/main/resources/vdjam.txt` | TSV `aa.1 aa.2 score` (similarity) | TCR CDR3 substitution similarity → `seqtree.SubstitutionMatrix.from_similarity` |
-| `score_coef.txt` | legacy `src/main/resources/score_coef.txt` | TSV per (species, gene, fun) | cloglog GLM coefficients over S(V),S(CDR1),S(CDR2),S(J),S(CDR3),indels |
-| `segm_score.txt` | legacy `src/main/resources/segm_score.txt` | TSV V/J + CDR1/CDR2 pairwise scores | segment similarity terms S(V), S(J) |
-
-`vdjam.txt` similarity → penalty follows seqtree's convention `pen(a,b)=s_aa+s_bb−2·s_ab`,
-the residue-level Gram transform. This is distinct from the legacy SM2
-sequence-alignment score `S(q,r)−max(S(q,q),S(r,r))`; the two conventions must not
-be substituted when reproducing the original fitted score.
-
-## Junction context
+The default scorer reads the 400 empirical similarities in `vdjam.txt` from
+`legacy-java` tag `1.3.1`, originally in `src/main/resources/`. It forms
+`s(a,a) + s(b,b) − 2s(a,b)` from the source similarities `s` for residues
+`a` and `b`, then charges each cysteine exchange the maximum penalty. The
+junction scorer keeps float64 precision. The edit index rounds these penalties.
 
 The three aggregate tables in `junction-prior/` parameterize pair-relative VDJAM
 for human and mouse TRA and TRB. They derive from the four annotated nucleotide
 pools in [AIRR Control](https://huggingface.co/datasets/isalgo/airr_control/tree/6aa39f9).
 The score manifest records the SHA-256 of each table. These parameters contain
 codon and origin counts, without individual clonotypes or generation probabilities.
+
+The `auto` position profile for TRB uses `trimming/position_significance.tsv`
+with the first allele per human V gene in `trimming/human_vj_retention.tsv`.
+Mouse TRB uses positional informativeness alone. The catalogue scorer supplies
+no J call for this profile.
+
+The allele-specific IMGT alignments in `vloops/` include CDR1, CDR2 and HV4.
+See [loop provenance](vloops/provenance.json) and the [license](vloops/LICENSE).
+The default `cdr12-fmu` geometry uses CDR1, CDR2 and MHC-facing positions
+outside these loops. The edit search's soft V term uses CDR1, CDR2 and HV4.
+Both use BLOSUM62 on aligned templates, scaled to the junction substitution
+ceiling. Integer replay has its own substitution and region settings.
+
+[Contact provenance](contacts/provenance.json) records the TCRen atlas
+revision and digests. The aligned V table was built by VDJmatch's
+`scripts/build_imgt_aligned_v.py` from the V-QUEST reference used for that atlas.
+Forty of the 348 mouse loop alleles have no matching aligned V row. Gaps
+in those framework positions contribute zero distance.
+
+## Historical replay
+
+The same legacy Java release supplied `score_coef.txt` (four complementary
+log-log fits by species and locus) and `segm_score.txt` (pairwise segment
+and CDR scores). The frozen fit uses a sequence similarity adjustment
+`S(q,r) − max(S(q,q),S(r,r))` for query `q` and reference `r`.
+The two human gene tables under `vgene/` support historical gene-family
+similarity calculations.

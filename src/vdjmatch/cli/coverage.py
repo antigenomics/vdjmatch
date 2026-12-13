@@ -60,7 +60,8 @@ def _main(a, *, inputs, scratch):
     from ..aggregate.reference_coverage import reference_graph, leiden_taxa, abundance_coverage, sw_knee
     from ..db.cache import sha256
     from ..evalue.control import _organism
-    from ..evalue.mock_reference import control_events, compute_pgen, iter_mock_references, EVENT_SAMPLER, PGEN_BINNING, _pgen_model_identity, _prepare_mock_control, load_pgen_features
+    from ..reference import pgen_model_identity
+    from ..evalue.mock_reference import control_events, compute_pgen, iter_mock_references, EVENT_SAMPLER, PGEN_BINNING, _prepare_mock_control, load_pgen_features
     from ..runner.annotation import _validate_output_paths
     from .structure import reference_groups
 
@@ -107,7 +108,7 @@ def _main(a, *, inputs, scratch):
             threads=a.threads, pair_budget=a.pair_budget)
     control_info, feature_identity = None, None
     if a.control:
-        from .combined import _raw_control
+        from ..io.control import _raw_control
         if inputs is None:
             if getattr(a, 'control_model', None):
                 from .control_model import load_control_model
@@ -132,7 +133,7 @@ def _main(a, *, inputs, scratch):
         control_info.update(sha256=sha256(Path(a.control)), events=int(events['event_weight'].sum()),
             event_keys=events.height, sampler=EVENT_SAMPLER, replicates=a.mock_replicates, pgen_binning=PGEN_BINNING,
             pgen_features=feature_identity,
-            pgen_model=feature_identity['model'] if feature_identity else _pgen_model_identity(organism, a.locus),
+            pgen_model=feature_identity['model'] if feature_identity else pgen_model_identity(organism, a.locus),
             pgen_source_sha256=sha256(Path(compute_pgen.__code__.co_filename)))
         for i, (task, _) in enumerate(groups):
             selected = reference.filter(pl.col('group_id') == i).rename({'cdr3': 'junction_aa'})
@@ -235,8 +236,9 @@ def _main(a, *, inputs, scratch):
         tables.append(path)
     stage_seconds['other_table_exports'] = time.monotonic()-phase
     from vdjtools.stats import rarefaction_batch
-    import vdjtools._core as stats_native
-    import seqtree._core as search_native
+    from ..provenance import vdjtools_binary
+    from ..provenance import seqtree_native
+    search_native = seqtree_native()
     from ..match.geometry import load_v_loops
     phase = time.monotonic()
     table_digests = {path.name:sha256(path) for path in tables}
@@ -251,7 +253,7 @@ def _main(a, *, inputs, scratch):
         v_model_sha256=sha256(Path(load_v_loops.__code__.co_filename).parents[1]/'resources/vloops'/f'{organism}_v_loops.tsv'),
         sw_distance='sum_loop [SW(s,s)+SW(t,t)-2*SW(s,t)]; raw BLOSUM62; full junction including anchors; selected V loops stripped of alignment dots; no trim/weights/kernel',
         clonotype_key='full junction + supplied normalized V call + supplied normalized J call; alleles retained; missing calls remain explicit',
-        v_model_policy='existing source-aware allele resolver, then flagged fixed first complete co-locus V-loop template for unresolved geometry; raw junction/V/J keys and occurrence counts retained; lexical template order; no target labels',
+        v_model_policy='existing source-aware allele resolver, then flagged same-gene or ARDA junction fallback when available for unresolved geometry; raw junction/V/J keys and occurrence counts retained; no target labels',
         leiden=dict(objective='RBConfiguration modularity', resolution=a.leiden_resolution, iterations='until stable', edges='unweighted; undirected; isolates retained'),
         sampling_unit='VDJdb source-record occurrence; community abundance sums member-clonotype occurrences; control draws use matched event slots',
         estimator='vdjtools iNEXT finite-sample Chao1; f2>0: S+(n-1)/n*f1^2/(2*f2); f2=0: S+(n-1)/n*f1*(f1-1)/2',
@@ -265,7 +267,7 @@ def _main(a, *, inputs, scratch):
         threads=a.threads, pair_budget=a.pair_budget, search_batches=1+int(knee_curve is not None),
         source_sha256=sha256(Path(__file__)), reducer_sha256=sha256(Path(reference_graph.__code__.co_filename)),
         stats_source_sha256=sha256(Path(rarefaction_batch.__code__.co_filename)),
-        stats_native_sha256=sha256(Path(stats_native.__file__)), search_native_sha256=sha256(Path(search_native.__file__)),
+        stats_native_sha256=sha256(vdjtools_binary()), search_native_sha256=sha256(Path(search_native.__file__)),
         software={name:version(name) for name in ('vdjmatch','seqtree','vdjtools','polars','numpy','igraph','leidenalg')},
         edge_storage='bounded native chunks; temporary per-population files; one population loaded for Leiden; final edges sorted by node IDs',
         graph_preparation_seconds=graph_seconds, stage_seconds=stage_seconds,

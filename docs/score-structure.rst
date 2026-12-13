@@ -3,6 +3,9 @@
 Junction matching and repertoire structure
 ==========================================
 
+These membership and repertoire statistics describe edit-based diagnostics.
+See :doc:`score-formalism` for inverse-rank annotation.
+
 Junction membership
 -------------------
 

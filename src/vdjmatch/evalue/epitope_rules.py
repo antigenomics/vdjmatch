@@ -20,7 +20,7 @@ def _tokens(frame, axes, mode, *, full_junction=False, wildcard_positions=(1,2))
         if 'imgt' in mode:seq=seq.str.replace_many(list(IMGT_CLASSES),list(IMGT_CLASSES.values()))
         tokens=frame.select('_id',seq.alias('_seq')).with_columns(
             pl.int_ranges(0,(pl.col('_seq').str.len_chars().cast(pl.Int64)-k+1).clip(lower_bound=0)).alias('_pos'))
-        tokens=tokens.explode('_pos').filter(pl.col('_pos').is_not_null()).with_columns(
+        tokens=tokens.explode('_pos', empty_as_null=True).filter(pl.col('_pos').is_not_null()).with_columns(
             pl.col('_seq').str.slice(pl.col('_pos'),k).alias('_token'))
         if k==4:
             tokens=pl.concat([tokens.select('_id',pl.concat_str(pl.col('_token').str.slice(0,p),pl.lit('X'),pl.col('_token').str.slice(p+1,3-p)).alias(f't{i}')) for p in wildcard_positions])
@@ -178,8 +178,8 @@ def reference_epitope_rules(queries, reference, background, *, paired=False,
     bounded correlated sequence bonus, never a calibrated independent likelihood.
     """
     from ..match.geometry import distance_cutoff,precompute_v_loop_distances
-    # 22.5 residue ceilings of the deployed table, the radius-factor default, rather than
-    # a constant fixed to a retired substitution scale.
+    # Rule replay uses 22.5 integer VDJAM ceilings. Its default context includes
+    # HV4 (cdr12plus). The specificity scorer resolves cdr12-fmu separately.
     if radius is None:
         from ..match.geometry import distance_units
         radius=22.5*distance_units()[0]

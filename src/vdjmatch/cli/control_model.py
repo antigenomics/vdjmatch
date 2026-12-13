@@ -22,7 +22,7 @@ def main(a):
     from ..db.cache import sha256
     from ..evalue.control import _organism
     from importlib.metadata import version
-    from .combined import _raw_control
+    from ..io.control import _raw_control
     from ..evalue.mock_reference import control_events
     from ..aggregate.structure import control_gene_usage
     from ..aggregate.motif_information import motif_population

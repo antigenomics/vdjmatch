@@ -5,14 +5,13 @@ import numpy as np
 def fixed_target_scores(native, correction, exact, target=None, proximity=None):
     """Return native and VDJmatch scores while masking exact hits only.
 
-    ``proximity`` turns the nearest distance into evidence; unset, the deployed negation
-    applies and the score is bitwise the deployed one.
+    ``proximity`` turns the nearest distance into evidence; unset, this replay negates the
+    distance. Annotation instead combines neighbourhood evidence by inverse rank.
 
     ``target`` replaces ``native + correction`` on the target side only. The comparator's
     own score and which query is supported at all stay on ``native``, so an alternate
     geometry is measured against a fixed reference rather than against itself.
 
-    The score is the negative distance to the nearest eligible reference.
     """
     if not native.shape[1]:
         return tuple(np.full(len(native), -np.inf) for _ in range(2))
@@ -54,10 +53,9 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
     when both chains are scored together and is therefore silently absent on a
     single-chain rectangle rather than approximated there.
 
-    ``v_regions="cdr12plus-mhc"`` extends the germline term to the MHC-facing IMGT
-    positions the loop fields omit -- it *adds* positions the deployed term never scores,
-    which is a different operation from reweighting the ones it does, and the two were
-    measured to behave differently.
+    This replay defaults to ``cdr12plus``, including HV4. The
+    ``cdr12plus-mhc`` setting adds MHC-facing framework positions.
+    Annotation uses ``cdr12-fmu`` with CDR1, CDR2 and framework contacts.
     """
     from ..match.score_rule import _regional_corrections
     from ..match.geometry import (distance_matrix, paired_distance_matrix,
@@ -67,7 +65,7 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
 
     # The candidate carries the contact weighting too, so the two arms compose: the target
     # side is then scored with this table *and* this germline weighting, which is what a
-    # combined rule means. With no partner this is the deployed per-region correction.
+    # combined rule means. Without a partner the replay retains its per-region correction.
     candidate = precompute_v_loop_distances(species=species, matrix=matrix,
                                             contact_partner=contact_partner,
                                             contact_statistic=contact_statistic,
@@ -82,7 +80,7 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
     reference_v = [[indices[1][column][i] for i in cols] for column in range(len(chains))]
     loci = loci_for(chains)
     shaped = junction_shaping(position_weighting, species, loci)
-    reference_profiles = [profiles_or_flat(shaped[c], reference[c], reference_v[c], loci[c])
+    reference_profiles = [profiles_or_flat(shaped[c], reference[c], reference_v[c], loci[c], species=species)
                           for c in range(len(chains))]
     # Native geometry has already applied the measured column weights.
     regions = [] if contact_partner else [_regional_corrections(candidate, locus) for locus in loci]
@@ -91,7 +89,7 @@ def recomputed_target(species, matrix, chains, q_seq, r_seq, indices, valid,
         block_rows = rows[start:start + step]
         query = [[q_seq[i, column] for i in block_rows] for column in range(len(chains))]
         query_v = [[indices[0][column][i] for i in block_rows] for column in range(len(chains))]
-        query_profiles = [profiles_or_flat(shaped[c], query[c], query_v[c], loci[c])
+        query_profiles = [profiles_or_flat(shaped[c], query[c], query_v[c], loci[c], species=species)
                           for c in range(len(chains))]
         extra = block_extras(shaped, chains, query=query_profiles,
                              reference=reference_profiles, interface_weight=interface_weight)

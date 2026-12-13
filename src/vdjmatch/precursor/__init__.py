@@ -102,13 +102,14 @@ Feeding the same donor counts to both is silently wrong in one of them. "Seen ag
 One-substitution matching is part of the estimator
 --------------------------------------------------
 
-Everything here defaults to a closed **one**-substitution ball — ``pgen(..., mismatches=1)``,
-``ball_mass(r=1)``, ``event_ratio(r=1)`` — and that is a definition, not a tuned parameter. At
+The low-level ``pgen`` function defaults to exact probability (mismatches=0).
+Request ``pgen(..., mismatches=1)`` for the closed one-substitution ball used
+by ``ball_mass(r=1)`` and ``event_ratio(r=1)``. At
 radius 0 the repertoire is too sparse for either route to be estimable, and the measured
 consequence is large: the Pogorelyy replication scores 0.51–0.61 at radius 0 against 0.76–0.86 at
 radius 1. Use radius 0 only to demonstrate that sparsity.
 
-Requires the optional ``vdjtools`` dependency (the recombination model)::
+Install the precursor extra for the numerical estimators::
 
     pip install 'vdjmatch[precursor]'
 

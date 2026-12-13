@@ -27,9 +27,9 @@ def _bank(tmp_path, monkeypatch):
         model=dict(files=files, sha256=model_hash, collapse_alleles=False,
             metadata=metadata, anchor_repair='vdjtools load_model'))
     from vdjtools.model import io as model_io, native as native_bridge
-    from vdjtools import _core
+    from vdjmatch.provenance import vdjtools_binary
     from importlib.metadata import version
-    manifest['software']={'vdjtools':version('vdjtools'),'native_sha256':sha256(Path(_core.__file__)),'model_io_sha256':sha256(Path(model_io.__file__)), 'native_bridge_sha256':sha256(Path(native_bridge.__file__))}
+    manifest['software']={'vdjtools':version('vdjtools'),'native_sha256':sha256(vdjtools_binary()),'model_io_sha256':sha256(Path(model_io.__file__)), 'native_bridge_sha256':sha256(Path(native_bridge.__file__))}
     manifest_path = tmp_path/'bank.manifest.json'
     manifest_path.write_text(json.dumps(manifest))
     return path, manifest_path, frame, manifest

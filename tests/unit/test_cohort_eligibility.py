@@ -21,7 +21,11 @@ def _run(tmp_path, monkeypatch, rows, *, min_records, cap,
     if all_valid is not None:
         monkeypatch.setattr(reference, "mark_valid_junctions", all_valid)
     monkeypatch.setattr(db, "load", lambda *a, **k: frame)
-    monkeypatch.setattr(scoring, "_reference_keys", lambda raw, model, locus: (raw, None))
+    def reference_keys(raw, model, locus, *, species):
+        assert species == args.species
+        return raw, None
+
+    monkeypatch.setattr(scoring, "_reference_keys", reference_keys)
     monkeypatch.setattr("vdjmatch.match.geometry.load_v_loops", lambda species: None)
     cohort.run(args)
     return pl.read_csv(out, separator="\t", infer_schema_length=None)

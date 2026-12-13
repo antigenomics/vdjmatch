@@ -13,11 +13,12 @@ from seqtree import SubstitutionMatrix, gapblock
 def require_historical_pssm_kernel():
     """Fail before raw-control loading when either Python or native support is stale."""
     import inspect
-    from seqtree import _core
+    from ..provenance import seqtree_native
+    seq_binary = seqtree_native()
     keyword='position_weights_by_length'
     if any(keyword not in inspect.signature(fn).parameters
            for fn in (gapblock.score_matrix,gapblock.count_batch)) or any(
-            keyword not in (fn.__doc__ or '') for fn in (_core.gapblock_matrix,_core.gapblock_count_batch)):
+            keyword not in (fn.__doc__ or '') for fn in (seq_binary.gapblock_matrix,seq_binary.gapblock_count_batch)):
         raise RuntimeError('historical-pssm geometry requires positional seqtree gapblock support; rebuild/install the reviewed native source')
 
 

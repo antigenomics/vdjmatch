@@ -1,4 +1,4 @@
-"""Reproduce the manuscript's single-chain PSSM density component.
+"""Historical replay only. Reproduce the manuscript's single-chain PSSM density component.
 
 This is a baseline, not the full manuscript scorer: sparse-reference germline priors
 and cohort rank fusion are separate calculations. Reference representatives follow

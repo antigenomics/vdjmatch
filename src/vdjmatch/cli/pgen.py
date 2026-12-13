@@ -1,4 +1,4 @@
-"""Marginal full-junction generation probability from an explicit raw model."""
+"""Marginal full-junction generation probability from a bundled or supplied raw model."""
 from pathlib import Path
 
 
@@ -11,7 +11,7 @@ def register(subparsers):
     p.add_argument('sample', help='AIRR junction table, or a local reference with --vdjdb')
     p.add_argument('--vdjdb', action='store_true', help='load SAMPLE as a local VDJdb reference table, ZIP or directory')
     p.add_argument('--control', help='native vdjtools control AA table; score the distinct sample/control union and write .features.parquet')
-    p.add_argument('--model-path', required=True, help='explicit native vdjtools raw model directory')
+    p.add_argument('--model-path', help='override the bundled vdjtools isalgo model for this species and locus')
     p.add_argument('--species', required=True, help='human or mouse (standard species aliases accepted)')
     p.add_argument('--locus', choices=['TRA', 'TRB'], required=True)
     p.add_argument('--mismatches', type=int, choices=[0, 1], default=1,
@@ -29,7 +29,7 @@ def main(a):
     import time
     import numpy as np
     import polars as pl
-    from vdjtools import _core
+    from ..provenance import vdjtools_binary
     from vdjtools.model import load_model, native
     from vdjtools.model import io as model_io
     from ..db.cache import sha256
@@ -41,9 +41,10 @@ def main(a):
     if a.threads < 1:
         raise ValueError('positive threads required')
     from ..runner.annotation import _validate_output_paths
-    prefix = _validate_output_paths(a.output_prefix, [a.sample, a.model_path] + ([a.control] if a.control else []))
+    from vdjtools.model.bundled import bundled_model_path
     organism = _organism(a.species)
-    model_path = Path(a.model_path)
+    model_path = Path(a.model_path) if a.model_path is not None else bundled_model_path(a.locus, organism=organism)
+    prefix = _validate_output_paths(a.output_prefix, [a.sample, model_path] + ([a.control] if a.control else []))
     if not model_path.is_dir():
         raise ValueError('--model-path must be an explicit raw model directory')
     # load_model retains all alleles; load_bundled would collapse them by default.
@@ -175,7 +176,7 @@ def main(a):
         'model': {'sha256': model_hash, 'files': hashes, 'metadata': json.loads(model.manifest.to_json()),
                   'collapse_alleles': False, 'anchor_repair': 'vdjtools load_model'},
         'software': {'vdjmatch': version('vdjmatch'), 'vdjtools': version('vdjtools'),
-                     'native_sha256': sha256(Path(_core.__file__)), 'cli_sha256': sha256(Path(__file__)),
+                     'native_sha256': sha256(vdjtools_binary()), 'cli_sha256': sha256(Path(__file__)),
                      'model_io_sha256': sha256(Path(model_io.__file__)), 'native_bridge_sha256': sha256(Path(native.__file__)),
                      'formatter_sha256': sha256(Path(_flat_table.__code__.co_filename))},
         'options': {'species': organism, 'locus': a.locus, 'threads': a.threads,

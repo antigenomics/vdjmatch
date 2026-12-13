@@ -6,7 +6,7 @@ from . import cpu_budget
 
 def register(subparsers):
     parser = subparsers.add_parser(
-        "paired-evidence-order", help="population-relative three-block paired evidence order",
+        "paired-evidence-order", help="replay of population-relative three-block paired evidence order",
         description="Rank a complete cohort per species/full pMHC; scores are not comparable across batches or calibrated probabilities.",
     )
     parser.add_argument("input", help="flat paired evidence TSV (one row per query/cohort/full pMHC)")

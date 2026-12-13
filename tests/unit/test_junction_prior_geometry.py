@@ -47,7 +47,8 @@ def test_endpoint_scores_preserve_static_unit_costs_and_fractional_position_cost
     assert out[1, 0] == out[0, 1]
 
 
-def test_continuous_germline_costs_keep_source_similarity_and_contact_precision():
+def test_continuous_germline_costs_share_the_junction_ceiling_and_keep_contact_precision():
+    from seqtree import SubstitutionMatrix
     from vdjmatch.match.scoring import load_vdjam_penalties
 
     context = geometry.precompute_v_loop_distances(species='human', matrix='vdjam',
@@ -55,7 +56,13 @@ def test_continuous_germline_costs_keep_source_similarity_and_contact_precision(
     alphabet = amino_acids()
     costs = context['loop_costs']
     canonical = [alphabet.index(aa) for aa in STANDARD_RESIDUES]
-    np.testing.assert_array_equal(costs[np.ix_(canonical, canonical)], load_vdjam_penalties())
+    np.testing.assert_array_equal(context['costs'][np.ix_(canonical, canonical)], load_vdjam_penalties())
+    blosum = SubstitutionMatrix.blosum62()
+    expected = np.array([[blosum.penalty(a, b) for b in STANDARD_RESIDUES] for a in STANDARD_RESIDUES])
+    assert expected.max() == 26
+    scale = context['distance_units'][0]
+    np.testing.assert_allclose(costs[np.ix_(canonical, canonical)] / scale, expected / 26)
+    assert not costs.flags.writeable
     model = {'a': {'cdr1': 'AC', 'cdr2':'', 'cdr25':''},
              'b': {'cdr1': 'CA', 'cdr2':'', 'cdr25':''}}
     grouped, _ = geometry._v_loop_groups(['a','b'], model, costs, column_weights=[1/3,1])
@@ -64,3 +71,20 @@ def test_continuous_germline_costs_keep_source_similarity_and_contact_precision(
     for _, values in context['tables'].values():
         assert values.dtype == np.float64
         assert np.any(values != np.rint(values))
+
+
+@pytest.mark.parametrize("species", ["human", "mouse"])
+@pytest.mark.parametrize("regions", ["cdr12", "cdr12plus"])
+def test_v_tables_use_aligned_blosum_on_each_templated_position(species, regions):
+    from seqtree import SubstitutionMatrix
+    from vdjmatch.match.score_rule import deployed_scale
+
+    context = geometry.precompute_v_loop_distances(species=species, v_regions=regions, continuous_vdjam=True)
+    blosum = SubstitutionMatrix.blosum62()
+    fields = ("cdr1", "cdr2", "cdr25") if regions == "cdr12plus" else ("cdr1", "cdr2")
+    for alleles, table in context["tables"].values():
+        rows = [context["model"][key] for key in alleles]
+        expected = [sum(blosum.penalty(a, b) for field in fields
+                        for a, b in zip(rows[0][field], row[field], strict=True)
+                        if a in STANDARD_RESIDUES and b in STANDARD_RESIDUES) for row in rows]
+        np.testing.assert_allclose(table[0] * deployed_scale(context), np.array(expected) * (4 / 26))

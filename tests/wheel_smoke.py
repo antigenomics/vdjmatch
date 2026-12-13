@@ -83,6 +83,15 @@ def human():
         assert Path(f"cohort-1.{suffix}").read_bytes() == Path(f"cohort-2.{suffix}").read_bytes()
 
     queries = INPUTS / "cohort" / "sample_a.tsv"
+    Path("edit.tsv").write_text(queries.read_text().replace("TRBV19", "TRBV2"))
+    for mode in ("soft-v", "no-soft-v"):
+        cli("match", "edit.tsv", "--vdjdb", reference, "--locus", "TRB", "--no-evalue",
+            "--scope", "1,0,0,1", "--" + mode, "-o", mode)
+    assert Path("soft-v.edit.hits.txt").read_bytes() == Path("no-soft-v.edit.hits.txt").read_bytes()
+    weighted, plain = (rows(f"{mode}.edit.candidates.txt") for mode in ("soft-v", "no-soft-v"))
+    assert len(weighted) == len(plain) == 2
+    for a, b in zip(weighted, plain):
+        assert math.isclose(float(a["ned_score"]) / float(b["ned_score"]), math.exp(-191 * 1453 / (26 * 400)))
     command = ("annotate", queries, "--vdjdb", reference, "--locus", "TRB", "--threads", 1)
     cli(*command, "-o", "human")
     cli(*command, "--exclude-exact", "-o", "human-masked")

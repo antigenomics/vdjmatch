@@ -16,7 +16,7 @@ PANEL_KEYS = ["group_id", "replicate"]
 
 def _normalized(frame, context):
     renamed = frame.rename({"junction_aa": "cdr3b", "v": "vb"})
-    return _prepare(renamed, "b", context["model"]).filter(_eligible("b", "native", 5))
+    return _prepare(renamed, "b", context["model"], species=context["species"]).filter(_eligible("b", "native", 5))
 
 
 class _PanelScorer:
@@ -195,7 +195,7 @@ class VxMockPanels:
             shortlisted += len(positions)
             for j in np.flatnonzero(matches.any(axis=0)):
                 selected = positions[matches[:, j]]
-                abundance = queries[selected.tolist()]["abundances"].explode().to_list()
+                abundance = queries[selected.tolist()]["abundances"].explode(empty_as_null=True).to_list()
                 abundances[j].extend(abundance)
         result = self.inventory.with_columns(
             pl.Series("matched_records", [len(v) for v in abundances], dtype=pl.Int64),

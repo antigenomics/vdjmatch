@@ -1,12 +1,8 @@
 """Per-IMGT-position contact weights for the aligned V-loop term.
 
-The deployed paired score multiplies whole loop regions by three constants that appear in
-no publication and that the neighbourhood path does not apply. These tests pin the
-measurement that replaces them: that a column index really is an IMGT position, that the
-weights are a declared statistic of the shipped atlas rather than a chosen shape, and --
-the property that makes the arm comparable with the baseline at all -- that weighting
-changes which allele pairs are far apart without changing how far apart alleles are in
-total.
+These tests pin the mapping from aligned columns to IMGT positions, the
+measured contact statistic and the normalization of total weight. Constant
+region multipliers belong to historical comparisons.
 """
 from hashlib import sha256
 from importlib.resources import files

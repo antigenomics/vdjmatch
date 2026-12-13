@@ -163,6 +163,10 @@ def summarise(frame: pl.DataFrame, *, junction_col: str = "cdr3", group_col: str
     """
     from .._util import progress as _progress
 
+    from ..io.columns import junction_column
+    if junction_col in ("cdr3", "cdr3_aa", "junction_aa"):
+        if "junction_aa" in frame.columns or "reference_valid" not in frame.columns:
+            junction_col = junction_column(frame)
     keys = [c for c in (chain_col, group_col) if c]
     groups = (list(frame.group_by(keys, maintain_order=True)) if keys
               else [((), frame)])

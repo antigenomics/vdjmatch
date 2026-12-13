@@ -2,8 +2,8 @@ Rearrangement-aware substitution and indel models
 =================================================
 
 This research framework studies how recombination constrains sequence variation.
-The :doc:`frozen VDJmatch annotation score <score-formalism>` specifies the substitution
-and gap costs shipped as the default in VDJmatch 1.3.
+The :doc:`annotation score <score-formalism>` describes the current junction
+and templated V-region costs first and retains the 1.3 geometry for replay.
 
 **Rearrangement origin changes the meaning of a substitution matrix.**
 Two TCR junctions recognizing the same epitope need not descend from one

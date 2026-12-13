@@ -48,7 +48,8 @@ def main(a):
     if trained:
         from ..runner.classical import classical_scores
         import hashlib
-        import seqtree._core as native
+        from ..provenance import seqtree_native
+        native = seqtree_native()
         scores,statistics=classical_scores(queries,reference,species=organism,paired=a.paired,scope=a.scope,
             max_indels=a.max_indels,exclude_exact=a.exclude_exact,threads=a.threads)
         extras=[c for c in raw.columns if c not in scores.columns]

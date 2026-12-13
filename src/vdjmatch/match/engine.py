@@ -58,7 +58,8 @@ class VdjdbIndex:
                 raise ValueError(
                     "reference has no species metadata; use species=None explicitly"
                 )
-            df = df.filter(pl.col("species") == species)
+            from ..reference import catalogue_organism, catalogue_species
+            df = catalogue_species(df).filter(pl.col("species") == catalogue_organism(species))
         if reference_population == 'all-valid':
             df = df.with_columns(pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False).alias('reference_valid'))
         all_records = df
@@ -198,6 +199,15 @@ class VdjdbIndex:
             if not records.select('record_id','cdr3').equals(_reference_records.select('record_id','cdr3')):
                 raise ValueError('gene annotation overrides must retain every reference identity and junction')
             records = _reference_records
+        if region_aware:
+            from . import regions
+
+            # Human V and J names also occur in mouse. Without an unambiguous
+            # human reference, use the unknown-retention profile.
+            from ..reference import catalogue_organism
+            human = {catalogue_organism(value) for value in records["species"].unique()} == {"HomoSapiens"}
+            ret = regions.load_retention() if human else {}
+            pen = regions.vdjam_penalties()
         if _candidate_only:
             # Keep every source row, including duplicates; only unused metadata
             # columns are omitted before the many-observation hit expansion.
@@ -259,11 +269,6 @@ class VdjdbIndex:
                 pairs = hits.select("ref_id", "query_cdr3", "query_v", "query_j").unique(
                     maintain_order=True
                 )
-                ret = pen = None
-                if region_aware:
-                    from . import regions
-
-                    ret, pen = regions.load_retention(), regions.vdjam_penalties()
                 cs, ml, rs = [], [], []
                 for ref, qc, qv, qj in pairs.iter_rows():
                     aln = idx.align(int(ref), qc, params)

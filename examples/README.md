@@ -24,18 +24,18 @@ threads and require a fresh output directory. The optional second argument to
 `annotate.sh` supplies a local reference table or archive. VDJdb AIRR bundles
 must provide receptor species for species-filtered annotation.
 
-Ordinary annotation uses vX on supported human and mouse lanes and retains
+Ordinary annotation uses VDJmatch on supported human and mouse lanes and retains
 exact junction hits. The official VDJdb notebook uses the default reference
 fetch. Set `VDJMATCH_EXAMPLE_VDJDB` to an official release ZIP for an offline
 run. The custom-reference notebook checks a four-row AIRR cohort and two wide
 pairs, including a missing beta chain. It also demonstrates direct lookup for
 opaque labels via `Annotator.from_labels`. The exact-hit policy notebook
-compares the two search policies using the same vX score and fixed reference.
+compares the two search policies using the same VDJmatch score and fixed reference.
 Open notebooks from the repository root or the complete examples directory.
 
 The CLI records the scorer, reference identity and hit-list policy in its
 manifest. The supplied workflows display descriptive scores. To report
-empirical E-values, supply a vX null bank that matches the official release
+empirical E-values, supply a VDJmatch null bank that matches the official release
 ZIP and the complete search policy.
 
 `database.sh` checks three synthetic queries against the same offline reference
@@ -154,7 +154,7 @@ keeps complete execution outputs private; docs builds never execute notebooks.
 1. Run `vdjdb_annotation.ipynb` with an official reference, or use
    `annotation.ipynb` to learn query identities, complete pMHC keys and no-hit
    outputs on a small synthetic reference.
-2. Run `comparison.ipynb` to inspect how exact-hit exclusion affects vX
+2. Run `comparison.ipynb` to inspect how exact-hit exclusion affects VDJmatch
    evidence on identical queries with the same reference.
 3. Read `vaccination.ipynb` as an annotation/coverage example. Its neighbourhood
    evidence is distinct from the manuscript's mock-reference enrichment test.

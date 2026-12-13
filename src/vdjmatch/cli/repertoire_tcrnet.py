@@ -26,11 +26,13 @@ def main(a):
     import json,time
     from importlib.metadata import version
     import polars as pl
-    import vdjtools,seqtree._core as seq_native
+    import vdjtools
+    from ..provenance import seqtree_native
+    seq_native = seqtree_native()
     from .. import db,io
     from ..db.cache import file_digests, sha256
     from ..aggregate.repertoire_tcrnet import TcrnetMatcher
-    from ..evalue.mock_reference import _pgen_model_identity
+    from ..reference import pgen_model_identity
     from ..runner.annotation import _input_rows,_validate_output_paths
     from .repertoire_reference import _genes,_read_control,_observations
     start=time.monotonic();stages={}
@@ -46,7 +48,7 @@ def main(a):
     def identities():return {str(p):db.provenance(p) if p.is_dir() else sha256(p) for p in inputs}
     sources=[*Path(__file__).resolve().parents[1].rglob('*.py'),*Path(vdjtools.__file__).parent.rglob('*.py'),Path(seq_native.__file__)]
     before,source_before=identities(),file_digests(sources)
-    models={locus:_pgen_model_identity(a.species,locus) for locus in loci}
+    models={locus:pgen_model_identity(a.species,locus) for locus in loci}
     reference=db.load(reference_path,species=VDJDB_SPECIES[a.species]).filter(pl.col('reference_valid')&pl.col('gene').is_in(loci))
     if a.epitope:
         missing=set(a.epitope)-set(reference['epitope'])
@@ -73,7 +75,7 @@ def main(a):
                                 imputed_v_rows=int(selected['v_imputed'].sum()),unique_receptors=observations['receptor_id'].n_unique()))
             stages[f'sample_{number+1}_seconds']=time.monotonic()-t
             print(f'sample {number+1}/{len(rows)} complete',flush=True)
-    if before!=identities() or source_before!=file_digests(sources) or models!={locus:_pgen_model_identity(a.species,locus) for locus in loci}:
+    if before!=identities() or source_before!=file_digests(sources) or models!={locus:pgen_model_identity(a.species,locus) for locus in loci}:
         raise ValueError('inputs, gene-imputation models or software changed during run')
     outputs={Path(str(prefix)+'.'+suffix).name:sha256(Path(str(prefix)+'.'+suffix)) for suffix in ['hits.tsv','sample-filter.tsv']}
     for suffix,table in [('summary.tsv',pl.concat(summaries)),('reference-filter.tsv',matcher.reference_filtering),

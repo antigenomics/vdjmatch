@@ -40,7 +40,8 @@ def main(a):
     from importlib.metadata import version
     import numpy as np
     import polars as pl
-    import seqtree._core as native
+    from ..provenance import seqtree_native
+    native = seqtree_native()
     from .. import db
     from ..db.cache import sha256
     from ..evalue.epitope_rules import MOTIFS
@@ -169,7 +170,7 @@ def main(a):
             if v_model_policy == 'resolved-first':
                 frame = frame.with_columns(resolve_v_alleles(frame[v], context['model'], locus=locus)
                     .alias('baseline_v'+str(i)))
-            alleles, imputed = impute_reference_v_alleles(frame[v], context['model'], locus=locus)
+            alleles, imputed = impute_reference_v_alleles(frame[v], context['model'], locus=locus, junctions=frame[axes[i][0]], species=organism)
             flag = 'v_geometry_imputed'+str(i) if paired else 'v_geometry_imputed'
             frame = frame.with_columns(alleles.alias(resolved[i]), imputed.alias(flag)).with_columns(
                 pl.when(pl.col(flag)).then(pl.struct(pl.col(v).alias('v')).struct.json_encode())
@@ -362,7 +363,7 @@ def main(a):
             default_changed=False,labels_used=False,calibration_status='OPEN; component P/E/posteriors do not transfer',
             candidate_models='all valid fixed labels including missing-profile tails; eligibility limits only queries and continuous exports') if class_policy else None,
         paired_eligibility="maximum qualifying chain source-record count before exact-hit filtering" if paired else None, component_inputs_before=component_before,
-        model_availability='length>=8 on every present scoring axis; unresolved V receives a flagged fixed first complete co-locus loop template; original keys retained separately from geometry; source units are genuine complete complexes for paired mode, chain observations for singles; component availability remains explicit',
+        model_availability='length>=8 on every present scoring axis; unresolved V receives flagged same-gene or ARDA junction fallback when available; original keys retained separately from geometry; source units are genuine complete complexes for paired mode, chain observations for singles; component availability remains explicit',
         component_inputs_after=component_after, component_inputs_frozen=True, control_info=control_info,
         **info, exact_exclusion='hit-list only; full fixed reference models retained',
         score_meaning=('experimental frozen reference-class routing of existing scores; larger is stronger; final calibration OPEN' if class_policy else

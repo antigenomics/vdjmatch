@@ -79,7 +79,7 @@ def iter_germline_information(usage, control, mapping):
             on='v_gene', how='left', validate='m:1').with_columns(
                 pl.when(pl.col('projection_status').is_in(['resolved', 'allele_dependent']).fill_null(False))
                 .then(pl.col('modeled_residues')).otherwise(pl.lit(alphabet)).str.split('').alias('gene'))
-        possible = possible.explode('gene').group_by(*null_strata, 'gene').agg(
+        possible = possible.explode('gene', empty_as_null=True).group_by(*null_strata, 'gene').agg(
             pl.col('control_junction_gene_keys').sum().alias('control_possible_v_keys'))
         compared = compare_gene_usage(observed, null).with_columns(*[pl.lit(v).alias(k) for k,v in zip(_AXES,axis)])
         points, info = _selection_information(compared, [*_CONTEXT, *_AXES])

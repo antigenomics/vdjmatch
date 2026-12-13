@@ -1,8 +1,8 @@
-"""vdjmatch — fast, control-calibrated annotation of TCR antigen specificity.
+"""Rank peptide–MHC evidence with annotate_repertoires.
 
-Built on the ``seqtree`` fuzzy-search core: annotates AIRR clonotypes against VDJdb,
-reporting control-calibrated E-values and enriched antigen labels. See ROADMAP in the
-seqtree repo and the project README for the design.
+Python ``annotate`` runs the edit-ball search exposed by ``vdjmatch match``.
+Use ``annotate_repertoires`` for the inverse-rank peptide–MHC workflow of
+``vdjmatch annotate``. Calibrated calls require a matched null bank.
 
 ``vdjmatch.precursor`` (T-cell precursor frequency for an epitope) needs the optional
 ``vdjmatch[precursor]`` extra and is deliberately **not** imported here — importing vdjmatch must
@@ -25,4 +25,4 @@ def __getattr__(name):
         return annotate_repertoires
     raise AttributeError(name)
 
-__all__ = ["Annotator", "annotate", "TcrnetMatcher", "annotate_repertoires", "__version__"]
+__all__ = ["annotate_repertoires", "Annotator", "annotate", "TcrnetMatcher", "__version__"]

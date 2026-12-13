@@ -755,8 +755,8 @@ def _neighborhood(target, control, distance_unit, control_weights, arm, *, disti
     hard = early = 0
     if m:
         def contrast(target_mass, control_mass):
-            target_rate = (target_mass + .5) / (n + 1)
-            control_rate = (control_mass + .5) / (m + 1)
+            target_rate = (target_mass + _JEFFREYS) / (n + 1)
+            control_rate = (control_mass + _JEFFREYS) / (m + 1)
             return np.log2(target_rate) - np.log2(control_rate)
 
         if "hard" in fields:

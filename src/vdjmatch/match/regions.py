@@ -1,11 +1,9 @@
 """Region-aware CDR3 scoring: weight substitutions by where they fall in the rearrangement.
 
-The germline-encoded V/J flanks of a CDR3 are near-invariant and their residues are determined by
-gene choice, not antigen-driven selection; the non-template (NDN) core is where specificity-relevant
-variation lives (see the scoring appendix, and Shcherbinin et al. 2023 on contacting regions). We
-therefore weight each CDR3 position by ``1 - germline_retention`` — NDN positions get full weight,
-germline flanks little — and score substitutions with the NDN-derived VDJAM matrix. The per-gene
-OLGA-derived germline-retention profiles ship in ``resources/trimming/human_vj_retention.tsv``.
+Automatic human TRB scoring multiplies non-retention by positional
+informativeness with the J call omitted. Mouse TRB uses informativeness
+alone. The default junction table is empirical VDJAM. The per-gene
+mirpy-exported germline-retention profiles ship in ``resources/trimming/human_vj_retention.tsv``.
 The table entered this repository in commit c81a5799 from the historical mirpy
 ``mir.basic.trimming`` workflow.
 """
@@ -27,12 +25,14 @@ def load_retention(path=None) -> dict[tuple[str, str, str], list[float]]:
     ``[p_retain per offset]`` (V from the N-anchor, J from the C-anchor). First allele per family."""
     src = path or (resources.files("vdjmatch.resources") / "trimming" / "human_vj_retention.tsv")
     out: dict[tuple[str, str, str], list[float]] = {}
+    first = {}
     with open(src) as fh:
         next(fh)
         for line in fh:
             chain, seg, gene, off, p, _aa = line.rstrip("\n").split("\t")
             key = (chain, seg, gene_family(gene))
-            out.setdefault(key, []).append(float(p))
+            if first.setdefault(key, gene) == gene:
+                out.setdefault(key, []).append(float(p))
     return out
 
 
@@ -54,13 +54,17 @@ def position_weights(length: int, v: str | None, j: str | None, chain: str,
 _RETENTION: dict | None = None
 
 
-def germline_retention(chain: str, v: str | None, j: str | None, length: int) -> list[float]:
+def germline_retention(chain: str, v: str | None, j: str | None, length: int, *, species="human") -> list[float]:
     """``r_i``, the probability that junction position ``i`` is still germline-encoded.
 
     This is the complement of :func:`position_weights`, named for the quantity it is, and
     reading the shipped profiles once per process. The profiles are an immutable published
     input, not a computed result carried between runs.
     """
+    # Only human retention is bundled. Other species use the existing
+    # unknown-gene fallback (positional informativeness alone).
+    if species != "human":
+        return [0.0] * length
     global _RETENTION
     if _RETENTION is None:
         _RETENTION = load_retention()
@@ -68,7 +72,7 @@ def germline_retention(chain: str, v: str | None, j: str | None, length: int) ->
 
 
 def ndn_weights(length: int, v: str | None, j: str | None, chain: str, *,
-                boundary: tuple[int, int] | None = None) -> list[float]:
+                species="human", boundary: tuple[int, int] | None = None) -> list[float]:
     """Per-position junction weight: non-templated share times informativeness.
 
     .. math::
@@ -96,7 +100,7 @@ def ndn_weights(length: int, v: str | None, j: str | None, chain: str, *,
     """
     if length < 1:
         return []
-    retained = germline_retention(chain, v, j, length)
+    retained = germline_retention(chain, v, j, length, species=species)
     if boundary is not None:
         start, end = boundary
         if not 0 <= start <= end <= length:
@@ -229,7 +233,7 @@ def annotate_ndn_boundaries(frame, *, species):
         marks=markup_batch(supported,cdr3='cdr3',v='_allele',j='_j',organism=species,max_replace=0)
         if marks.height!=supported.height:
             raise RuntimeError('ARDA batch changed boundary row count')
-        supported=pl.concat([supported,marks.select('cdr3_repaired','v_end','j_start',pl.col('v_call').alias('_markup_v'),pl.col('j_call').alias('_markup_j'))],how='horizontal')
+        supported=supported.hstack(marks.select('cdr3_repaired','v_end','j_start',pl.col('v_call').alias('_markup_v'),pl.col('j_call').alias('_markup_j')))
         supported=supported.with_columns(
             pl.when(pl.col('cdr3')!=pl.col('cdr3_repaired')).then(pl.lit('annotation_changed_uniform'))
             .when((pl.col('_markup_v')!=pl.col('_allele')) |
@@ -398,10 +402,10 @@ def shapes_the_junction(chain: str, species: str = "human") -> bool:
     variability is already one block, and the mean-one renormalisation then moves weight
     between positions that do not differ in kind.
 
-    A **VDJ** junction carries *two* independent inserts, VD and DJ, flanking a templated D
-    segment. Position-to-position variability is genuinely structured there -- templated in
-    the middle, non-templated on either side of it -- so :func:`ndn_weights` has real shape
-    to find and the weighting is worth paying for.
+    For D-bearing loci, auto uses positional informativeness and, for
+    human receptors, the shipped V-side retention profile. The rectangle supplies no J call. Only a
+    supplied ARDA boundary constrains the NDN interval, and its endpoints
+    alone do not localize a D segment.
 
     The rule is therefore :func:`has_d_segment`, decided from the recombination model before
     any comparison, never from which lane happened to win one.

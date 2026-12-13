@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from . import cpu_budget
-from .rule_options import add_rule_options
+from .rule_options import GERMLINE_HELP, add_rule_options
 from ..config import (BACKGROUND_SEED, DEFAULT_NEIGHBORHOOD, MAX_BACKGROUND_PROBES, MIN_BACKGROUND_PROBES,
                       MIN_TAIL_SAMPLES, NEIGHBORHOOD_ARMS, NEIGHBORHOOD_CENTRING, TARGET_PRIORS)
 from ..reference import VDJDB_SPECIES, mark_valid_junctions as _all_valid
@@ -23,7 +23,7 @@ def register(subparsers):
         description="Score each query against the requested targets in a fixed reference. "
                     "Native distances combine junction alignment and germline contacts. "
                     "The inverse-rank score combines target proximity and enrichment "
-                    "against other-peptide reference keys.",
+                    "against other-peptide reference keys. " + GERMLINE_HELP,
         epilog="Read base.npz (array base) with rows in queries.tsv and columns in targets.tsv. "
                "maxima.tsv reports the strongest targets and ties. manifest.json records the rule "
                "and reference. --maxima-only omits the matrix.")
@@ -49,13 +49,11 @@ def register(subparsers):
                         help="Export complete-query winner scores and ties without the per-target matrix")
     parser.add_argument("--neighborhood", choices=NEIGHBORHOOD_ARMS, default=DEFAULT_NEIGHBORHOOD,
                         help=f"Arm of the neighbourhood score (default: {DEFAULT_NEIGHBORHOOD}). "
-                             "This is the scoring route; the arms other than the default and "
-                             "order-statistic are ablation comparators, not alternatives to choose "
-                             "between.")
+                             "All other arms are ablations. Order-statistic here changes the reducer, not centring.")
     parser.add_argument("--junction-prior", type=Path,
                         help="Override the bundled AIRR Control counts with a directory containing transitions.tsv, codon-origin-counts.tsv and position-origin-context.tsv for pair-relative junction substitution costs")
     parser.add_argument("--neighborhood-distance", choices=("native", "hamming", "levenshtein", "edit-bridge", "affine-cdr3"),
-                        help="Distance for the experimental neighborhood replay (default: native)")
+                        help="Distance ablation for neighborhood replay (default: native)")
     parser.add_argument("--neighborhood-cost-table", type=Path,
                         help="Explicit integer substitution-cost TSV for native neighborhood geometry")
     parser.add_argument("--search-targets", type=Path,
@@ -169,22 +167,16 @@ def main(args):
         # The same reader ``match --reference-format labels`` uses, so a mini-database of a
         # few targets is curated, normalised and searched exactly as the release catalogue
         # is. Curation is off because a user-owned table has no VDJdb curation to apply.
-        from ..db.schema import normalize
+        from ..db.schema import normalize, require_reference_anchors
         from ..db.vdjdb import _select_reference
-        from ..evalue.control import _organism
+        from ..reference import catalogue_species
         from ..io.airr import read_table
 
         table = read_table(args.vdjdb)
+        require_reference_anchors(table)
         if "species" not in table.columns:
             raise ValueError("a labeled reference needs a species column")
-        # "human" and "HomoSapiens" name the same population; the release catalogue spells
-        # it the second way, so a user-owned table is mapped onto that spelling rather than
-        # silently selecting nothing.
-        catalogue_spelling = VDJDB_SPECIES
-        spelling = {value: catalogue_spelling.get(_organism(value))
-                    for value in table["species"].drop_nulls().unique()}
-        table = table.with_columns(
-            pl.col("species").replace_strict(spelling, default=None))
+        table = catalogue_species(table)
         raw = _select_reference(normalize(table, source_curation=False), species=organism)
     else:
         raw = db.load(args.vdjdb, species=organism)
@@ -194,7 +186,7 @@ def main(args):
         catalogues = scoring._paired_neighborhood_catalogues(raw, context["model"], species)
         fixed, targets, groups, backgrounds, _, shared = catalogues["paired"]
     elif reference_balanced:
-        reference_rows, reference_keys = scoring._reference_keys(raw, context["model"], locus)
+        reference_rows, reference_keys = scoring._reference_keys(raw, context["model"], locus, species=species)
         fixed, targets, groups, backgrounds, _, shared = scoring._catalogue(
             reference_rows, reference_keys, species=species, locus=locus, source_counts=False)
     else:
@@ -206,7 +198,7 @@ def main(args):
         pl.col("cdr3" + chain).str.contains(r"^[ACDEFGHIKLMNPQRSTVWY]+$").fill_null(False) for chain in chains
     ).all()).item():
         raise ValueError(f"provide complete {species} {locus} queries with canonical junctions")
-    queries = _prepare(queries, chains, context["model"])
+    queries = _prepare(queries, chains, context["model"], species=species)
     target_indices = None if search_targets is None else scoring._search_target_indices(search_targets, targets)
     target_axis = scoring._target_axis(targets if target_indices is None else targets[target_indices])
     labels = target_axis["target"].to_list()
@@ -257,6 +249,9 @@ def main(args):
     # The queries' resolved V alleles travel with their junctions for the same reason the
     # references' do: a matched rival comparison is run from these files and nothing else.
     query_genes = [pl.col("native" + c).alias(V_CALL_COLUMNS[c]) for c in chains]
+    for c in chains:
+        if queries["v_fallback_" + c].any():
+            query_genes.extend([pl.col("v" + c).alias("original_" + V_CALL_COLUMNS[c]), pl.col("v_fallback_" + c), pl.col("v_proposals_" + c)])
     queries.select("query_id", *junctions, *query_genes).write_csv(
         out / "queries.tsv", separator="\t")
     target_axis.write_csv(out / "targets.tsv", separator="\t")

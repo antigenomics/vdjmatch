@@ -12,9 +12,8 @@ chains carry a shaped junction term, what the profiles are, and whether the pair
 interface term applies.
 """
 
-#: One maximal substitution in the deployed VDJAM table. A graded table such as
-#: ``vdjam`` puts the same substitution at 1,453, so a distance is only comparable with a
-#: published cutoff once it is expressed in this unit.
+#: Four reporting units per ceiling substitution. Read the actual table's
+#: ceiling from the scoring context, including for source-precision scoring.
 DEPLOYED_UNIT = 4
 
 POSITION_WEIGHTINGS = ("uniform", "ndn", "auto")
@@ -29,10 +28,9 @@ def junction_shaping(position_weighting, species, loci):
     """Per chain: does this locus carry an NDN-shaped junction weight?
 
     ``"uniform"`` shapes nothing and ``"ndn"`` shapes every chain. ``"auto"`` reads the
-    recombination model through :func:`~vdjmatch.match.regions.shapes_the_junction`: a
-    locus that recombines through a D segment carries two independent non-templated
-    inserts flanking a templated segment where a VJ locus carries one contiguous insert,
-    so the model says which is which rather than the caller naming a chain.
+    recombination model through :func:`~vdjmatch.match.regions.shapes_the_junction`: D-bearing
+    loci use positional informativeness and, for human receptors, V-side
+    retention. This switch does not infer a D boundary for each junction.
     """
     if position_weighting not in POSITION_WEIGHTINGS:
         raise ValueError("position weighting must be " + ", ".join(POSITION_WEIGHTINGS))
@@ -43,7 +41,7 @@ def junction_shaping(position_weighting, species, loci):
     return [position_weighting == "ndn"] * len(loci)
 
 
-def ndn_profiles(junctions, v_calls, locus):
+def ndn_profiles(junctions, v_calls, locus, *, species="human"):
     """One :func:`~vdjmatch.match.regions.ndn_weights` row per junction.
 
     The J call is unknown on a scored rectangle, so the J-side retention falls back to
@@ -51,7 +49,7 @@ def ndn_profiles(junctions, v_calls, locus):
     """
     from .regions import ndn_weights
 
-    return [ndn_weights(len(junction), v, None, locus)
+    return [ndn_weights(len(junction), v, None, locus, species=species)
             for junction, v in zip(junctions, v_calls)]
 
 
@@ -60,9 +58,9 @@ def loci_for(chains):
     return ["TRA" if chain == "a" else "TRB" for chain in chains]
 
 
-def profiles_or_flat(shaped, junctions, v_calls, locus):
+def profiles_or_flat(shaped, junctions, v_calls, locus, *, species="human"):
     """Profiles for a shaped chain, and one ``None`` per row for a chain that is not."""
-    return ndn_profiles(junctions, v_calls, locus) if shaped else [None] * len(junctions)
+    return ndn_profiles(junctions, v_calls, locus, species=species) if shaped else [None] * len(junctions)
 
 
 def block_extras(shaped, chains, *, query=None, reference=None, reference_weights=None,

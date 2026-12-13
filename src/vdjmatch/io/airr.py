@@ -37,7 +37,7 @@ _read_table = read_table
 
 def _is_wide(raw):
     return bool({c.lower() for c in raw.columns} & {
-        "junction_aa_alpha", "junction_aa_beta", "cdr3_aa_alpha", "cdr3_aa_beta"
+        "junction_aa_alpha", "junction_aa_beta", "cdr3_aa_alpha", "cdr3_aa_beta", "cdr3_alpha", "cdr3_beta"
     })
 
 
@@ -51,6 +51,13 @@ def _annotation_frame(raw, *, source="auto", sequence_convention=None):
     if wide:
         if "junction_aa" in names or "cdr3" in names or "cdr3_aa" in names:
             raise ValueError("ambiguous mixed long and wide sequence columns")
+        for lane in ("alpha", "beta"):
+            alias = names.get("cdr3_aa_" + lane) or names.get("cdr3_" + lane)
+            if alias and "junction_aa_" + lane not in names:
+                if sequence_convention == "cdr3":
+                    raise ValueError("bare CDR3 input cannot be matched without a supplied junction_aa")
+                columns.require_anchors(raw, alias)
+                names["junction_aa_" + lane] = alias
         if not {"junction_aa_alpha", "junction_aa_beta"} <= names.keys():
             raise ValueError("wide input requires junction_aa_alpha and junction_aa_beta; no anchors are fabricated")
         for identity in ("query_id", "sequence_id"):
@@ -100,7 +107,7 @@ def _annotation_frame(raw, *, source="auto", sequence_convention=None):
                            pl.lit(locus).alias("locus"),
                            (pl.col(row_column) * 2 + offset).alias("query_id")]
             for gene in ("v", "j"):
-                name = names.get(gene + "_" + lane)
+                name = names.get(gene + "_call_" + lane) or names.get(gene + "_" + lane)
                 expressions.append((pl.col(name).cast(pl.String) if name else
                                     pl.lit(None, dtype=pl.String)).alias(gene + "_call"))
             if "sequence_id_" + lane in names:
@@ -116,7 +123,8 @@ def _annotation_frame(raw, *, source="auto", sequence_convention=None):
             expressions.append((pl.col(found[gene]).cast(pl.String) if gene in found else
                                 pl.lit(None, dtype=pl.String)).alias(gene + "_call"))
         locus = pl.col(found["locus"]).cast(pl.String) if "locus" in found else (
-            pl.col(found["v"]).cast(pl.String).str.slice(0, 3) if "v" in found else
+            pl.col(found["v"]).cast(pl.String).str.strip_chars().str.to_uppercase().str.extract(
+                r"^(TRA|TRB|TRG|TRD|IGH|IGK|IGL)V", 1) if "v" in found else
             pl.lit(None, dtype=pl.String))
         expressions.append(locus.str.to_uppercase().alias("locus"))
         raw = raw.with_columns(expressions)
@@ -188,7 +196,7 @@ def _read_query(path, *, valid_aa, source, sequence_convention, raw=None, defaul
     except ValueError:
         fmt = "custom"
     if source in {"custom", "legacy"} or (
-        canonical and not {"v_call", "j_call"} <= lower
+        canonical and not {"junction_aa", "v_call", "j_call"} <= lower
     ):
         fmt = "custom"
     if fmt == "custom":

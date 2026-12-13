@@ -5,6 +5,17 @@ Use ``vdjmatch annotate --help`` for ordinary VDJmatch annotation and
 ``vdjmatch COMMAND --help`` for options specific to another command.
 Start with :ref:`cli-annotate` for the query and reference input contract.
 
+Use ``blast``, ``calibrate-ordered-calls`` and ``apply-call-calibration``
+for the ordered null-tail workflow. ``calibrate-calls`` selects the most
+permissive cutoff meeting the empirical null rate. ``first-hit`` estimates
+expected neighbours within the nearest-hit radius. ``paired-score`` and
+``paired-evidence-order`` replay kernel reductions. Ordinary paired annotation
+sums the two distances against a linked reference. In ``score``,
+``--panel-evidence`` adds an optional Jeffreys term in bits.
+``--neighborhood order-statistic`` changes the evidence calculation,
+whereas ``--neighborhood-centring order-statistic`` changes the offset.
+The ranked edit search has its own order statistic.
+
 For the query-by-target matrix and the exposure rules used in the three experimental
 assays, see :ref:`assay-score-workflow` and ``vdjmatch score --help``.
 
@@ -25,7 +36,7 @@ release an unpinned run resolves.
 .. code-block:: text
 
    $ vdjmatch --version
-   vdjmatch 1.6.1
+   vdjmatch 1.7.2
      seqtree 1.5.2
      vdjtools 5.9.3
      arda-mapper 2.38.8
@@ -351,7 +362,17 @@ appears once for each of them, because which of them matters is the reader's que
 -- they may be filtering by peptide, by HLA restriction, or by how deep the reference
 is -- and an annotation that answers "ambiguous" and names nothing cannot be filtered
 at all. Those rows carry ``selection_status`` ``ambiguous``, so a caller that needs one
-answer per query can drop them or keep the first.
+unique answer should treat the tie as an abstention.
+
+Reference filters apply before scoring. Repeat ``--epitope``, ``--mhc-a``,
+``--mhc-b`` or ``--antigen-species`` to select alternatives within a field.
+Different fields must all match. Use the antigen species spelling from the
+reference. ``--species`` selects the receptor organism. Class I HLA-A, B and C
+belong in ``--mhc-a`` with B2M in ``--mhc-b``. Use ``--mhc-b`` for DRB.
+Specify both chains for DQ and DP. ``--mhc-match compatible`` permits compatible
+allele resolution. The default is exact matching. Filtering changes the
+competing-peptide background and cannot be combined with a full-reference
+null bank. Filtering the output preserves full-catalogue scores.
 
 .. code-block:: bash
 
@@ -383,7 +404,8 @@ source checkout, run:
 
 Input uses anchor-inclusive ``junction_aa`` with AIRR ``v_call`` or simple ``v``
 and optional ``j`` fields. Wide pairs use ``junction_aa_alpha/beta`` and
-``v_alpha/beta``, with optional ``j_alpha/beta``. Cell/pair identity takes priority
+``v_call_alpha/beta`` and optional ``j_call_alpha/beta``. The shorter forms
+``v_alpha/beta`` and ``j_alpha/beta`` also work. Cell/pair identity takes priority
 over clone linkage; clone and clonotype IDs remain distinct. Missing chains are
 retained and ambiguous multiple chains require resolution before scoring.
 ``--locus auto`` infers populations; ``TRA``, ``TRB`` and ``paired`` select explicitly.
@@ -392,6 +414,16 @@ filters exact hits for benchmarking; model populations, priors and graph weights
 with the default ``--reference-population curated-benchmark`` for the manuscript
 primary reference view. Use ``--reference-population all-valid`` to reproduce the
 all-valid reference population. Use ``vdjmatch evidence`` for the historical kernel.
+
+Known alleles keep their individual templates. Bare genes prefer ``*01``.
+When the allele is unavailable, the first available template of the same gene
+is used. If a gene is absent or unrecognised, ARDA proposes alternatives
+from the junction for the declared locus and organism. Ambiguous multi-calls
+and explicit cross-locus calls remain unresolved. When a fallback occurs,
+inspect ``resolved_v_a/b``, ``v_fallback_a/b`` and ``v_proposals_a/b`` in the
+query table. A positive count gives the number of supported ARDA proposals,
+of which the first was used. A zero count with a fallback flag denotes a
+same-gene replacement. Supply an explicit locus if no gene identifies it.
 
 Calibrated VDJmatch calls
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -402,6 +434,9 @@ exact-hit policy as the null score run. The paired tie policy defaults to the
 bank's policy when a bank is supplied, and to abstention otherwise.
 Set the target FPR with ``--fpr`` (default ``0.01``). Null runs retain
 unsupported queries and calibrate the complete selection event for their locus.
+The empirical tail counts null maxima at least as large as the observed
+maximum, divided by the full bank size. Tied maxima enter this calculation
+and cutoff fitting. Acceptance still requires a non-null score.
 Paired inputs also report separate uncalibrated ``.TRA.selection.tsv`` and
 ``.TRB.selection.tsv`` evidence for the observed chains.
 See :doc:`score-formalism` for the commands to build and apply a null bank.
@@ -469,7 +504,8 @@ Mixed compact single/paired cohorts share marginal chain searches; the V-loop
 tables are prepared once for the cohort. ``--v-regions cdr12`` retains the
 ``vcdr12`` diagnostic, omitting only CDR2.5. Its recorded geometry also uses
 ``--stem-depth 0 --junction-ends trim3``.
-Default geometry retains CDR1, CDR2 and CDR2.5. Calibration belongs to the entire
+The evidence replay retains CDR1, CDR2 and CDR2.5. The default for
+``annotate``, ``score`` and ``dist`` is ``cdr12-fmu`` (CDR1, CDR2 and framework). Calibration belongs to the entire
 selected geometry and scorer.
 The matrix extras are ``--distance-matrix pam250``, ``mj`` and ``vdjam``;
 their recorded geometries use ``--stem-depth 0 --junction-ends trim3``.
@@ -493,6 +529,15 @@ vdjmatch match
    vdjmatch match [options] SAMPLE [SAMPLE ...]
 
 The command preserves query identities and reports all peptide–MHC candidates.
+By default ``--soft-v`` multiplies single-chain and marginal hit weights by
+:math:`\exp(-G D_V/(26 T))`, where :math:`D_V` sums unscaled BLOSUM62 Gram penalties
+over aligned CDR1, CDR2 and HV4 residue pairs. The maximum substitution
+penalty :math:`G` and temperature :math:`T` are 1453 and 400 for indexed
+VDJAM and both one for unit edits. Unavailable comparisons carry
+unit weight. ``--no-soft-v`` disables weighting. ``--match-v`` requires a gene
+match. The linked-first ``--paired-marginals`` label is a support indicator
+(1 or null). Its value and the NED-v1 integer best score belong to edit search.
+``TcrnetMatcher`` applies vdjtools filtering before that search.
 It requests background calibration by default; ``--no-evalue`` selects uncalibrated
 ranking. Reference and background loading errors propagate.
 
@@ -756,13 +801,17 @@ this is distinct from peptide–MHC specificity confidence.
 The command writes ``.evidence.tsv`` with one row per original query, including
 invalid and no-hit rows, and ``.manifest.json`` with input hashes, software
 versions, selection counts and resources. Target/control counts use unique
-junctions; query identity and abundance remain separate. ``--min-refs`` selects
-reference clonotype/epitope combinations supported by distinct studies.
+junctions; query identity and abundance remain separate. With ``--min-refs`` above one,
+``first-hit`` selects curated clonotype–pMHC combinations supported by
+at least that many distinct nonempty source IDs. A source ID need not
+correspond to an independent study.
 
 Human TRB uses the raw control bundled with seqtree. Other species/loci require
 ``--control`` with a matching raw junction repertoire. Every invocation builds
 fresh target and control indexes and sends one native query batch to each.
-AIRR inputs require ``junction_aa``. Default threads are one.
+Prefer AIRR ``junction_aa``. Legacy ``cdr3_aa`` and ``cdr3`` columns must
+contain full junctions beginning with cysteine. The default thread budget
+uses the available CPU allocation.
 
 Sequence batch search
 ---------------------
@@ -910,7 +959,7 @@ The additional ``OUT.enrichment.tsv`` exports ``n_reference``,
 ``reference_weight``, ``control_weight``, ``expected_count`` and
 ``enrichment=reference_weight/expected_count``, where
 ``expected_count=reference_population*(control_weight+0.5)/(control_population+1)``.
-With the default ``--neighbour-weighting ball``, weights equal ball counts.
+With ``--neighbour-weighting ball``, weights equal ball counts.
 With ``--neighbour-weighting linear`` and a positive radius, each receptor
 contributes ``max(0,1-distance/radius)``. Counts and weights are reduced in
 one native traversal; boundary matches count but have zero weight.
@@ -943,12 +992,11 @@ The CDR3 loop folds as a hairpin, so junction position ``i`` sits opposite posit
 maximum rather than a sum. The term is evaluated on untrimmed junctions, which is
 why it adds information the trimmed alignment cannot see, and it uses the same
 substitution table selected by ``--distance-matrix`` as the junction alignment
-and V loops. The VDJAM geometry uses bounded substitution costs; targeted annotation uses unclipped
-BLOSUM62 Gram penalties.
+and V loops. The VDJAM geometry uses bounded substitution costs; the BLOSUM62 replay uses unclipped
+Gram penalties. Ordinary annotation uses pair-relative VDJAM.
 
-The default ``--stem-depth 0`` omits the terminal stem term.
-``--stem-depth 4`` is the configuration selected by the four-task benchmark
-objective; ``--stem-weight`` defaults to ``1.0``, which spans the same range as one
+The evidence replay uses ``--stem-depth 4``. Set the depth to zero to
+omit this term. The default ``--stem-weight 1.0`` spans the range of one
 aligned residue. Depth is a declared residue count, not a per-clonotype boundary.
 
 For ``--locus paired`` the stem is applied to **both** chains and the two terms
@@ -959,7 +1007,7 @@ do not establish true linked-pair accuracy or joint calibration.
 ======================  =========  ===============================================
 Parameter               Default    Meaning
 ======================  =========  ===============================================
-``--stem-depth``        ``0``      stem levels; 0 omits the stem, 4 is the retained depth
+``--stem-depth``        ``4``      stem levels; 0 omits the stem, 4 is the retained depth
 ``--stem-weight``       ``1.0``    weight in shared substitution-matrix cost units
 ======================  =========  ===============================================
 
@@ -971,38 +1019,27 @@ small V-loop table, avoiding a query-by-reference offset matrix. Full junction
 identity still defines exact exclusion. Python and native capability are checked
 before counting.
 
-``--junction-ends trim3`` is an experimental comparison that removes three
-residues at both junction ends. The default ``--junction-ends trim32``
-preserves the VDJAM geometry three-N/two-C trim. Both keep full-junction exact
-exclusion and V-loop distances; paired distances use the same option on both
-linked chains. The manifest records the trim and distinguishes the experimental
-geometry from the native default. No confidence calibration is added.
+The default ``--junction-ends trim3`` removes three residues at each end.
+Use ``trim32`` to remove three N-terminal and two C-terminal residues.
+Exact exclusion always compares full junctions. Linked chains use the same
+option on both sides.
 
 ``vdjmatch evidence SAMPLE --vdjdb REFERENCE --locus TRB --threads 4
---radius 90 --exclude-exact --output-prefix OUT`` exports minimum distance and
-neighbour counts per pMHC, plus a separate query-availability table. It reproduces
-the default VDJAM geometry distance: three times the trimmed, restricted-gap CDR3
-distance, plus aligned V-gene CDR1, CDR2 and CDR2.5 distances. The bundled loop
-models and their license/provenance are under ``resources/vloops``. Use
-``--species human|mouse`` to choose the organism. Missing allele
-suffixes explicitly resolve to ``*01``. Model-proven co-locus aliases resolve
-uniquely without changing raw calls, including underscore spellings such as
-``TRAV14_DV4*02`` for ``TRAV14/DV4*02``. The allele is preserved and must
-exist in the selected organism/locus model; ambiguous calls remain unavailable. The
-query table retains raw calls separately from resolved alleles, including chains
-with missing junctions. Unknown alleles and junctions shorter
-than eight residues remain unavailable in the query table. This command reports
-distances, not specificity probabilities.
+--exclude-exact --output-prefix OUT`` exports minimum distance and
+neighbour counts per pMHC plus a query-availability table. This historical
+kernel replay uses BLOSUM62 for the trimmed junction and IMGT-aligned CDR1,
+CDR2 and CDR2.5. It adds a four-level stem term. Ordinary ``annotate``
+uses inverse-rank evidence without a stem. Use ``--species human|mouse``
+to choose the loop model. A bare V gene prefers ``*01``. Unique model
+aliases such as ``TRAV14_DV4*02`` resolve to ``TRAV14/DV4*02``.
+The query table preserves unavailable observations, including missing
+junctions and junctions shorter than eight residues in this replay.
 
-The default radius is ``22.5`` times the maximum effective substitution cost
-of the shared VDJAM matrix (1453, giving radius 32692.5).
-``--radius-factor`` changes that factor; ``--radius`` supplies an absolute
-historical distance instead. The CDR3 gap cost is three matrix units
-(currently 12); CDR3 substitutions retain weight 3 and V-loop substitutions
-weight 1. Distance bins use the positive matrix-cost greatest common divisor.
-Common integer matrix rescaling therefore rescales gaps, V-loop distances,
-bins and the factor-derived radius together. Fractional cutoffs round down
-to native units (1/200); linear weights use that same effective cutoff.
+The default radius is 22.5 times the maximum substitution cost.
+For BLOSUM62 this gives 22.5 × 26 = 585. Selecting integer VDJAM gives
+22.5 × 1453 = 32692.5. Use ``--radius-factor`` to change the multiplier
+or ``--radius`` for an absolute cutoff. These raw radii cannot be used
+directly in ``dist``, where a maximal substitution contributes four units.
 The manifest records the requested and effective radius and matrix scale.
 The Python shortlist audit also derives its default radius from the selected
 matrix. Stem4 reference-call radii, kernel widths and manifest units use the
@@ -1015,9 +1052,9 @@ only when both full junctions match. Original independent marginal minima must
 be computed from separate full single-chain reference pools; they are a distinct
 baseline. Paired output retains missing partners and original gene calls.
 
-Unresolved V calls use the lexically first complete co-locus loop template
-from the fixed species model. The template does not depend on queries, mocks
-or target labels. Original calls remain in the output with
+Replay geometry uses a complete same-gene template where possible, then
+a locus-specific ARDA proposal from the junction when supported.
+Original calls remain in the output with
 ``v_geometry_imputed`` flags (one flag per chain for paired inputs).
 Distinct unresolved source keys remain distinct when their geometry coincides
 with a supplied template allele. Invalid junctions and missing paired partners
@@ -2320,6 +2357,10 @@ monitor for a large research cohort; this command does not reuse predictions,
 mock samples or fitted nulls from another run. Row-preserving tcR input uses the
 owning vdjtools ``read_mitcr(collapse=False)`` capability when available.
 
+The ``pgen`` command uses the bundled vdjtools isalgo model for the requested
+species and locus unless ``--model-path`` names a raw model directory. Both
+paths retain model alleles. The default Hamming radius is one.
+
 For durable probability preparation, ``pgen INPUT --features-only`` writes the
 unique columnar ``.features.parquet`` bank and manifest while omitting the large
 row-wise TSV. Existing probability columns are ignored. ``--mismatches 0`` and
@@ -2594,7 +2635,8 @@ runtime bound. Thresholds at or below ``exp(-1)`` retain the complete route.
 The probe table contains ``junction_aa``, ``v`` and ``j``. Optional
 ``joint_pgen`` values are an explicitly supplied gene-masked probability asset;
 otherwise the command computes joint probabilities with the native model,
-summing compatible V/J alleles. ``--pgen-mismatches 0`` is the exact default; ``1`` requests the native
+summing compatible V/J alleles. External ``joint_pgen`` requires the exact setting
+``--pgen-mismatches 0``. Fresh computation defaults to ``1``, the native
 inclusive Hamming-1 joint mass, independently of the matching predicate.
 Neighbourhood mass requires fresh computation rather than an unlabelled
 external probability column. It is an explicit comparison, not an automatic
@@ -2754,7 +2796,9 @@ Summary, mock and hit tables include a chain_mode column. BH correction is
 performed separately for each rule within the selected target or cohort family.
 
 Reference-null repertoire enrichment accepts ``--model-source isalgo`` or
-``--model-source olga-legacy``. Fresh probabilities, model identity checks and
+``--model-source olga-legacy``. On omission, ``bet`` and ``background`` use
+human ``olga`` or mouse ``arda``. Use ``--model-source isalgo`` with a
+human feature file from the default ``pgen`` command. Fresh probabilities, model identity checks and
 prepared feature validation use that same family. Set the option explicitly
 when reproducing a specific model family.
 
@@ -2902,13 +2946,12 @@ codon-derived table for the selected species and chain, pass
 ``--score-matrix rearrangement``.
 
 Distances are reported in the deployed unit, where one maximal substitution costs
-4, **whatever table ``--score-matrix`` names**. The graded ``vdjam`` table puts a
-maximal substitution at 1453 internally, so without that conversion a radius would
-mean a different thing under each table; with it, the same ``--radius`` is the same
-geometric statement everywhere and the tables can be compared directly.
+4, **whatever table ``--score-matrix`` names**. For source-precision VDJAM, the native
+ceiling is 1453.2629253072748. Multiply by four and divide by that ceiling
+to obtain reported units. This conversion refers to the base substitution
+penalty before junction context, position and region weights.
 
-The scoring-rule options are shared with ``vdjmatch score`` and ``vdjmatch bet``,
-so a script can pin one rule and pass it unchanged to each command:
+The following scoring-rule options are shared by ``dist`` and ``score``.
 ``--score-matrix``, ``--score-regions``, ``--score-position-weighting`` and
 ``--score-interface-weight``.
 
@@ -2945,13 +2988,10 @@ the composition BLOSUM62 was published against.
        --junctions vdjdb.txt --junction-column cdr3 \
        --output-prefix tables
 
-``--write-cost-table rearrangement-<species>-<locus>`` also writes that table in
-the integer ``aa.1 aa.2 cost`` form ``--neighborhood-cost-table`` reads. Every
-other table is already a file --- BLOSUM62 and the Miyazawa--Jernigan matrix ship
-with seqtree, VDJAM with this package --- but the rearrangement table is derived
-from a bundled model at call time, so without the export there is no path from
-this verb's verdict to a run that uses it. Costs, not similarities: the maximum
-score minus the score, on half-bit quanta, with zero on the diagonal.
+``--write-cost-table rearrangement-<species>-<locus>`` exports integer
+``aa.1 aa.2 cost`` rows in half-bits (``HALF_BITS = 2``). In contrast,
+``--score-matrix rearrangement`` resolves costs directly from the model with
+``RESOLVED_SCALE = 1000``. The rounded export cannot reproduce those costs.
 
 ``--matrix`` is repeatable and accepts ``blosum62``, ``pam250``, ``mj``,
 ``vdjam``, ``rearrangement-<species>-<locus>``, or a cost-table path.
@@ -3164,10 +3204,10 @@ and are unset by default, so an ordinary run is the deployed one:
    framework positions the structural atlas measures against MHC.
 
 ``--score-position-weighting``
-   Shape the junction term by the non-templated share of each position times its
-   informativeness. ``auto``, the deployed setting, applies it where the
-   recombination model says the locus carries a D segment and leaves it flat
-   where it does not.
+   The default ``auto`` keeps TRA flat and uses positional informativeness
+   on TRB. Human TRB also uses the non-templated share from first-allele
+   V retention. Mouse TRB has no bundled retention profile. Core weights
+   are normalized to mean one before a minimum of 0.01 is applied.
 
 ``--score-mhc-class``
    On ``score`` and ``dist``, restrict the measured contact weights to one MHC class, ``MHCI`` or
@@ -3181,12 +3221,9 @@ and are unset by default, so an ordinary run is the deployed one:
    measured no gain worth promoting, so it is offered for lanes that are already
    stratified by class rather than recommended for an ordinary run.
 
-The distance unit is the largest penalty between two residues that occur in a
-junction, 1453 native units in VDJAM, attained by the aspartate-arginine
-exchange and by every cysteine exchange under the cysteine rule. The 24-symbol
-alphabet carries the IUPAC ambiguity codes and the stop so that an alignment can
-read any sequence; those four symbols appear in no junction and take the same
-ceiling rather than a separate fill, so the unit is always a real substitution.
+The VDJAM base penalty ceiling is 1453.2629253072748 in native units
+and four in reported units. Templated BLOSUM62 penalties use the same
+scale after multiplying by the native ceiling divided by 26.
 ``score --neighborhood inverse-rank --score-matrix vdjam --score-regions
 cdr12-fmu --score-position-weighting auto`` names that same rule explicitly, for
 a replay that wants it on the record. Calibrate the resulting scores against a
@@ -3354,16 +3391,15 @@ two points at equal distance are never separated.
 ``vdjmatch evalue``
 -------------------
 
-Reports the Karlin-Altschul tail per query, and the check that it is calibrated. With
+Reports the expected neighbour count within a search radius. With
 :math:`N` distinct keys in the target population and :math:`M` in the declared control, a
 query with :math:`n_{\text{control}}` control neighbours inside the search ball is
 expected to have
 
 .. math:: E = \frac{N}{M}\, n_{\text{control}}
 
-target neighbours by the background process alone; anything above that is the
-antigen-driven convergence the annotation reads. The claim needs no labels to test, so
-the verb writes both the predicted ``E`` and the observed ``n_target`` for every query
+target neighbours under the background model. The command writes the
+predicted ``E`` and observed ``n_target`` for every query
 and reports their agreement.
 
 Measured on 20,000 human TRB queries against the MHC class I catalogue

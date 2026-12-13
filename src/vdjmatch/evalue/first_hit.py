@@ -1,10 +1,10 @@
 """First-hit (adaptive-scope) control-calibrated E-values.
 
-Rather than fix a search ball, we widen to each query's **nearest** VDJdb hit (within ``max_edits``
-total, ``max_ins``/``max_dels`` indels) and evaluate the E-value **at that first-hit radius**. Because
-the background control's neighbour count grows with the radius, a distance-1 hit is significant while a
-distance-5-only hit is not — the control calibrates the recall/specificity tradeoff per query, with no
-fixed scope to pick. One wide search per side; the nested per-radius counts come from the per-hit edit
+This diagnostic evaluates E at each query's nearest VDJdb hit within
+``max_edits``, ``max_ins`` and ``max_dels``. The matched control count at that
+radius determines the expected number of neighbours. The radius alone does
+not establish significance. Each side uses one wide search and counts at
+smaller radii are derived from the per-hit edit
 decomposition. ``E = (N/M)·n_control(r*)``; ``p_enrichment = Poisson P(X ≥ n_target(r*) | E)``.
 """
 

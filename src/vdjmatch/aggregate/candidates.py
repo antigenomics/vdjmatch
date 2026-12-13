@@ -75,6 +75,7 @@ def candidates(
     control_size=None,
     score_scale=400.0,
     soft_v=True,
+    species="human",
     match_v=False,
     match_j=False,
     control_counts=None,
@@ -111,8 +112,8 @@ def candidates(
         (pl.col("n_subs").cast(pl.UInt32) + pl.col("n_ins") + pl.col("n_dels")).alias(
             "edits"
         ),
-        _genefam(pl.col("query_v")).alias("_qv"),
-        _genefam(pl.col("db_v")).alias("_dv"),
+        pl.col("query_v").alias("_qv"),
+        pl.col("db_v").alias("_dv"),
     )
     groups = ["query_id", *PMHC]
     h = h.with_columns(
@@ -150,16 +151,16 @@ def candidates(
     else:
         u = u.with_columns(pl.lit(0, dtype=pl.UInt32).alias("_nc"))
     u = u.with_columns(pl.col("_nc").fill_null(0))
-    if soft_v:
-        from ..match.vgene import legacy_soft_v_weights
+    if soft_v and "_vweight" not in u.columns and not background_mass:
+        from ..match.vgene import soft_v_weights
 
         pairs = u.select("_qv", "_dv").drop_nulls().unique()
-        weights = legacy_soft_v_weights(pairs.iter_rows())
+        weights = soft_v_weights(pairs, species)
         pairs = pairs.with_columns(pl.Series("_vweight", weights, dtype=pl.Float64))
         u = u.join(pairs, on=["_qv", "_dv"], how="left", validate="m:1").with_columns(
             pl.col("_vweight").fill_null(1.0)
         )
-    else:
+    elif "_vweight" not in u.columns or not soft_v:
         u = u.with_columns(pl.lit(1.0).alias("_vweight"))
     u = u.with_columns(
         (

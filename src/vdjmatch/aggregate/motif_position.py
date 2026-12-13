@@ -52,7 +52,7 @@ def position_contrast(reference, control, *, locus, v_gene, j_gene, junction_len
     def counts(frame):
         return frame.select(pl.col('cdr3').str.split('').alias('amino_acid'),
             pl.int_ranges(1, junction_length + 1).alias('position')).explode(
-                'position', 'amino_acid').group_by('position', 'amino_acid').len()
+                'position', 'amino_acid', empty_as_null=True).group_by('position', 'amino_acid').len()
 
     grid = pl.DataFrame({'position': range(1, junction_length + 1)}).join(
         pl.DataFrame({'amino_acid': list(AMINO_ACIDS)}), how='cross')
@@ -87,7 +87,7 @@ def generative_position_contrast(positions, motifs, *, species, locus, threads=1
     from vdjtools.model.native import alleles_for, pack, pgen_aa_degenerate_batch
     from ..db.cache import sha256
     from ..evalue.control import _organism
-    from ..evalue.mock_reference import _pgen_model_identity
+    from ..reference import pgen_model_identity
 
     if threads < 1:
         raise ValueError('positive native thread budget required')
@@ -128,7 +128,7 @@ def generative_position_contrast(positions, motifs, *, species, locus, threads=1
     positions = append(positions, masses[1:1+positions.height])
     if motifs is not None:
         motifs = append(motifs, [None, *masses[1+positions.height:]])
-    identity = _pgen_model_identity(organism, locus)
+    identity = pgen_model_identity(organism, locus)
     identity.update(collapse_alleles=False, v_alleles=vs, j_alleles=js,
         native_batches=1, native_queries=len(queries), distinct_patterns=len(patterns),
         stratum_pgen=denominator, threads=threads,

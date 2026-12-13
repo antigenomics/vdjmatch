@@ -1,24 +1,25 @@
 Marginal junction generation probability
 ========================================
 
-The ``pgen`` command computes the amino-acid generation probability of each
-full, anchor-inclusive AIRR ``junction_aa`` under an explicitly selected raw
-``vdjtools`` model directory::
+Use ``pgen`` to sum generation probabilities for the full, anchor-inclusive
+AIRR ``junction_aa``. By default the command selects the bundled raw model
+for the species and locus. To use a different model, point ``--model-path``
+at its raw directory. Both routes validate the model and retain its alleles.
 
-   vdjmatch pgen input.airr.tsv --model-path /path/to/raw/model \
-       --species human --locus TRA --threads 12 --output-prefix result
+.. code-block:: bash
 
-Use a model whose manifest matches the declared species and locus. The command
-loads and validates that directory directly; it neither selects a bundled model
-implicitly nor collapses its alleles. ``vdjtools.load_model`` applies its documented
-anchor repairs. The manifest records the consumed model-file hashes, model metadata,
-loader and native binary hashes, options, input hash, row dispositions and timing.
-No model download or new model fitting occurs.
+   vdjmatch pgen input.airr.tsv --species human --locus TRA --output-prefix result
+   vdjmatch pgen input.airr.tsv --species human --locus TRA \
+       --model-path /path/to/raw/model --mismatches 0 --output-prefix exact
+
+Check that the manifest matches the species and locus. It records model files
+and their hashes, loader and native binary hashes, options, input hash, row
+dispositions and timing. Neither example requires fitting a new model.
 
 This is marginal ``P(junction_aa)``: all V/J alleles and recombination scenarios in
-the model contribute. The default ``--mismatches 0`` uses exact amino-acid identity;
-``--mismatches 1`` sums the inclusive Hamming ball (same length, at most one
-substitution, no indels). All junction positions, including anchors, enter this
+the model contribute. The default ``--mismatches 1`` sums the
+inclusive Hamming ball (same length, at most one substitution, no indels).
+Use ``--mismatches 0`` for exact amino-acid identity. All junction positions, including anchors, enter this
 calculation. Input V/J annotations
 are preserved but do not condition the probability. This is neither an antigen
 specificity probability nor a probability calibrated from the annotation score.
@@ -44,6 +45,15 @@ native probabilities fail the command instead of being clipped or exported.
 ``result.manifest.json`` records the exact computation contract. Positive
 ``--threads`` caps native workers and the CLI's table-thread budget; no outer worker
 pool or computed-intermediate cache is used.
+
+Comparing generation probabilities
+-----------------------------------
+
+The bundled raw model for ``pgen`` is ``isalgo``. Human ``precursor``,
+``background`` and ``bet`` defaults use the historical ``olga`` model,
+while mouse defaults use ``arda``. Check the model source and mismatch
+radius before comparing estimates. Fresh ``repertoire-exact`` estimates
+allow one mismatch. Supplied ``joint_pgen`` values represent exact probes.
 
 VDJdb reference observations
 ----------------------------

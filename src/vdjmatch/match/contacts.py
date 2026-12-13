@@ -1,11 +1,8 @@
 r"""Measured contact weights for the aligned V-loop columns.
 
-The V-loop term sums one substitution cost per aligned column at unit weight, and the
-deployed paired score then multiplies whole regions by three constants -- ``1 + 1/256`` for
-CDR1, ``3/4 + 1/256`` for CDR2, ``3/2 + 1/256`` for CDR2.5 -- that appear in no publication
-and that the neighbourhood path does not apply. This module replaces them with a
-measurement: how often each IMGT position of the V domain is actually in contact with the
-ligand, taken from the structural atlas in :mod:`vdjmatch.resources.contacts`.
+The default cdr12-fmu score uses unit weights within CDR1 and CDR2 and measured
+MHC-facing framework contacts. Explicit contact-partner weighting also shapes
+the loop columns with frequencies from the structural atlas.
 
 The aligned loop fields are fixed-width IMGT-gapped strings, so a column index *is* an IMGT
 position -- CDR1 is IMGT 27-38, CDR2 is 56-65, CDR2.5 is 81-86 -- and the whole change is a
@@ -16,8 +13,9 @@ per-column factor inside the existing sum:
    d_V(x, y) \;=\; \sum_{p \in \text{IMGT}} c_p \, \delta(x_p, y_p),
    \qquad \sum_p c_p = \text{(number of columns)}
 
-The mean-one normalisation keeps the block's total mass exactly what unit weights gave it,
-so this arm changes the *shape* of the V term and not its scale.
+Mean-one normalisation preserves the sum of column weights. The loop
+precomputation also rescales shaped distances to preserve the sum of distances
+over the locus template pairs.
 
 Two statistics are declared for :math:`c_p`, before any comparison, and they are not the
 same quantity:
@@ -158,9 +156,9 @@ def column_weights(species, locus, partner, widths, *, mhc_class=None,
 MIN_INTERFACE_STRUCTURES = 10
 
 #: The aligned V-region table the interface term reads, one IMGT-gapped amino acid per
-#: position through the conserved Cys104. Built from the same IMGT V-QUEST release the
-#: loop fields come from; it reproduces 547 of the 553 shipped loop fields exactly, the
-#: six exceptions being mouse TRAV near-duplicates.
+#: column on the fixed 104-column loop alignment. Mouse TRA uses a +1 shift
+#: throughout, without the extra FR3 shift seen at the second cysteine.
+#: See aligned_v in the contact provenance for the anchor comparison.
 ALIGNED_V = "imgt-aligned-v.tsv"
 
 

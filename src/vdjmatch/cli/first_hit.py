@@ -17,7 +17,7 @@ from . import cpu_budget
 
 def register(subparsers):
     parser = subparsers.add_parser(
-        "first-hit", help="global first-hit control calibration"
+        "first-hit", help="neighbour-count E-value at the nearest-hit radius"
     )
     parser.add_argument("sample")
     parser.add_argument("--vdjdb", required=True)
@@ -25,7 +25,8 @@ def register(subparsers):
     parser.add_argument("--species", default="HomoSapiens")
     parser.add_argument("--scope", default="5,2,2,5")
     parser.add_argument("--threads", type=cpu_budget, default="0")
-    parser.add_argument("--min-refs", type=int, default=2)
+    parser.add_argument("--min-refs", type=int, default=2,
+                        help="distinct nonempty source IDs per curated clonotype/pMHC (1 disables replication filtering)")
     parser.add_argument("--exclude-exact", action="store_true",
                         help="opt-in evaluation/record-reliability mode; ordinary queries retain exact hits")
     parser.add_argument(
@@ -109,19 +110,8 @@ def main(args):
     reference = db.load(args.vdjdb, species=args.species, gene=args.locus)
     source_records = reference.height
     if args.min_refs > 1:
-        key = ["gene", "cdr3", "v", "j", "epitope"]
-        study = pl.col("reference_id")
-        keep = (
-            reference.group_by(key)
-            .agg(
-                study.filter(study.is_not_null() & (study != ""))
-                .n_unique()
-                .alias("n_studies")
-            )
-            .filter(pl.col("n_studies") >= args.min_refs)
-            .select(key)
-        )
-        reference = reference.join(keep, on=key, how="semi", nulls_equal=True)
+        keep = db.replicated(reference, min_refs=args.min_refs).drop("n_refs")
+        reference = reference.join(keep, on=keep.columns, how="semi", nulls_equal=True)
     selected_records = reference.height
     reference = reference.filter(pl.col("reference_valid"))
     targets = sorted(set(reference["cdr3"]))
@@ -176,7 +166,7 @@ def main(args):
     counts = raw.select(
         io.columns._integer_count(count_column)
         if count_column
-        else pl.lit(1).repeat_by(pl.len()).explode()
+        else pl.lit(1).repeat_by(pl.len()).explode(empty_as_null=True)
     ).to_series()
     rows = []
     for source in raw.iter_rows(named=True):

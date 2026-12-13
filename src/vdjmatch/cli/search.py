@@ -46,7 +46,10 @@ def _sequences(path, column, role):
     import polars as pl
     from ..io.airr import read_table
 
+    from ..io.columns import junction_column
+
     frame = read_table(path)
+    column = junction_column(frame, column)
     if column not in frame.columns:
         raise ValueError(f"{role} is missing sequence column {column!r}")
     sequences = frame[column].cast(pl.String)
@@ -255,7 +258,8 @@ def main(args):
             "counts_only",
         )
     }
-    options["reference_sequence_col"] = reference_col
+    options["sequence_col"] = queries.name
+    options["reference_sequence_col"] = references.name
     options["same_key_col"] = key_column
     from importlib import resources
 
@@ -287,11 +291,13 @@ def main(args):
         "parameters": options,
         "sequence_conventions": {
             role: "declared junction_aa"
-            if column == "junction_aa"
+            if column.lower().removesuffix("_alpha").removesuffix("_beta") == "junction_aa"
+            else "C-anchored producer junction"
+            if column.lower().removesuffix("_alpha").removesuffix("_beta") in {"cdr3", "cdr3_aa"}
             else "generic amino-acid sequence"
             for role, column in (
-                ("query", args.sequence_col),
-                ("reference", reference_col),
+                ("query", queries.name),
+                ("reference", references.name),
             )
         },
         "inputs": {

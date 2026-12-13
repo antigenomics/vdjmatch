@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compare exact-hit policies with the same vX scorer and reference.
+# Compare exact-hit policies with the same VDJmatch scorer and reference.
 set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 OUT=${1:-comparison-demo}
@@ -11,4 +11,4 @@ mkdir -p "$OUT"
   --threads 4 --output-prefix "$OUT/exact-retained"
 "$CLI" annotate "$HERE/inputs/cohort/sample_a.tsv" --vdjdb "$HERE/inputs/reference.tsv" \
   --threads 4 --exclude-exact --output-prefix "$OUT/exact-excluded"
-printf 'Fresh vX comparisons written under %s\n' "$OUT"
+printf 'Fresh VDJmatch comparisons written under %s\n' "$OUT"

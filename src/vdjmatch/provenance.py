@@ -15,9 +15,29 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-__all__ = ["stamp", "read", "check", "stack"]
+__all__ = ["stamp", "read", "check", "stack", "seqtree_native", "vdjtools_binary"]
 
 _DEPENDENCIES = ("seqtree", "vdjtools", "arda-mapper", "polars", "scipy")
+
+
+def seqtree_native():
+    """Identify the installed binary behind the public Index for receipts and capability checks."""
+    from inspect import getmodule
+    from seqtree import Index
+
+    return getmodule(Index)
+
+
+def vdjtools_binary():
+    """Hash the installed extension without importing private implementation modules."""
+    from importlib.machinery import EXTENSION_SUFFIXES
+    from importlib.metadata import files
+
+    binaries = [p.locate() for p in files("vdjtools") or ()
+                if p.parts[0] == "vdjtools" and p.name.endswith(tuple(EXTENSION_SUFFIXES))]
+    if len(binaries) != 1:
+        raise RuntimeError("expected one installed vdjtools extension for the native receipt")
+    return binaries[0]
 
 
 def stack() -> dict[str, str]:

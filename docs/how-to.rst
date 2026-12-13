@@ -14,7 +14,18 @@ peptide–MHC labels. Supply receptor species, chain, junction and V gene.
 For paired evidence, use the same nonzero ``complex_id`` on the two
 reference chain rows of each observed pair.
 
-To apply a matched TRB null score bank, run
+For class I, ``selected_mhc_a`` holds the heavy chain (including HLA-B
+and HLA-C) and ``selected_mhc_b`` holds B2M. For class II these columns
+hold alpha and beta. DRB restriction uses the beta chain. Specify both
+chains for DQ or DP. Receptor species and antigen species are independent.
+
+Use ``--antigen-species HomoSapiens`` to select human self peptides in
+a human reference with those source labels. An ``annotate`` filter changes
+both candidates and competitors. A target restriction in ``evidence``
+keeps the rest of the loaded reference as background. Filter the completed
+selection table to preserve every full-reference score.
+
+If you already have a matched TRB null score bank named ``trb-null``, run
 
 .. code-block:: bash
 
@@ -107,11 +118,11 @@ Read AIRR and custom tables
    )
    calls = local.annotate(queries, threads=4)
 
-AIRR ``junction_aa`` includes the conserved anchors and is preferred even when
-``cdr3_aa`` is also present. AIRR ``cdr3_aa`` excludes them; a true AIRR table that
-has only that field is rejected. The reader never fabricates anchors.
+Use the anchor-inclusive ``junction_aa`` when available. When only ``cdr3_aa``
+or ``cdr3`` is present, the reader checks for an initial cysteine (TGT or TGC
+in nucleotide input). An explicitly declared IMGT CDR3 lacks the anchors and
+cannot be used. The reader never fabricates them.
 
-Legacy VDJdb ``cdr3`` and legacy producer ``cdr3_aa`` can already mean a junction.
 For an ambiguous custom table, state the convention:
 
 .. code-block:: python

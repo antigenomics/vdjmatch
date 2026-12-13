@@ -1,6 +1,19 @@
 Release notes
 =============
 
+Unreleased
+----------
+
+Templated V positions now use BLOSUM62 penalties scaled to the junction
+ceiling. Human TRB retention uses the first allele per gene. Mouse TRB
+weighting uses positional informativeness alone. Rebuild calibration
+banks after upgrading. Tied maxima contribute to the null tail, while
+tied queries abstain from calls.
+
+See :doc:`tutorial` for reference filters and :doc:`examples` for inferred
+V calls. Edit search accepts ``--soft-v`` and ``--no-soft-v``.
+The :doc:`pgen` command uses the bundled raw model unless given a path.
+
 1.7.2
 -----
 

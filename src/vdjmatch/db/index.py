@@ -14,12 +14,15 @@ from .cache import locked, publish, sha256, staging
 def _identity(source, *, asset, species, filters):
     from importlib import import_module
     from importlib.metadata import version
-    import seqtree._core as native
+    from ..provenance import seqtree_native
+    native = seqtree_native()
     from ..aggregate import fast_profiles, structure, profile_noise
     from ..aggregate import epitope
     from ..match import engine
     from ..evalue import epitope_rules
     from . import schema, vdjdb
+    from .. import reference
+    from ..io import columns
     overlap = import_module('vdjmatch.cluster.overlap')
 
     if not all(callable(getattr(Index, name, None)) for name in ('build', 'save', 'load')):
@@ -33,7 +36,7 @@ def _identity(source, *, asset, species, filters):
             {k: v for k, v in filters.items() if v is not None}, default=os.fspath)),
         profile_recipe=fast_profiles.PROFILE_RECIPE,
         source_sha256={name: sha256(Path(module.__file__)) for name, module in
-            [('normalizer', schema), ('loader', vdjdb), ('engine', engine), ('profiles', fast_profiles),
+            [('normalizer', schema), ('loader', vdjdb), ('junctions', columns), ('species', reference), ('engine', engine), ('profiles', fast_profiles),
              ('profile_genes', structure), ('profile_populations', epitope), ('profile_graph', overlap),
              ('profile_noise', profile_noise), ('profile_tokens', epitope_rules)]} |
             {'bundle': sha256(Path(__file__))},

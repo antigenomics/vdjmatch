@@ -1,10 +1,12 @@
 Read scores and decide whether to call a match
 ==============================================
 
-Use VDJmatch ``score`` to rank evidence. With a matched ``--score-null-dir``,
-``E_null`` reports the fraction of all null queries, including abstentions,
-with eligible evidence at least as strong. ``call_status`` records the decision under the ordered
-cutoff. See :doc:`score-formalism` for the calibration assumptions.
+Use ``score`` to rank evidence. With a matched ``--score-null-dir``,
+``E_null`` (also ``evalue``) counts null queries whose finite maximum
+reaches the observed score, divided by all null queries. A tied maximum
+counts once. Unsupported queries remain in the denominator. Read
+``call_status`` for the decision under the ordered cutoff. Ties abstain
+even when their scores clear the cutoff. See :doc:`score-formalism`.
 
 Which output should I read?
 ---------------------------
@@ -203,7 +205,7 @@ each peptide, then over peptides. Its null must include that entire search.
 Testing the chosen peptide as though it were specified beforehand changes the
 question and understates selection.
 
-For a pair, ``selected_linked_epitope``, ``selected_alpha_epitope`` and
+In the previous ``evidence`` kernel, ``selected_linked_epitope``, ``selected_alpha_epitope`` and
 ``selected_beta_epitope`` remain separate. Linked evidence uses the same
 reference pair. Marginal evidence includes independent same-target single-chain
 references. A missing chain does not erase the available chain's evidence.
@@ -231,8 +233,7 @@ Retained methods
 ``match`` exposes an earlier scoring model. Its reference-count, density and
 probability fields have their own definitions.
 Their field definitions are in ``vdjmatch COMMAND --help``; :doc:`scoring` covers
-the current kernel and the diagnostic formulas, which are not options to
-weigh against it.
+the historical kernel and diagnostic formulas.
 
 Benchmark interpretation
 ------------------------

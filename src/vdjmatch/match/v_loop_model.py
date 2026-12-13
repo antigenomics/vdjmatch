@@ -37,13 +37,67 @@ def resolve_v_alleles(calls, model, *, locus=None):
 
 
 
-def impute_reference_v_alleles(calls, model, *, locus, cdr_loops=('cdr1', 'cdr2', 'cdr25'), impute=True):
-    """Fixed-population loop templates; preserve raw keys and flag every fallback.
+def resolve_with_fallback(calls, model, *, locus, junctions, species):
+    """Keep exact calls, then use a same-gene template or ARDA's locus-specific proposal.
 
-    Use the first complete co-locus template in lexical order for unresolved
-    calls. This fixed model choice cannot change when queries or mocks change.
-    No target labels enter.
+    Return the chosen template, fallback flag and number of tied, modelled ARDA proposals.
+    Zero proposals means no ARDA proposal was used.
     """
+    import polars as pl
+
+    raw = pl.Series(calls, dtype=pl.String).str.strip_chars().str.to_uppercase()
+    alleles = resolve_v_alleles(raw, model, locus=locus)
+    fallback = alleles.is_null()
+    counts = pl.repeat(0, len(raw), dtype=pl.UInt32, eager=True)
+    if not alleles.null_count():
+        return alleles, fallback & alleles.is_not_null(), counts
+
+    by_gene = {}
+    for allele in sorted(model):
+        if locus is None or model[allele]["locus"] == locus:
+            by_gene.setdefault(allele.split("*")[0], allele)
+    # Apply the same model-proven /DV spelling rules to an absent allele.
+    for token, allele in _v_allele_lookup(model).items():
+        if "*" not in token and allele and (locus is None or model[allele]["locus"] == locus):
+            by_gene.setdefault(token, allele)
+    ambiguous = raw.fill_null("").str.contains(r"[,;|+]|\*.*\*|/TR[ABGD]V")
+    gene = raw.set(ambiguous, None).str.split("*").list.first()
+    same = gene.replace_strict(by_gene, default=None, return_dtype=pl.String)
+    alleles = alleles.fill_null(same)
+    if not alleles.null_count() or junctions is None or locus is None:
+        return alleles, fallback & alleles.is_not_null(), counts
+
+    seq = pl.Series(junctions, dtype=pl.String).str.strip_chars().str.to_uppercase()
+    # Do not silently override an explicit cross-locus or ambiguous call.
+    supplied = raw.fill_null("")
+    foreign = supplied.str.contains(r"^(?:TR[ABGD]|IG[HKL])V") & ~supplied.str.starts_with(locus + "V")
+    # VDJdb explicitly assigns some TRDV calls to TRA junctions. Keep the
+    # declared chain and use its junction fallback when no template exists.
+    if locus == "TRA":
+        foreign &= ~supplied.str.starts_with("TRDV")
+    missing = alleles.is_null() & ~ambiguous & ~foreign
+    missing &= seq.str.contains(r"^C[ACDEFGHIKLMNPQRSTVWY]{4,}$").fill_null(False)
+    if missing.any():
+        from arda.cdr3fix import guess_alleles, load_anchors
+
+        anchors = load_anchors(species)
+        proposals = {}
+        for junction in seq.filter(missing).unique():
+            candidates = guess_alleles(junction, "V", locus, anchors, min_gain=0, organism=species)
+            supported = [a for a in candidates if a in model and model[a]["locus"] == locus]
+            if supported:
+                proposals[junction] = supported
+        if proposals:
+            keys = seq.set(~missing, None)
+            guesses = keys.replace_strict({k: v[0] for k, v in proposals.items()}, default=None, return_dtype=pl.String)
+            counts = keys.replace_strict({k: len(v) for k, v in proposals.items()}, default=0, return_dtype=pl.UInt32)
+            alleles = alleles.fill_null(guesses)
+    return alleles, fallback & alleles.is_not_null(), counts
+
+
+def impute_reference_v_alleles(calls, model, *, locus, cdr_loops=('cdr1', 'cdr2', 'cdr25'),
+                               impute=True, junctions=None, species="human"):
+    """Resolve complete loop templates for replay, retaining original keys and flags."""
     import polars as pl
     if not impute:
         alleles = resolve_v_alleles(calls, model, locus=locus)
@@ -51,13 +105,10 @@ def impute_reference_v_alleles(calls, model, *, locus, cdr_loops=('cdr1', 'cdr2'
     complete = {a: row for a, row in model.items() if row['locus'] == locus and all(
         row[loop].replace('.', '') and set(row[loop].replace('.', '')) <= set('ACDEFGHIKLMNPQRSTVWY')
         for loop in cdr_loops)}
-    alleles = resolve_v_alleles(calls, complete, locus=locus)
-    missing = alleles.is_null().rename('v_geometry_imputed')
-    if missing.any():
-        if not complete:
-            raise ValueError('no complete co-locus V-loop template for reference imputation')
-        alleles = alleles.fill_null(min(complete))
-    return alleles, missing
+    if not complete and len(calls):
+        raise ValueError('no complete co-locus V-loop template for reference imputation')
+    alleles, imputed, _ = resolve_with_fallback(calls, complete, locus=locus, junctions=junctions, species=species)
+    return alleles, imputed.alias('v_geometry_imputed')
 
 
 def _v_allele_aliases(model):

@@ -128,9 +128,9 @@ def _original(queries, reference, cases, index, prior_background, *, locus, thre
         pl.col('original_supported').fill_null(False))
 
 
-def _prepare_kernel_chain(frame, model, locus):
+def _prepare_kernel_chain(frame, model, locus, species):
     from ..match.geometry import impute_reference_v_alleles
-    alleles,imputed=impute_reference_v_alleles(frame['v'],model,locus=locus)
+    alleles,imputed=impute_reference_v_alleles(frame['v'],model,locus=locus,junctions=frame['cdr3'],species=species)
     return frame.with_columns(alleles.alias('_allele'),imputed).with_columns(
         pl.when(pl.col('v_geometry_imputed')).then(pl.struct('v').struct.json_encode())
             .otherwise(pl.col('_allele')).alias('_v_key')).filter(
@@ -163,7 +163,7 @@ def _kernel(queries, reference, cases, *, species, threads, paired, exclude_exac
         search_keys = ['alpha', 'beta', '_allele_alpha', '_allele_beta']
     elif _impute_v:
         chain=queries['locus'][0] if queries.height else 'TRB'
-        q,r=_prepare_kernel_chain(queries,model,chain),_prepare_kernel_chain(reference,model,chain)
+        q,r=_prepare_kernel_chain(queries,model,chain,species),_prepare_kernel_chain(reference,model,chain,species)
         query_keys,search_keys=['cdr3','_allele','_v_key'],['cdr3','_allele','_v_key']
     else:
         chain = queries['locus'][0] if queries.height else 'TRB'

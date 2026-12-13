@@ -2,7 +2,7 @@ from math import inf
 
 import pytest
 
-from vdjmatch.match import alignment_distance, regional_distance
+from vdjmatch.match.alignment import alignment_distance, regional_distance
 
 
 def test_full_junction_hamming_and_levenshtein_endpoints():

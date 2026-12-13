@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Scale templated BLOSUM62 penalties to the VDJAM junction ceiling. Correct
+  human TRB retention and keep mouse TRB independent of human trimming data.
+  Rebuild matched calibration banks before applying thresholds.
+- Resolve missing V calls by gene or junction, report fallback ambiguity and
+  preserve paired V/J columns. Calibrate tied maxima while abstaining on ties.
+- Add reference filters to `annotate`, aligned soft V weighting and an opt-out
+  to `match`, and bundled raw models to `pgen`. Use `vdjmatch.replay` for
+  archived workflows. Redundant internal replay import paths were removed.
+  Import `calibrate_combined` from `vdjmatch.replay.combined_calibration`
+  and replace `vdjmatch.match.pssm` with `vdjmatch.replay.pssm`.
+
 ## 1.7.2 — 13 December 2026
 
 - Resolve annotation defaults in the shared scorer. Remove the unreachable

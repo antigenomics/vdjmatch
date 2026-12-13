@@ -21,7 +21,7 @@ def _prepare(tmp_path):
 
 
 def test_prepared_control_round_trip_matches_existing_reducers(tmp_path, monkeypatch):
-    from vdjmatch.cli.combined import _raw_control
+    from vdjmatch.io.control import _raw_control
     from vdjmatch.evalue.mock_reference import control_events
     from vdjmatch.aggregate.structure import control_gene_usage
     from vdjmatch.aggregate.motif_information import motif_population
@@ -34,7 +34,7 @@ def test_prepared_control_round_trip_matches_existing_reducers(tmp_path, monkeyp
         locus='TRB', mode=mode) for mode in modes}
     def forbidden(*args, **kwargs):
         pytest.fail('loading a stored control model must not rebuild its reducers')
-    monkeypatch.setattr('vdjmatch.cli.combined._raw_control', forbidden)
+    monkeypatch.setattr('vdjmatch.io.control._raw_control', forbidden)
     monkeypatch.setattr('vdjmatch.evalue.mock_reference.control_events', forbidden)
     monkeypatch.setattr('vdjmatch.aggregate.structure.control_gene_usage', forbidden)
     monkeypatch.setattr('vdjmatch.aggregate.motif_information.motif_population', forbidden)

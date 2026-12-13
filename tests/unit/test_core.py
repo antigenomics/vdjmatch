@@ -88,6 +88,8 @@ def test_overlap_within_drops_self():
     # CASSF ~ CASSL (1 sub) should pair
     got = {(r["a_cdr3"], r["b_cdr3"]) for r in pairs.iter_rows(named=True)}
     assert ("CASSF", "CASSL") in got
+    metrics = cluster.overlap_metrics(["CASSF", "CAVVF"], ["CASSL"])
+    assert metrics == {"pairs": 1, "frac_a_matched": 0.5, "frac_b_matched": 1.0}
 
 
 def test_overlap_no_matches_returns_empty_not_schema_error():
@@ -101,7 +103,8 @@ def test_overlap_no_matches_returns_empty_not_schema_error():
 # --- paired alpha/beta E-value ---
 def test_paired_evalue():
     from seqtree import Index
-    from vdjmatch.match import PairedVdjdbIndex, search_params, load_vdjam
+    from vdjmatch.match.paired import PairedVdjdbIndex
+    from vdjmatch.match import search_params, load_vdjam
     vdjdb = pl.DataFrame({
         "species": ["HomoSapiens"] * 4,
         "complex_id": [1, 1, 2, 2],

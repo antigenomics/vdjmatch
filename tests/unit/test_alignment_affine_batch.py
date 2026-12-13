@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from seqtree import SubstitutionMatrix
 
-from vdjmatch.match import affine_blosum62_distance_matrix, alignment_distance
+from vdjmatch.match.alignment import affine_blosum62_distance_matrix, alignment_distance
 
 
 @pytest.mark.parametrize("gap_open,gap_extend", [(0, 0), (1, 4), (4, 1), (11, 1)])

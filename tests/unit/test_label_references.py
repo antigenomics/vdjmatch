@@ -41,7 +41,7 @@ def test_label_pairs_keep_real_links_and_conflicting_labels():
     assert calls['vdjmatch_epitope'].to_list() == ['first', 'second']
     expected = Annotator.from_frame(pl.DataFrame(rows,
         schema=['junction_aa_alpha', 'junction_aa_beta', 'epitope'], orient='row'))
-    assert_frame_equal(reference.drop('label').sort('complex_id', 'gene'),
+    assert_frame_equal(reference.drop('label').with_columns(pl.col('epitope').str.to_uppercase()).sort('complex_id', 'gene'),
                        expected._index.reference.sort('complex_id', 'gene'), check_column_order=False)
 
 
@@ -155,3 +155,14 @@ def test_label_cli_rejects_missing_reference_and_conflicting_pair_locus_before_i
     with pytest.raises(SystemExit):
         main(['match', 'missing.tsv', '--paired', '--locus', 'TRB'])
     assert 'omit it with --paired' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("prefix", ["cdr3", "cdr3_aa"])
+def test_wide_label_aliases_use_the_same_anchor_rule_as_queries(prefix):
+    frame = pl.DataFrame({prefix + "_alpha": ["CAVQYF"], prefix + "_beta": ["CASSQYF"],
+                          "V_CALL_ALPHA": ["TRAV1-1"], "label": ["First"]})
+    ann = Annotator.from_labels(frame)
+    assert ann.annotate_paired(frame.drop("label"), scope="0", threads=1)["vdjmatch_epitope"].item() == "First"
+    assert ann._index.reference.filter(pl.col("gene") == "TRA")["v"].item() == "TRAV1-1"
+    with pytest.raises(ValueError, match="anchors"):
+        Annotator.from_labels(frame.with_columns(pl.lit("AVQY").alias(prefix + "_alpha")))

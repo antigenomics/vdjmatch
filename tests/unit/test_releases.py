@@ -126,7 +126,15 @@ def test_rich_join_validation(tmp_path, defect):
 
 
 def airr_tables(directory):
-    pl.DataFrame(
+    # Frozen exporter schemas from vdjdb.emit.airr (5f20c32e). Receptor species is absent.
+    chains = ('sequence_id', 'sequence', 'rev_comp', 'productive', 'v_call', 'd_call', 'j_call', 'sequence_alignment', 'germline_alignment', 'junction', 'junction_aa', 'v_cigar', 'd_cigar', 'j_cigar', 'locus', 'cdr3_aa', 'cell_id')
+    reactivity = ('reactivity_id', 'cell_id', 'ligand_type', 'antigen_type', 'antigen', 'antigen_source_species', 'peptide_sequence_aa', 'mhc_class', 'mhc_allele_1', 'mhc_allele_2', 'reactivity_method', 'reactivity_readout', 'reactivity_value', 'reactivity_unit', 'reactivity_refs')
+
+    def export(frame, columns, name):
+        frame.with_columns(pl.lit(None).alias(c) for c in columns if c not in frame.columns).select(
+            columns).write_csv(directory / f"vdjdb.{name}.tsv", separator="\t")
+
+    export(pl.DataFrame(
         {
             "sequence_id": ["S1", "S2"],
             "cell_id": ["R1", "R1"],
@@ -136,11 +144,12 @@ def airr_tables(directory):
             "v_call": ["TRAV1", "TRBV1"],
             "j_call": ["TRAJ1", "TRBJ1"],
         }
-    ).write_csv(directory / "vdjdb.rearrangement.tsv", separator="\t")
-    pl.DataFrame(
+    ), chains, "rearrangement")
+    export(pl.DataFrame(
         {
             "cell_id": ["R1"],
             "reactivity_id": ["R1"],
+            "antigen_source_species": ["virus"],
             "peptide_sequence_aa": ["PEP"],
             "mhc_class": ["MHC-I"],
             "mhc_allele_1": ["HLA-A*02:01"],
@@ -149,7 +158,7 @@ def airr_tables(directory):
             "reactivity_unit": ["vdjdb.score"],
             "reactivity_refs": ["PMID:1"],
         }
-    ).write_csv(directory / "vdjdb.reactivity.tsv", separator="\t")
+    ), reactivity, "reactivity")
 
 
 def test_airr_uses_junction_and_cell_identity(tmp_path):

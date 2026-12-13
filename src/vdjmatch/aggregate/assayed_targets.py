@@ -8,7 +8,7 @@ def assayed_targets(queries, raw, reference, species):
     """
     import polars as pl
     from ..aggregate.candidates import PMHC
-    from ..db.schema import compatible_mhc_labels, mhc_compatible, normalize_mhc_label
+    from ..db.schema import compatible_mhc_labels, mhc_compatible, normalize_mhc_class, normalize_mhc_label
     from ..evalue.control import _organism
     required = ['query_id', 'species', *PMHC]
     missing = sorted(set(required) - set(raw.columns))
@@ -19,6 +19,12 @@ def assayed_targets(queries, raw, reference, species):
     organism = _organism(species)
     aliases = ['human', 'homosapiens', 'homo sapiens'] if organism == 'human' else ['mouse', 'musmusculus', 'mus musculus']
     metadata = raw.filter(pl.col('species').str.strip_chars().str.to_lowercase().is_in(aliases))
+    # Apply the same conventions as db.schema.normalize to the declared side.
+    # User-defined labels remain case-sensitive.
+    if "label" not in reference.columns and metadata.schema["epitope"] == pl.String:
+        metadata = metadata.with_columns(pl.col("epitope").str.to_uppercase())
+    if metadata.schema["mhc_class"] == pl.String:
+        metadata = metadata.with_columns(normalize_mhc_class(pl.col("mhc_class")))
     joined = queries.join(metadata.select(required), on='query_id', how='inner',
                           validate='1:1', maintain_order='left')
     reference_schema = reference.schema

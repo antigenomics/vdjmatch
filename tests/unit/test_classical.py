@@ -202,8 +202,8 @@ def test_hit_exclusion_does_not_require_symmetric_model_scope():
 
 @native
 def test_classical_exact_exclusion_rejects_old_native_model_semantics(monkeypatch):
-    from seqtree import _core
-    monkeypatch.setattr(_core,'exact_exclusion_hits_only',False,raising=False)
+    from vdjmatch.provenance import seqtree_native
+    monkeypatch.setattr(seqtree_native(),'exact_exclusion_hits_only',False,raising=False)
     q,r=frames()
     with pytest.raises(RuntimeError,match='hit-list-only exact exclusion'):
         classical.classical_scores(q,r,exclude_exact=True)

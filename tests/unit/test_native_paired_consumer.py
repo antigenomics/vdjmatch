@@ -23,7 +23,7 @@ def test_paired_stream_all_fields_and_single_pool(monkeypatch,exclude_exact,weig
     ann=Annotator.from_frame(reference())
     queries=pl.DataFrame({'query_id':[f'q{i:03}' for i in range(73)],
         'cdr3_alpha_aa':['CAVVF','CAVAF','CYYYYYYYYF',None,'CAVVF']*14+['CAVVF']*3,
-        'cdr3_beta_aa':['CASSF','CASRF','CYYYYYYYYF','CASSF','invalid']*14+['CASSF']*3})
+        'cdr3_beta_aa':['CASSF','CASRF','CYYYYYYYYF','CASSF','CINVALIDF']*14+['CASSF']*3})
     sp=search_params('1',**({} if weighted else {'matrix':'','gap_open':1,'gap_extend':1}))
     ctrl={'TRA':Index.build(['CAVVF','CAVAF','CAVTF','CAVTF','CYYYYF']),
           'TRB':Index.build(['CASSF','CASRF','CASTF','CASTF','CYYYYF'])}

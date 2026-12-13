@@ -31,5 +31,9 @@ batching pays.
 python bench/speed.py --sizes 200 1600 --output bench/out/speed.tsv
 ```
 
-Inputs are built fresh on every run from the fetched VDJdb release and the declared AIRR
-control background; nothing persisted is reused, and no scientific benchmark is recomputed.
+Each run writes fresh inputs in a new directory below `--work` and uses the
+pinned VDJdb release unless you pass `--vdjdb`. Selecting `--only cluster`
+also prepares its cohort and distance edges. Only the requested steps enter the
+TSV. For distance and clustering, `size` counts actual cohort rows. The
+fixed/marginal estimate requires two distinct observed sizes. Peak resident
+memory is measured per command in MiB on macOS and Linux. No scientific assay is recomputed.

@@ -119,8 +119,9 @@ def classical_scores(queries, reference, *, species='human', paired=False,
         raise ValueError('query fields collide with reserved classical scorer outputs')
     if not hasattr(Index, 'alignment_max_batch'):
         raise RuntimeError('trained scoring requires native Index.alignment_max_batch; install a capable seqtree build')
-    from seqtree import _core
-    if exclude_exact and not getattr(_core, 'exact_exclusion_hits_only', False):
+    from ..provenance import seqtree_native
+    seq_binary = seqtree_native()
+    if exclude_exact and not getattr(seq_binary, 'exact_exclusion_hits_only', False):
         raise RuntimeError('hit-list-only exact exclusion requires a capable seqtree native build')
     organism = _organism(species)
     aliases = ['human', 'homosapiens', 'homo sapiens'] if organism == 'human' else ['mouse', 'musmusculus', 'mus musculus']

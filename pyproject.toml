@@ -20,6 +20,7 @@ classifiers = [
 dependencies = [
     "seqtree>=1.5.2",
     "vdjtools>=5.10.0",    # ingestion, native Pgen and subset rarefaction/Hill APIs
+    "arda-mapper>=2.38.4",  # V-call inference, also required by vdjtools
     "polars>=1.41.2,<2",
     "scipy>=1.9",       # exact finite-control bounds and binomial tails for paired punctures
     "threadpoolctl",    # enforce BLAS limits for evidence combination
@@ -31,7 +32,7 @@ cli = ["tqdm"]                    # optional progress bars for precursor/legacy 
 precursor = ["numpy"]
 test = ["pytest>=7.4", "hypothesis", "biopython>=1.84", "psutil"]  # psutil: the process-tree resource gate
 control = ["seqtree[control]", "huggingface_hub"]  # TRA/mouse controls beyond bundled human TRB
-ndn = ["arda-mapper>=2.38.3"]       # opt-in fixed V/J versus NDN geometry
+ndn = []  # compatibility extra, ARDA ships with the base installation
 ods = ["ezodf"]                   # read supplied comparison golden .ods tables in tests
 diagnostics = ["leidenalg>=0.11,<0.13", "scikit-learn"]  # seeded Leiden; scikit-learn for match.chemistry and the neighbours report
 # `marimo edit docs/notebooks/precursor_compendium.py` -- the interactive walkthrough of
@@ -99,5 +100,5 @@ packages = ["src/vdjmatch"]
 # shipped automatically by hatchling — no force-include needed.
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "skills", "examples", "docs/*.rst", "docs/conf.py", "docs/notebooks", "docs/_static", "docs/_templates", "appendix/score-derivation.tex", "assets", "pyproject.toml", "README.md", "LICENSE*", "setup.sh"]
-exclude = ["/attic/", "/review/", "**/*_local.md", "**/*.local.md", "**/AGENTS.md", "**/AGENTS.host.md", "**/__pycache__", "**/.ipynb_checkpoints"]
+include = ["scripts/build_imgt_aligned_v.py", "src", "tests", "skills", "examples", "docs/*.rst", "docs/conf.py", "docs/notebooks", "docs/_static", "docs/_templates", "appendix/score-derivation.tex", "assets", "pyproject.toml", "README.md", "LICENSE*", "setup.sh"]
+exclude = ["/tmp/", "/attic/", "/review/", "**/*_local.md", "**/*.local.md", "**/AGENTS.md", "**/AGENTS.host.md", "**/__pycache__", "**/.ipynb_checkpoints"]

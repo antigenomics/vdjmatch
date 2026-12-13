@@ -1,9 +1,9 @@
 The VDJmatch annotation score
 =============================
 
-Ordinary annotation uses the VDJmatch score introduced in version 1.3.0
-and a fixed receptor catalogue. The implementation identifier ``scored``
-appears in CLI options and in records that bind calibration to this score.
+Ordinary annotation uses a fixed receptor catalogue. The selection table
+identifies the score as ``vdjmatch``. Rebuild calibration banks when the
+scorer or reference changes, even when the score name stays the same.
 A query :math:`q` represents TRA, TRB or a genuine
 TRA–TRB pair. A target :math:`e` comprises the peptide, its recorded MHC
 restriction and its MHC class. Each chain contributes its anchor-inclusive
@@ -45,7 +45,7 @@ reports the scale of any table.
 The source-precision static geometry in the development version computes
 :math:`100(S_{aa}+S_{bb}-2S_{ab})` directly from the original similarities
 in binary64. Native ``dist`` and ``score`` use these costs for each junction
-position and aligned V region. Native VDJAM scoring projects an origin- and
+position. Aligned V regions use the BLOSUM62 conversion below. Native VDJAM scoring projects an origin- and
 context-specific loss at each endpoint using the bundled AIRR Control counts. The tagged 1.5.2 release rounds
 similarities to integer centi-units before forming substitution costs.
 Its exact wheel reproduces the published static baseline.
@@ -112,8 +112,8 @@ both cost :math:`w_J B^\star=12` native distance units.
 Let :math:`d=|\ell_q-\ell_r|` be the length difference of the full
 junctions, with lengths :math:`\ell_q` and :math:`\ell_r`, and
 :math:`\Pi(q,r)` the permitted alignments of their retained residues.
-The accepted VDJmatch geometry reproduces the comparator's default junction
-cost on supported canonical inputs. At equal lengths there is one
+VDJmatch shares the comparator’s gap placement rule. Its substitution
+penalties and position weights differ. At equal lengths there is one
 ungapped alignment. For unequal lengths, the block spans the whole
 length difference. Let :math:`s` be the shorter full junction length
 and :math:`j` the number of its residues before the gap.
@@ -141,39 +141,34 @@ native-default comparator uses the movable gap. The VDJmatch local and
 global alignment experiments are separate diagnostics, not options to weigh
 against that default.
 See the `native methods chapter <https://pmc.ncbi.nlm.nih.gov/articles/PMC9719034/>`_
-and :download:`comparison provenance notebook <../examples/comparison-provenance.ipynb>`. For
-the aligned index pairs :math:`(i,j)\in\pi`, the junction cost is
+and :download:`comparison provenance notebook <../examples/comparison-provenance.ipynb>`. The current :ref:`inverse-rank score <inverse-rank-score>` uses VDJAM for
+junctions. In native units :math:`D_J` charges :math:`G` per gap residue,
+where :math:`G` is the table's largest substitution penalty. For aligned
+positions, average the two context-adjusted endpoint penalties and multiply
+by the larger positional weight. Minimize the sum over legal placements.
 
-.. math::
+With ``--score-position-weighting auto``, TRA uses unit weights. TRB uses
+positional informativeness. Human TRB also accounts for the non-templated
+share estimated from V retention using the first allele of each gene.
+Mouse TRB does not borrow human retention estimates. Core weights are
+normalized to mean one before applying a floor of 0.01.
 
-   D_J(q,r)=4d+\min_{\pi\in\Pi(q,r)}
-      \sum_{(i,j)\in\pi}\delta(q_i,r_j).
-
-Junction positions are not equally informative, and the shipped default
-``--score-position-weighting auto`` says so. Each position of the trimmed core
-carries a weight proportional to its non-templated share times its
-informativeness, renormalised to **mean one over the core**, so the junction
-weight :math:`w_J` keeps exactly the meaning it has under uniform weights: the
-term changes shape, never scale. The weighting is applied where the recombination
-model says the locus carries a D segment and left flat where it does not --
-routing on which model produced the receptors, never on an epitope or an outcome.
-``uniform`` restores the flat core.
-
-Germline regions enter next. Each region cost sums :math:`\delta` over
-corresponding columns of the bundled IMGT-aligned V-allele templates for that
-species and locus; a column contributes zero if either template lacks a
-canonical amino acid there.
+Templated V positions use aligned BLOSUM62 penalties. Multiply
+:math:`B(a,a)+B(b,b)-2B(a,b)` by :math:`G/26` to put the largest
+canonical exchange on the same scale as a junction gap. A column with a
+missing or noncanonical residue contributes zero.
 
 The shipped default region set is ``cdr12-fmu``, the IMGT decomposition with no
 CDR2.5 pseudo-loop:
 
 .. math::
 
-   D = 3 D_J + D_{\rm CDR1} + D_{\rm CDR2} + D_{F_\mu}.
+   D = \frac{4}{G}\left(3 D_J + D_{\rm CDR1} + D_{\rm CDR2} + D_{F_\mu}\right).
 
 :math:`F_\mu` is the set of framework positions the contact atlas measures in
-contact with MHC, carrying per-column weights of mean one over the block, so the
-block keeps the mass unit weights gave it and only its shape changes. Dropping
+contact with MHC in at least ten structures. For contact count :math:`n_p`
+at position :math:`p`, normalize :math:`n_p+1/2` to mean one over the block. This
+preserves the total weight while changing its distribution. Dropping
 the CDR2.5 pseudo-loop moves IMGT 81--86 out of the loop columns and into
 :math:`F_\mu`, where the atlas records the heaviest human TRA MHC contact
 (position 82) as having been all along. Framework positions therefore enter the
@@ -331,7 +326,7 @@ endpoints, clipped won 33, tied 2 and lost 43 against unclipped
 BLOSUM62. The unclipped arm lowered 30 of the 72 fixed-reference human endpoints
 relative to frozen VDJmatch and lowered measured NLV TRB average precision
 by 0.02108. The archived replay retained clipped costs under its
-nonregression criterion. The current scorer uses the empirical VDJAM table.
+nonregression criterion. The current scorer uses the empirical VDJAM table for junctions.
 
 In the historical competitive reducer, for target key :math:`r`, order hits by
 :math:`d(q,r;e)=D_w(q,r)-a\log_2\max(1,n_{er})`, where :math:`n_{er}` counts
@@ -771,12 +766,14 @@ false-call control before claiming a performance advantage.
 Calibration from an ordered null sample
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Let :math:`Z(q)` be the score of the winning label after the fixed
-selection policy, or :math:`-\infty` when no label is eligible for
-a call. The default policy abstains on a tied maximum. A manifest-bound
-tie policy can instead resolve a tie before thresholding.
+For ordinary annotation let :math:`Z(q)` be the largest finite target
+score, including a tied maximum, or :math:`-\infty` for an unsupported
+query. Each query contributes once. A call additionally requires a
+unique winner. Thus the maximum-score tail can exceed the final call rate.
+For a separate calibration of final calls, set :math:`Z(q)=-\infty`
+on every abstention and apply the same policy to queries and nulls.
 For a bank :math:`\mathcal B_s` of :math:`B` draws from null source
-:math:`s`, the call indicator and bank rate at finite cutoff
+:math:`s`, the exceedance indicator and bank rate at finite cutoff
 :math:`t` are
 
 .. math::
@@ -795,8 +792,7 @@ uses the inclusive tail count :math:`j_s(z)` and reports
    E_s(z)=\frac{j_s(z)}{B}=\widehat f_s(z),\qquad
    P_s(z)=\frac{j_s(z)+1}{B+1}.
 
-Here :math:`E_s` estimates false calls per query at threshold
-:math:`z`. The add-one tail :math:`P_s` is a rank P-value
+Here :math:`E_s` estimates the null exceedance rate at :math:`z`. The add-one tail :math:`P_s` is a rank P-value
 under exchangeability with the same complete score and selection
 pipeline. Rows without an eligible score report :math:`(E,P)=(0,1)`
 as placeholders and always abstain. A finite score above every null
@@ -806,7 +802,7 @@ Ordered calibration uses one declared source and chooses its allowed
 count :math:`k<B` before examining the null scores. For independent
 draws from that source, put the boundary at
 :math:`z_\star=Z_{(B-k)}`, the ascending order statistic of the calibration
-scores. Call only when :math:`Z(q)>z_\star`, excluding the entire boundary
+scores. Require :math:`Z(q)>z_\star`, excluding the entire boundary
 tie. If :math:`f` is the resulting population any-call probability
 and :math:`\alpha` its intended cap,
 
@@ -850,6 +846,10 @@ matching exact-excluded banks and queries for diagnostics.
 
 Assignment and complete-query calibration
 -----------------------------------------
+
+Use the final call rate after tie abstention for the precision and expected
+call counts below. The unfiltered maximum-score tail gives an upper bound
+on that rate in the same bank.
 
 Recorded-target precision
 -------------------------
@@ -979,7 +979,7 @@ The combined score is :math:`\sum_{i=1}^q s_i/i\, /\, \sum_{i=1}^q 1/i`.
 Each repeated radius contributes at every occupied rank. A target with
 zero eligible ranks abstains. The library function
 ``inverse_rank_neighborhood`` also reports the similarity and enrichment
-averages separately. This replay uses the neighborhood score directly.
+averages separately. Ordinary annotation uses the neighborhood score directly.
 The archived contact and motif fusion uses it as one component.
 
 For example, the three target distances in the manuscript workflow are 1.5,
@@ -1096,11 +1096,13 @@ The manifest records the marginal rule and reference sizes for calibration.
 
 Replay each bank using the same neighborhood arm, reference, species, locus
 and exact-hit policy. Use ``--maxima-only --null-source NAME`` to export the
-null winners without the complete score matrix, then use ``evalue`` with
+null winners without the complete score matrix, then use ``blast`` with
 the matched output directories. The calibration binding includes the
 neighborhood arm and score-source digests. A supported query's empirical
-E-value uses the inclusive tail of the complete winning scores. Null ties
-and unsupported queries stay in the denominator.
+E-value counts null maxima at least as large as the query maximum and
+divides by the total number of null queries. Tied maxima contribute to
+the tail and the cutoff. Ties abstain from calls. Unsupported queries
+stay in the denominator.
 
 Use ``score-targets RECTANGLE.npz --locus TRA|TRB|paired --output-prefix OUT``
 to rank one declared target from comparator distances. Supply the numeric matrix
@@ -1153,9 +1155,18 @@ With equally long cores the alignment is position by position.
 TRA uses unit position weights. On human TRB the scorer multiplies
 the non-germline probability by positional informativeness, normalizes
 to a core mean of one and applies a minimum weight of 0.01.
-The germline cost :math:`D_V` adds the original empirical substitution
-costs in aligned CDR1 and CDR2 to the weighted sum across the MHC-facing
-framework. These framework positions have contact support in at least ten
+For human TRB retention the first allele of each gene supplies the profile.
+Mouse TRB uses positional informativeness alone because no mouse retention
+table is bundled.
+
+The germline cost :math:`D_V` sums aligned CDR1 and CDR2 penalties and
+the weighted penalties at MHC-facing framework positions. For BLOSUM62
+similarities :math:`B` between residues :math:`a,b`, the native cost is
+:math:`G[B(a,a)+B(b,b)-2B(a,b)]/26`. The largest standard-residue
+penalty (P versus W) therefore contributes 4 before regional weighting on
+the reported scale. This equates maxima, leaving the two distributions
+free to differ. The optional ``cdr12plus`` set uses the same conversion
+for HV4 in place of the framework term. These framework positions have contact support in at least ten
 structures, with weights proportional to contact count plus one half
 and normalized to mean one. Linked pairs sum the distances to the two
 chains of the same reference pair.
@@ -1208,8 +1219,8 @@ Native VDJAM scoring uses the pair-relative loss projection by default.
 Use ``score --junction-prior DIRECTORY`` to replace the bundled counts. It requires the native endpoint-penalty
 operation in seqtree. The directory supplies ``transitions.tsv``,
 ``codon-origin-counts.tsv`` and ``position-origin-context.tsv``. The
-run manifest identifies the inputs by digest. V-loop and gap costs retain
-their frozen VDJAM units. The dynamic substitution charge can exceed any
+run manifest identifies the inputs by digest. The prior changes junction substitutions only.
+The BLOSUM62 V-region scale and gap penalty stay fixed. The dynamic substitution charge can exceed any
 single entry in the frozen table.
 
 Within each species and locus, condition on the three bases' origins and

@@ -9,7 +9,7 @@ Reference profiles describe which receptor features distinguish a target from a
 declared background. The gene–length decomposition and V-conditioned motif
 scores are implemented diagnostics. A tested class-based selector lowered
 metrics against the accepted baseline. Ordinary annotation uses the
-:doc:`frozen VDJmatch score <score-formalism>`.
+:doc:`inverse-rank VDJmatch score <score-formalism>`.
 
 Reading a reference profile
 ---------------------------

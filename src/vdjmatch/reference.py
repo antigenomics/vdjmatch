@@ -16,6 +16,24 @@ __all__ = ["mark_valid_junctions", "functional_genes", "read_repertoire_source",
            "pgen_model_identity"]
 
 
+def catalogue_organism(value: str) -> str:
+    """Return VDJdb spelling for known species aliases, preserving other species."""
+    from .evalue.control import _organism
+
+    try:
+        return VDJDB_SPECIES[_organism(value)]
+    except ValueError:
+        return value
+
+
+def catalogue_species(frame):
+    """Normalize receptor organism aliases while preserving other catalogue species."""
+    import polars as pl
+
+    spelling = {value: catalogue_organism(value) for value in frame["species"].drop_nulls().unique()}
+    return frame.with_columns(pl.col("species").replace(spelling))
+
+
 def mark_valid_junctions(frame: Any) -> Any:
     """Add a boolean ``reference_valid`` column: ``cdr3`` over the twenty canonical acids.
 

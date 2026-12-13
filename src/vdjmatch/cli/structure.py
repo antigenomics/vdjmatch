@@ -57,7 +57,8 @@ def main(a, *, return_inputs=False):
     import numpy as np
     import polars as pl
     from importlib.metadata import version
-    import seqtree._core as native_core
+    from ..provenance import seqtree_native
+    native_core = seqtree_native()
     from .. import db
     from ..aggregate.candidates import PMHC
     from ..aggregate.motif_information import motif_population, motif_selection_information
@@ -110,7 +111,7 @@ def main(a, *, return_inputs=False):
     spectratype_rows, spectratype_bins = [], []
     motif_path, motif_rows, motif_written = None, 0, False
     if a.control:
-        from .combined import _raw_control
+        from ..io.control import _raw_control
         from ..evalue.mock_reference import control_events
         modes = (['exact3', 'wild4', 'imgt3', 'imgt_wild4'] if a.motif_mode == 'all' else
             ['exact3', 'wild4'] if a.motif_mode == 'full20' else [a.motif_mode])
@@ -160,7 +161,7 @@ def main(a, *, return_inputs=False):
         del document_rows
         mark('epitope_motif_documents')
     model = load_v_loops(organism)
-    alleles, imputed = impute_reference_v_alleles(raw['v'], model, locus=a.locus)
+    alleles, imputed = impute_reference_v_alleles(raw['v'], model, locus=a.locus, junctions=raw['cdr3'], species=organism)
     raw = raw.with_columns(alleles.alias('_allele'), imputed)
     available = pl.col('reference_valid') & pl.col('_allele').is_not_null() & (pl.col('cdr3').str.len_chars() >= 8)
     groups = reference_groups(raw, a)
@@ -169,7 +170,8 @@ def main(a, *, return_inputs=False):
     mixture_available = pl.col('reference_valid') & pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)
     pgen, prepared_control, feature_identity = None, None, None
     if a.mock_replicates:
-        from ..evalue.mock_reference import compute_pgen, _pgen_model_identity, _prepare_mock_control, load_pgen_features, PGEN_BINNING
+        from ..reference import pgen_model_identity
+        from ..evalue.mock_reference import compute_pgen, _prepare_mock_control, load_pgen_features, PGEN_BINNING
         reference = raw.filter(mixture_available).rename({'cdr3': 'junction_aa'})
         if a.pgen_features:
             pgen, feature_identity = load_pgen_features(a.pgen_features, reference, events,
@@ -546,7 +548,7 @@ def main(a, *, return_inputs=False):
                 pgen_model=('validated durable Hamming-1 marginal junction Pgen' if feature_identity else
                     'bundled human OLGA or mouse ARDA; fresh native marginal junction Pgen'),
                 pgen_features=feature_identity,
-                pgen_model_identity=feature_identity['model'] if feature_identity else _pgen_model_identity(organism, a.locus),
+                pgen_model_identity=feature_identity['model'] if feature_identity else pgen_model_identity(organism, a.locus),
                 pgen_source_sha256=sha256(Path(compute_pgen.__code__.co_filename))) if a.mock_replicates else None),
             reference_keys_without_fourmer=int(gene_usage.filter((pl.col("segment")=="V") &
                 (pl.col("length_scope")=="exact_length") & (pl.col("junction_length")<4))["junction_gene_keys"].sum()),

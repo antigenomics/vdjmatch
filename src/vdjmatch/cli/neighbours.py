@@ -50,11 +50,11 @@ def register(subparsers):
     p.add_argument('--threads',type=cpu_budget, default="0",help='native threads (0 = automatic, all allocated physical cores)')
     p.add_argument('--verbose',action='store_true',help='report grouped query/reference workload and count progress')
     geometry.add_argument('--distance-matrix',
-                   help='vdjam, or an explicit aa.1/aa.2/cost TSV')
+                   help='blosum62 (replay default), vdjam or an explicit aa.1/aa.2/cost TSV')
     geometry.add_argument('--alphabet',choices=['full','imgt'],
                    help='experimental ordered IMGT-class geometry; same projected matrix for CDR3/V loops, raw identities retained')
     geometry.add_argument('--junction-ends',choices=['trim32','trim3'],
-                   help='the VDJAM geometry trims 3 N/2 C residues; trim3 tests 3 residues at both ends')
+                   help='trim3 (default) trims three residues at each end. trim32 trims 3 N/2 C')
     geometry.add_argument('--v-loop-weight',type=int,choices=[0,1],
                    help='fixed experimental CDR3-only(0) versus CDR3+V(1); identical V eligibility')
     geometry.add_argument('--v-regions',choices=['cdr12plus','cdr12'],
@@ -62,9 +62,8 @@ def register(subparsers):
     geometry.add_argument('--stem-depth',type=int,
                    help='joint V-J hairpin stem levels added to the junction distance. '
                         'The CDR3 loop pairs position i with position L-1-i; a level counts '
-                        'as matched only when both residues match. 0 reproduces '
-                        'the VDJAM geometry exactly; 4 uses four stem levels. '
-                        'Default: 4.')
+                        'as matched only when both residues match. Zero disables the stem. '
+                        'The replay default is four levels.')
     geometry.add_argument('--stem-weight',type=float,
                    help='weight of the joint stem term, in shared substitution-matrix cost '
                         'units; 1.0 is the measured arm and spans the same range as one '
@@ -73,12 +72,12 @@ def register(subparsers):
                    help='experimental assayed-target ball enrichment; no P-value')
     estimators.add_argument('--control',help='raw junction/V control table for real or generative background')
     geometry.add_argument('--position-weighting',choices=['uniform','significance','significance-trimmed','ndn','retention'],
-                   help='enrichment geometry; ndn uses fixed0.1V/J flanks and1NDN with verified ARDA boundaries; retention weights each position by its non-templated share times its informativeness')
+                   help='enrichment geometry; unlike score profiles, ndn uses fixed weights of 0.1 for V/J flanks and 1 for NDN with verified ARDA boundaries; retention weights each position by its non-templated share times its informativeness')
     estimators.add_argument('--neighbour-weighting',choices=['ball','linear','local-rank','kernel'],
-                   help='ball/linear enrichment or experimental background-local rank evidence')
+                   help='kernel (default), ball/linear enrichment or experimental local rank')
     estimators.add_argument('--kernel-scorer', choices=['v-bounded','all-bounded','vonly-bounded',
                    'v-rare','all-rare','vonly-rare','count-enrichment'],
-                   help='advanced ladder alternative; v-bounded is the targeted default')
+                   help='kernel ladder for evidence replay (default: v-bounded)')
     estimators.add_argument('--rank-signal-prior',type=float,
                    help='prior for the local-rank model only; not biological specificity prevalence')
     radius = geometry.add_mutually_exclusive_group()
@@ -115,7 +114,9 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
     from ..aggregate.candidates import PMHC
     from ..io.airr import read_table
     from ..db.cache import sha256
-    from seqtree import _core,gapblock
+    from seqtree import gapblock
+    from ..provenance import seqtree_native
+    seq_binary = seqtree_native()
     from ..match.geometry import (distance_matrix, paired_distance_matrix, impute_reference_v_alleles,
                                   distance_units, distance_cutoff, _substitution_costs, geometry_source_sha256)
     from ..evalue.control import _organism
@@ -272,7 +273,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         data,ingestion=io.read_rearrangement(a.sample,source='airr',valid_aa=False,return_report=True)
         data=data.with_columns(pl.when(pl.col('locus').is_null() | (pl.col('locus').str.strip_chars()==''))
             .then(pl.lit(a.locus)).otherwise(pl.col('locus')).alias('locus'))
-        _,q=_prepare(data)
+        _,q=_prepare(data.rename({"cdr3": "junction_aa"}))
         metadata=raw
     reference_provenance = db.provenance(a.vdjdb)
     reference_species=VDJDB_SPECIES[organism]
@@ -291,7 +292,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
     withheld_records=r.filter(pl.col('epitope').is_in(a.withhold_epitope or [])).height
     allowed=[v for v,m in model.items() if m['locus']==a.locus]
     def prepare(frame):
-        alleles, imputed = impute_reference_v_alleles(frame['v'], model, locus=a.locus, impute=not resolved_v_nearest)
+        alleles, imputed = impute_reference_v_alleles(frame['v'], model, locus=a.locus, junctions=frame['cdr3'], species=organism)
         # Imputation shares geometry, but must not merge distinct original keys.
         return frame.with_columns(alleles.alias('_allele'), imputed).with_columns(
             pl.when(pl.col('v_geometry_imputed')).then(pl.struct('v').struct.json_encode())
@@ -303,7 +304,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         paired_observations=r.height
         for suffix,locus in [('alpha','TRA'),('beta','TRB')]:
             allowed_chain=[v for v,m in model.items() if m['locus']==locus]
-            alleles, imputed = impute_reference_v_alleles(r['v_'+suffix], model, locus=locus, impute=not resolved_v_nearest)
+            alleles, imputed = impute_reference_v_alleles(r['v_'+suffix], model, locus=locus, junctions=r[suffix], species=organism)
             r=r.with_columns(alleles.alias('_allele_'+suffix), imputed.alias('v_geometry_imputed_'+suffix)).with_columns(
                 pl.when(pl.col('v_geometry_imputed_'+suffix)).then(pl.struct(pl.col('v_'+suffix).alias('v')).struct.json_encode())
                     .otherwise(pl.col('_allele_'+suffix)).alias('_v_key_'+suffix)).filter(
@@ -514,7 +515,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
                 # The ARDA boundary sharpens the model profile where the record resolved it.
                 from ..match.regions import ndn_weights
                 profile_map={(s,v):ndn_weights(len(s),v,j,'TRA' if v.startswith('TRA') else 'TRB',
-                                               boundary=boundary_map[(s,v)])
+                                               species=organism, boundary=boundary_map[(s,v)])
                              for s,v,j in annotated.select('cdr3','_allele','j').iter_rows()}
             boundary_path=Path(str(a.output_prefix)+'.boundaries.tsv');boundary_path.parent.mkdir(parents=True,exist_ok=True)
             annotated.select('cdr3','_allele','v_end','j_start','boundary_status').write_csv(boundary_path,separator='\t')
@@ -878,11 +879,11 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
             'matched' if query_id in hit_ids else 'no_neighbours'
             for query_id,old in zip(status['query_id'],status['status'])]))
     else:
-        status=raw.select([c for c in ('query_id','sequence_id') if c in raw.columns]).join(q.select('query_id').with_columns(pl.lit(True).alias('available')),on='query_id',how='left')
+        status=raw.select([c for c in ('query_id','sequence_id') if c in raw.columns]).join(q.select('query_id').with_columns(pl.lit(True).alias('available')),on='query_id',how='left',maintain_order='left',validate='1:1')
     if not paired:
         v_column=io.columns._resolve(raw).get('v')
         raw_calls=raw[v_column] if v_column else pl.Series([None]*raw.height,dtype=pl.String)
-        alleles, imputed = impute_reference_v_alleles(raw_calls, model, locus=a.locus, impute=not resolved_v_nearest)
+        alleles, imputed = impute_reference_v_alleles(raw_calls, model, locus=a.locus, junctions=raw[io.columns._resolve(raw)['cdr3']], species=organism)
         status=status.with_columns(raw_calls.alias('v_call'),
             alleles.alias('resolved_v_allele'), imputed)
     status=status.with_columns(pl.col('available').fill_null(False))
@@ -1037,7 +1038,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
             (['enrichment','selection'] if kernel else ['enrichment'] if a.background else [])+
             (['paired-evidence'] if paired and kernel and not stream_evidence else [])),
         'software':{'vdjmatch':version('vdjmatch'),'seqtree':version('seqtree'),
-                    'seqtree_native_sha256':sha256(Path(_core.__file__)),
+                    'seqtree_native_sha256':sha256(Path(seq_binary.__file__)),
                     'seqtree_python_source_sha256':sha256(Path(gapblock.__file__)),
                     'scorer_source_sha256':geometry_source_sha256(),
                     **({'kernel_source_sha256':sha256(Path(kernel_ladder.__code__.co_filename))} if kernel else {}),
@@ -1045,7 +1046,7 @@ def main(a, *, marginal_tables=None, v_loop_distances=None, reference_loader=Non
         'reference':reference_provenance,'reference_population':a.reference_population,'ingestion':ingestion,'reference_observations':original,'withheld_reference_chain_records':withheld_records,
         'v_loop_model':{'sha256':sha256(Path(str(files('vdjmatch.resources')/'vloops'/f'{organism}_v_loops.tsv'))),
                         'precomputation':'one exact aligned-loop table per locus and invocation; reused across population batches',
-                        'missing_v_policy':'unresolved V allele unavailable' if resolved_v_nearest else 'fixed first complete co-locus template; original raw calls retained with geometry imputation flags',
+                        'missing_v_policy':'same-gene template then locus-specific ARDA proposal, flagged',
                         'imputed_reference_keys':{c:int(r[c].sum()) for c in r.columns if c.startswith('v_geometry_imputed')}},
         'reference_usable_keys':r.height,'query_rows':raw.height,'query_usable_rows':2*q.height if paired else q.height,
         'withholding':'candidate hits only; full background populations and geometry parameters retained',

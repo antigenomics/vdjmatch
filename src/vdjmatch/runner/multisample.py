@@ -21,6 +21,7 @@ def annotate_sample(
     species="human",
     with_evalue=True,
     match_v=False,
+    soft_v=True,
     match_j=False,
     align=True,
     threads=0,
@@ -63,7 +64,7 @@ def annotate_sample(
         queries,report = io.read_cell(sample_path,link=link,source=source,
             sequence_convention=sequence_convention,return_report=True)
         axes,prepared = ann.paired_scope_candidates(queries,scope=params,
-            ball=search_mode=='ball',matrix=matrix,match_v=match_v,match_j=match_j,
+            ball=search_mode=='ball',soft_v=soft_v,matrix=matrix,match_v=match_v,match_j=match_j,
             control=control,calibrate=with_evalue,species=species,threads=threads,
             progress=progress,exclude_exact=exclude_exact,max_radius=max_radius)
         calls = _paired_scope_calls(queries,axes,species=species,radii=range(1,max_radius+1) if search_mode=='ball' else [None])
@@ -139,7 +140,7 @@ def annotate_sample(
         result = ann.graded_candidates(
             queries, threads=threads, matrix=matrix, control=control,
             calibrate=with_evalue, species=species, exclude_exact=exclude_exact,
-            return_hits=retain_hits, match_v=match_v, match_j=match_j, progress=progress,
+            return_hits=retain_hits, soft_v=soft_v, match_v=match_v, match_j=match_j, progress=progress,
             max_radius=max_radius,
         )
         hits, c = result if retain_hits else (index.empty_hits(queries.schema['query_id']), result)
@@ -161,7 +162,7 @@ def annotate_sample(
         queries,
         params,
         threads=threads,
-        match_v=match_v,
+        match_v=match_v, soft_v=soft_v,
         match_j=match_j,
         align=align,
         progress=progress,

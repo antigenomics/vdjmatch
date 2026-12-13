@@ -8,7 +8,7 @@ description: Rank peptide–MHC evidence for human and mouse TCRs using inverse-
 ## Choose the reference
 
 Start with `vdjmatch annotate` or `annotate_repertoires`. Omit the reference
-to fetch VDJdb, supply a pinned ZIP for reproducibility, or pass a VDJdb-format
+to fetch the package’s pinned VDJdb release, supply a pinned ZIP for reproducibility, or pass a VDJdb-format
 custom table with species, V genes and peptide–MHC labels for ranked evidence.
 Match the score policy, selection policy and reference ZIP to the null bank
 when reporting calibrated calls.
@@ -23,6 +23,29 @@ Exact hits are retained in ordinary queries. Exclusion is explicit classifier
 assessment/record reliability, never an ordinary-query default. See
 [reference interfaces](https://docs.isalgo.dev/vdjmatch/api.html#user-owned-labeled-references).
 
+## Input and calibration checks
+
+Prefer `junction_aa` over `cdr3_aa`. A legacy CDR3 field must include the
+initial cysteine. Supply `--locus TRA` or `--locus TRB` when V is missing.
+Accept both `v_call_alpha/beta` and `v_alpha/beta` on genuine pairs. Preserve
+exact alleles, use `*01` for bare genes when available, then a same-gene
+template. ARDA can suggest a missing gene from the junction. Check
+`v_fallback_a/b` and `v_proposals_a/b` in the query table. Multiple proposals
+mean the chosen allele is uncertain.
+
+`--species` selects receptor organism. `--antigen-species`, `--epitope`,
+`--mhc-a` and `--mhc-b` subset the reference and change competition. Use
+`--mhc-a` for class I heavy chains, `--mhc-b` for DRB, and both for DQ or DP.
+For calibrated calls keep the matched full reference and filter the output.
+Calibrate tied maxima with the full null denominator while ties abstain.
+Do not reuse banks from an earlier scoring rule.
+
+For edit search, retain `--soft-v` unless disabled with `--no-soft-v`. It
+weights CDR1/CDR2/HV4 residue differences by BLOSUM62. Use `--match-v`
+for hard gene matching. The `pgen` command defaults to the bundled isalgo
+model and one mismatch. Supply `--model-path` to override the raw model.
+Compute Pgen in the current run. Do not build or reuse computed Pgen banks.
+
 ## Read before selecting a scorer
 
 Read [the scoring evidence and definitions](https://docs.isalgo.dev/vdjmatch/scoring.html) before
@@ -30,7 +53,10 @@ choosing a fuzzy mode.
 Preserve one-mismatch matching; prioritize BLOSUM62 and the established
 end-anchored positional-BLOSUM62 recipe for the legacy kernel paths.
 Ordinary annotation uses empirical VDJAM with the pair-relative junction
-prior. For a supported single chain, `score --score-matrix rearrangement`
+prior. Templated CDR1, CDR2 and MHC-facing framework positions use
+BLOSUM62 Gram penalties scaled by the unrounded VDJAM ceiling divided
+by 26. The optional `cdr12plus` replaces framework with HV4.
+For a supported single chain, `score --score-matrix rearrangement`
 selects the codon-derived VDJAMr table for that species and locus.
 In the historical standardized co-staining comparison, VDJAMr assigned
 714 of 1,218 correctly (macro recall 0.5379) and VDJAM assigned 725 of
@@ -48,6 +74,9 @@ distance inside its tie-inclusive radius with Jeffreys-smoothed enrichment
 over compatible other-peptide keys. Combine rank scores with weight `1/i`
 at rank `i`. Record the command, reference and receptor view for comparisons.
 Evaluate TCRvdb with the final read-derived CD69 calls across all eight targets.
+Retain exact hits on TCRvdb. For measured NLV exclude only sole support
+from `--exclude-source-exact https://github.com/antigenomics/vdjdb-db/issues/252`.
+Use `--exclude-exact` on the ELA/LLL/LLW three-label mini-database.
 Keep ambiguous assay outcomes in cohort accounting. An absent or nonfinite
 prediction is an error for either definitive outcome. The Immunity validation
 fractions enter only the supplementary threshold comparison.
@@ -58,15 +87,14 @@ The archived competitive reducer `S=-d1-gamma*X+b*G` and its assay-specific
 diagnostics are documented with their historical settings in the score
 formalism. For current scoring, compare both chains to the same linked
 reference pair. Apply benchmark exact exclusion to hit lists with the
-reference model held fixed. Calibrate the unique, finite final winner with
-a matching bank. At a finite threshold `z`,
-count null queries with a unique finite winner scoring at least `z`.
-Divide by all null queries, including ties, unsupported queries and other
-abstentions. This is the empirical E-value and the empirical FPR at
-that threshold. The ordered cutoff excludes its boundary tie.
+reference model held fixed. Calibrate the finite maximum with a matched
+bank. At threshold `z`, count each null query with maximum at least `z`
+once, including tied maxima. Divide by all null queries, including unsupported
+queries. A tied query still abstains. The ordered cutoff excludes its boundary tie.
 No-score rows always abstain, even when their placeholder E is zero.
 See the [ordered calibration formalism](https://docs.isalgo.dev/vdjmatch/score-formalism.html#calibration-from-an-ordered-null-sample).
-At a common cutoff, `Q*FPR` estimates expected false calls for `Q`
+At a common cutoff use the final call rate after abstention as `FPR`.
+Then `Q*FPR` estimates expected false calls for `Q`
 opportunities from the same null source. Sample enrichment uses the
 same endpoint in observed and Pgen-matched mock panels.
 The accepted yellow-fever curve-mean decision uses its positive-hit mock

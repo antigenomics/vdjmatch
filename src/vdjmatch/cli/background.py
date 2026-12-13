@@ -46,7 +46,7 @@ def register(subparsers):
                              "one; give it once per locus, alpha first for a paired "
                              "background")
     parser.add_argument("--model-source", default=None,
-                        help="bundled model to draw from; the organism's default otherwise")
+                        help="bundled model to draw from (default: human olga, mouse arda)")
     parser.add_argument("--output-dir", type=Path, required=True,
                         help="fresh directory for queries.tsv and its receipt")
     parser.set_defaults(func=main)
@@ -90,7 +90,7 @@ def main(args):
     import json
     import polars as pl
     from ..db.cache import sha256
-    from ..evalue.mock_reference import _pgen_model_identity
+    from ..reference import pgen_model_identity
 
     loci = LOCI[args.locus]
     controls = args.controls or []
@@ -111,7 +111,7 @@ def main(args):
         else:
             drawn, source = _draw(args.species, locus, args.queries, args.seed + offset,
                                   args.model_source)
-            models[locus] = dict(_pgen_model_identity(args.species, locus, source=source),
+            models[locus] = dict(pgen_model_identity(args.species, locus, source=source),
                                  engine="reference", seed=args.seed + offset)
         pair = pl.lit(tag + "-") + pl.int_range(drawn.height, dtype=pl.UInt32).cast(pl.String)
         rows.append(drawn.select(

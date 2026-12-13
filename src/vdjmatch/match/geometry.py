@@ -1,7 +1,8 @@
 """Human, mouse and rhesus alpha/beta junction and V-loop distances using native gap-block scoring.
 
 The live rule combines a gap-block junction distance with aligned germline
-regions. It uses continuous VDJAM costs and can project a junction-specific loss.
+regions. It uses continuous VDJAM costs for the junction and BLOSUM62 for
+templated V positions, with both maxima expressed in the same units.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from .scoring import (
     _substitution_costs,
     distance_cutoff as distance_cutoff,
     distance_units,
+    germline_costs,
     graded_costs as graded_costs,
 )
 from .v_loop_model import (
@@ -167,7 +169,7 @@ def static_endpoint_rows(junctions, costs, *, ctrim=2):
 
 
 def _cdr3_options(threads=1, costs=None, ctrim=2, v_loop_distances=None):
-    """Native CDR3 geometry; native scores equal2/3 of the weighted VDJAM geometry CDR3."""
+    """Native junction geometry before conversion to the threefold junction term."""
     costs=_substitution_costs() if costs is None else costs
     matrix=(v_loop_distances['cdr3_matrix'] if v_loop_distances is not None and costs is v_loop_distances['costs']
             else SubstitutionMatrix.from_similarity((-costs).tolist()))
@@ -212,13 +214,15 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='vdj
     TRA/TRB have separate tables because their aligned widths can differ.
     ``v_regions="cdr12"`` omits CDR2.5; the default ``cdr12plus`` retains it.
     ``double-cdr12`` counts CDR1 and CDR2 twice and CDR2.5 once.
+    The deployed continuous VDJAM path scales BLOSUM62 for all templated
+    positions (including HV4 and framework) to the unrounded junction ceiling.
 
     ``contact_partner`` weights each aligned column by how often that IMGT position is
     measured in contact with ``peptide``, ``mhc`` or the receptor's ``opposite_chain``
-    (:mod:`vdjmatch.match.contacts`). Weights have mean one over the columns, so the block
-    keeps the mass unit weights gave it and only its shape changes, and they are resolved
-    per locus because the two chains face the ligand differently. ``None``, the default,
-    keeps every column at unit weight.
+    (:mod:`vdjmatch.match.contacts`). After mean-one normalisation a second
+    factor rescales the locus-wide sum of distances to the unweighted sum.
+    Integer replay rounds each final distance. ``None``, the default, keeps
+    every loop column at unit weight.
     """
     if v_regions not in V_REGION_COPIES:
         raise ValueError('v_regions must be one of ' + ', '.join(V_REGION_COPIES))
@@ -258,7 +262,8 @@ def precompute_v_loop_distances(*, species='human', alphabet='full', matrix='vdj
         units = distance_units(costs)
         native = {'count_matrix': SubstitutionMatrix.from_similarity((-3*costs).tolist()),
                   'cdr3_matrix': SubstitutionMatrix.from_similarity((-costs).tolist())}
-    loop_costs = costs
+    loop_costs = germline_costs(units[0]) if continuous_vdjam else costs
+    loop_costs.setflags(write=False)
     if _is_cost_table(matrix):
         width = max(len(row["cdr1"]) + len(row["cdr2"]) + len(row["cdr25"])
                     for row in selected_model.values())
@@ -342,7 +347,8 @@ def require_alignment_mode():
 def _v_region_context(v_regions, context, species, alphabet, matrix):
     """Resolve optional aligned-region choice without changing default preparation.
 
-    None inherits a supplied context, otherwise selects CDR1+CDR2+CDR2.5.
+    None inherits a supplied context. Direct calls without one use CDR1+CDR2+CDR2.5.
+    The deployed resolver supplies cdr12-fmu instead.
     ``cdr12`` omits only CDR2.5; allele resolution and junction geometry stay common.
     """
     if v_regions is None:
@@ -555,14 +561,14 @@ def _trimmed_weight_rows(sequences, profiles, ctrim, *, continuous=False):
 
 
 def distance_matrix(queries, references, query_v, reference_v, *, species='human', threads=1, return_cdr3=False, ctrim=2, v_loop_weight=1, alphabet='full', stem_depth=0, stem_weight=1.0, matrix='vdjam', v_loop_distances=None, v_regions=None, allow_short=False, query_profiles=None, reference_profiles=None, reference_weights=None, endpoint_costs=None):
-    """Junction and V-loop distances in a bounded native batch, maximum64MiB output.
+    """Junction and V-loop distances in a bounded native batch, maximum 64 MiB output.
 
     Exact alleles are used; a missing allele suffix explicitly means *01, as in the
     comparator. Model-proven co-locus aliases resolve without changing raw calls.
-    Unknown alleles, ambiguous names, cross-locus inputs and junctions shorter than8 fail
-    instead of silently losing gene evidence. Dots in aligned loops carry the original
-    Unknown-symbol cost is zero (also for stars). Human templates are28 aligned
-    positions; mouse TRA templates are29. Callers handle missing calls explicitly.
+    Callers resolve missing alleles and check the locus before entering this kernel.
+    By default the kernel requires junctions of at least eight residues. Dots and
+    stars in aligned loops cost zero. Human templates span 28 aligned loop
+    columns and mouse TRA templates span 29.
     ``return_cdr3=True`` returns total and weighted CDR3 matrices separately.
     ``v_loop_weight=0`` is the fixed CDR3-only ablation; eligibility stays identical.
     ``v_regions="cdr12"`` retains aligned CDR1/CDR2 only. None inherits a
@@ -970,8 +976,9 @@ def grouped_total_distance_count_batch(queries, references, thresholds, *, paire
     if same_v_gene and any(t>=2**28 for t in thresholds):
         raise ValueError('conditional V thresholds must be below the native group barrier')
     v_loop_distances = _v_region_context(v_regions, v_loop_distances, species, alphabet, matrix)
-    from seqtree import _core
-    if exclude_exact and not getattr(_core, 'exact_exclusion_hits_only', False):
+    from ..provenance import seqtree_native
+    seq_binary = seqtree_native()
+    if exclude_exact and not getattr(seq_binary, 'exact_exclusion_hits_only', False):
         raise RuntimeError('hit-list-only exact exclusion requires a capable seqtree native build')
     method='grouped_paired_sum_count_batch' if paired else 'grouped_count_batch'
     if not hasattr(gapblock,method):

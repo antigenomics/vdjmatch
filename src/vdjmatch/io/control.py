@@ -1,15 +1,10 @@
-"""Raw control-repertoire loading.
-
-This module held the control-calibrated combined annotation command, which was the
-kernel annotation route under another name; `vdjmatch annotate` is the VDJmatch score
-alone. What remains is the raw-control reader its siblings still use.
-"""
+"""Read raw control repertoires and report input exclusions."""
 
 
 def _raw_control(path, *, retain_missing_genes=False):
     import polars as pl
-    from ..io.airr import read_table
-    from ..io.columns import validate_counts, _resolve
+    from .airr import read_table
+    from .columns import validate_counts, _resolve
 
     raw = read_table(path)
     validate_counts(raw)
@@ -25,9 +20,9 @@ def _raw_control(path, *, retain_missing_genes=False):
     sequence = next((lower[c] for c in ('junction_aa', 'cdr3aa', 'cdr3', 'cdr3_aa') if c in lower), None)
     if sequence is None:
         raise ValueError('control requires a full junction_aa or legacy cdr3aa column')
-    if sequence.lower() == 'cdr3_aa' or (sequence.lower() == 'cdr3' and
-            any(c in lower for c in ('v_call', 'j_call', 'sequence_id'))):
-        raise ValueError('AIRR control requires junction_aa; bare CDR3 excludes anchors')
+    if sequence.lower() in ("cdr3", "cdr3_aa"):
+        from .columns import require_anchors
+        require_anchors(raw, sequence)
     raw = raw.with_columns(pl.col(sequence).cast(pl.String).str.strip_chars().str.to_uppercase())
     raw = raw.filter(pl.col(sequence).str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False))
     sequence_rows = raw.height
@@ -35,7 +30,7 @@ def _raw_control(path, *, retain_missing_genes=False):
     if retain_missing_genes:
         return raw, dict(control_source_rows=source_rows,control_productive_rows=productive_rows,control_excluded_nonproductive_rows=source_rows-productive_rows,control_excluded_invalid_sequence_rows=productive_rows-sequence_rows,control_excluded_invalid_gene_rows=0,control_valid_rows=raw.height,missing_gene_policy='retained for flagged control-event imputation')
     if not {'v', 'j'}.issubset(fields):
-        raise ValueError('combined-score control requires V and J gene columns')
+        raise ValueError('raw control requires V and J gene columns')
     v = pl.col(fields['v']).cast(pl.String).str.strip_chars().str.to_uppercase()
     j = pl.col(fields['j']).cast(pl.String).str.strip_chars().str.to_uppercase()
     valid_genes = (v.str.contains(r'^TR[AB]V[A-Z0-9/.-]+(?:\*[A-Z0-9]+)?$') &

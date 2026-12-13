@@ -3,10 +3,13 @@ from pathlib import Path
 
 from ..config import (BACKGROUND_SEED, DEFAULT_NEIGHBORHOOD, DEFAULT_RULE, MAX_BACKGROUND_PROBES,
                       MIN_BACKGROUND_PROBES, MIN_TAIL_SAMPLES, V_REGION_COPIES, resolve_matrix)
+
+__all__ = ["resolve_scoring_rule", "_score_binding"]
+
 CHAINS = {"paired": "ab", "TRA": "a", "TRB": "b"}
 
 
-def _reference_keys(raw, model, locus):
+def _reference_keys(raw, model, locus, *, species="human"):
     import polars as pl
     from ..evalue.v_alleles import _eligible, _prepare
     from ..evalue.paired import build_paired_ref
@@ -21,7 +24,7 @@ def _reference_keys(raw, model, locus):
     else:
         rows = raw.filter((pl.col("gene") == locus) & pl.col("reference_valid").fill_null(False))
         rows = rows.rename({"cdr3": "cdr3" + chains, "v": "v" + chains})
-    rows = _prepare(rows, chains, model).filter(_eligible(chains, "native", 5))
+    rows = _prepare(rows, chains, model, species=species).filter(_eligible(chains, "native", 5))
     key = [field + chain for field in ("cdr3", "native") for chain in chains]
     fixed = rows.select(key).unique(maintain_order=True).with_row_index("reference_key")
     return rows.join(fixed, on=key, validate="m:1", maintain_order="left"), fixed
@@ -37,7 +40,7 @@ def _declared_targets(rows):
 
 def _reference_catalogue(raw, model, *, species="mouse", locus="paired", background_memberships=False,
                          allow_empty=False, target_filter=None, declared_axis=None, source_counts=True):
-    rows, fixed = _reference_keys(raw, model, locus)
+    rows, fixed = _reference_keys(raw, model, locus, species=species)
     return _catalogue(rows, fixed, species=species, locus=locus, background_memberships=background_memberships,
                       allow_empty=allow_empty, target_filter=target_filter,
                       declared_axis=declared_axis, source_counts=source_counts)
@@ -184,8 +187,9 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     """Query-by-reference distance blocks, under the run's declared scoring rule.
 
     ``position_weighting`` and ``interface_weight`` are the same two terms the
-    fixed-rectangle path takes, resolved by the same :mod:`vdjmatch.match.score_rule`, so
-    the ordinary search scores what a matched comparison scores.
+    fixed-rectangle path takes. Both neighbourhood callers request
+    ``native_only=True`` and return before the replay region corrections.
+    The public rule is resolved by :func:`resolve_scoring_rule`.
     """
     import numpy as np
     from ..match.score_rule import _regional_corrections
@@ -212,7 +216,7 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
     refs = [fixed["cdr3" + chain].to_list() for chain in chains]
     ref_alleles = [fixed["native" + chain].to_list() for chain in chains]
     # The reference side does not change between blocks, so its profiles are built once.
-    reference_profiles = [profiles_or_flat(shaped[c], refs[c], ref_alleles[c], loci[c])
+    reference_profiles = [profiles_or_flat(shaped[c], refs[c], ref_alleles[c], loci[c], species=context.get("species", "mouse"))
                           for c in range(len(chains))]
     priors = context.get("junction_priors")
     continuous = context.get("costs") is not None and context["costs"].dtype.kind == "f"
@@ -249,7 +253,7 @@ def _distance_blocks(queries, fixed, context, *, threads, exclude_exact, columns
         if scoring_geometry == "native":
             extras = block_extras(
                 shaped, chains, interface_weight=interface_weight,
-                query=[profiles_or_flat(shaped[c], sequences[c], alleles[c], loci[c])
+                query=[profiles_or_flat(shaped[c], sequences[c], alleles[c], loci[c], species=context.get("species", "mouse"))
                        for c in range(len(chains))],
                 reference=reference_profiles, reference_weights=reference_weights)
             if ref_costs is not None:
@@ -393,16 +397,14 @@ def _finish_scores(scores, panel_bits, rows, standardise=None, prior=None):
 def _panel_channel(frame, chain):
     """The chain's junctions and its V identity as the geometry resolved it.
 
-    The V allele name is used where the prepared frame carries it; otherwise the
-    resolved native V geometry, which is the same identity in the form the search uses.
+    Use the same resolved allele as the distance calculation.
     """
     import polars as pl
 
     junctions = frame["cdr3" + chain].fill_null("").to_list()
-    column = next((c for c in ("allele" + chain, "native" + chain) if c in frame.columns), None)
-    if column is None:
+    if "native" + chain not in frame.columns:
         return junctions, None
-    series = frame[column]
+    series = frame["native" + chain]
     if series.dtype != pl.Utf8:
         series = pl.Series([None if v is None else str(v) for v in series.to_list()])
     return junctions, series.fill_null("").to_list()
@@ -770,7 +772,7 @@ def _paired_neighborhood_catalogues(raw, model, species):
     import polars as pl
     from ..aggregate.candidates import PMHC
 
-    lanes = {lane: _reference_keys(raw, model, lane) for lane in CHAINS}
+    lanes = {lane: _reference_keys(raw, model, lane, species=species) for lane in CHAINS}
     targets = pl.concat([_declared_targets(rows) for rows, _ in lanes.values()]).unique().sort(PMHC)
     if targets.is_empty():
         raise ValueError(f"{species} reference has no eligible pMHC targets")
@@ -887,25 +889,30 @@ def _target_axis(targets):
     import json
     import polars as pl
 
-    labels = [json.dumps(target, separators=(",", ":")) for target in targets.iter_rows()]
+    # A semicolon separates tied JSON labels in the flat call table.
+    labels = [json.dumps(target, separators=(",", ":")).replace(";", r"\u003b")
+              for target in targets.iter_rows()]
     return pl.DataFrame({"target": pl.Series(labels, dtype=pl.String), "mhc_class": targets["mhc_class"]})
 
 
 def _score_sources():
     """The modules whose code decides a score, digested into every manifest."""
-    from seqtree import _core
+    from ..provenance import seqtree_native
+    seq_binary = seqtree_native()
     from ..evalue import neighborhood as reducer, v_alleles
     from ..match import geometry
 
     from .. import config, reference
     from ..aggregate import assayed_targets
+    from ..db import schema, vdjdb
+    from ..evalue import paired
     from ..io import airr, columns
     from . import paired_input, score_queries, scoring
-    from ..match import contacts, score_rule, scoring as substitution, v_loop_model
+    from ..match import contacts, regions, score_rule, scoring as substitution, v_loop_model
 
-    return (reducer, geometry, config, contacts, score_rule, scoring, substitution,
+    return (reducer, geometry, config, contacts, regions, score_rule, scoring, substitution,
             v_loop_model, v_alleles, reference, assayed_targets, paired_input, score_queries,
-            airr, columns, _core)
+            airr, columns, schema, vdjdb, paired, seq_binary)
 
 
 def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", locus="paired",
@@ -933,16 +940,19 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
     }
 
     if continuous:
+        geometry["v_loop_matrix"] = "blosum62"
+        geometry["v_loop_costs_sha256"] = digest(context["loop_costs"].astype("<f8", copy=False).tobytes()).hexdigest()
         geometry["fixed_gap_and_v_loop_scale"] = geometry.pop("maximum_substitution_cost")
         if "junction_prior_sha256" not in context:
             geometry["arithmetic"] = "static source-precision VDJAM, float64"
+    from ..match.score_rule import junction_shaping, loci_for
+
     if "junction_prior_sha256" in context:
-        from ..match.score_rule import loci_for
         from ..match import junction_prior
         geometry["junction_prior"] = {
             "counts_sha256": context["junction_prior_sha256"],
-            "arithmetic": "float64 source VDJAM, V regions, junction costs, position weights and ranking",
-            "empirical_costs_sha256": digest(context["loop_costs"].astype("<f8", copy=False).tobytes()).hexdigest(),
+            "arithmetic": "float64 junction costs, V regions, position weights and ranking",
+            "empirical_costs_sha256": digest(context["costs"].astype("<f8", copy=False).tobytes()).hexdigest(),
             "derivation_sha256": sha256(Path(junction_prior.__file__)),
             "evidence": "junction length, position and preceding amino acid",
             "projection": junction_prior.PROJECTION,
@@ -950,6 +960,21 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
         }
 
     copies, hv4, framework = V_REGION_COPIES[context["v_regions"]]
+    # Distinct calibrations must not silently mix changed bundled parameters.
+    assets = []
+    if framework or context.get("contact_partner"):
+        assets.append("contacts/imgt-contact-positions.tsv")
+    if framework or geometry["interface_weight"]:
+        assets.append("contacts/imgt-aligned-v.tsv")
+    if geometry["interface_weight"]:
+        assets.append("contacts/imgt-contact-pairs.tsv")
+    if any(junction_shaping(geometry["position_weighting"], species, loci_for(CHAINS[locus]))):
+        assets.append("trimming/position_significance.tsv")
+        if species == "human":
+            assets.append("trimming/human_vj_retention.tsv")
+    geometry["parameter_sha256"] = {
+        asset: sha256(Path(str(files("vdjmatch.resources") / asset))) for asset in assets
+    }
     weights = {"cdr1": copies, "cdr2": copies, "cdr25": hv4}
     if framework:
         weights["framework_mhc"] = framework
@@ -962,11 +987,11 @@ def _score_binding(reference_keys, exclude_exact, *, context, species="mouse", l
         "tie_policy": tie_policy,
         "exact_hits_excluded": exclude_exact, "reference_keys": reference_keys,
         "score_geometry": geometry,
-        "software": {package: version(package) for package in ("vdjmatch", "seqtree", "vdjtools")},
+        "software": {package: version(package) for package in ("vdjmatch", "seqtree", "vdjtools", "arda-mapper")},
         "v_loop_model_sha256": sha256(Path(str(files("vdjmatch.resources") / "vloops" / f"{species}_v_loops.tsv"))),
         "source_sha256": sha256(Path(__file__)),
         "region_weights": weights,
-        # Historical key name, kept because recorded receipts assert on it.
+        # Historical receipt key for the inverse-rank neighbourhood and its ablations.
         "competitive_rule": {"neighborhood": neighborhood, "distance_unit": 1,
                              "junction_trim": [3, 2]},
         "score_sources_sha256": {module.__name__: sha256(Path(module.__file__))

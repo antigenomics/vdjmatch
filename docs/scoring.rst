@@ -1,14 +1,10 @@
 Score definitions
 =================
 
-**The VDJmatch score is the method.** Its annotation score, assignment rule and
-whole-query calibration are defined in :doc:`score-formalism`, and that is what every
-shipped lane runs.
-
-This page is the reference for the diagnostic statistics and research routes that the
-package still exposes. **None of them is an option to weigh against the VDJmatch score.**
-They exist so a measurement can isolate one component, and each is reported on its own
-terms; reaching for one in ordinary annotation is a mistake, not a tuning choice.
+See :doc:`score-formalism` for ordinary annotation, assignment and
+whole-query calibration. The statistics below describe component diagnostics,
+edit-search workflows and archived scoring methods. Their thresholds are
+specific to the workflow that produced them.
 
 See :doc:`selection-information` for selection factors, likelihood ratios,
 information in bits, masked-four-mer weighting, geometry and comparable tails.
@@ -104,13 +100,14 @@ Choosing a fuzzy-matching comparison
 ------------------------------------
 
 Preserve the one-mismatch baseline. The deployed VDJmatch score uses the
-empirical VDJAM substitution table, the default since 1.5.0 and the rule every
-benchmark lane reports; it admits a Karlin–Altschul scale. BLOSUM62 and its
-established end-anchored positional weighting remain the legacy comparators,
+empirical VDJAM substitution table for junctions. Aligned germline positions
+use the BLOSUM62 Gram penalty scaled to the VDJAM ceiling. See
+:doc:`score-formalism` for the conversion. The end-anchored positional
+BLOSUM62 junction recipe remains a legacy comparator,
 and ``rearrangement-<species>-<locus>`` (VDJAMr) is the codon-derived,
-user-selectable alternative — on the co-staining panel the two measured
-equivalent operating points (vdjam 725 correct / macro recall 0.5372, vdjamr
-714 / 0.5379). Neither availability of a matrix nor a chemical interpretation
+user-selectable alternative. In the historical standardized co-staining
+comparison, VDJAM assigned 725 of 1,218 correctly (macro recall 0.5372)
+and VDJAMr assigned 714 of 1,218 (macro recall 0.5379). Neither availability of a matrix nor a chemical interpretation
 establishes better specificity recognition.
 
 Reuse ``match.regions.significance_weights`` and ``significance_pssm`` for the
@@ -247,10 +244,11 @@ the codons of residue :math:`a`,
 .. math::
 
    S(a,b)=\log_2\frac{\bar q(a,b)}{p(a)\,p(b)},\qquad
-   c(a,b)=\big\lfloor 2\,(S^\star-S(a,b))\big\rceil ,\quad c(a,a)=0,
+   c(a,b)=\big\lfloor 1000\,(S^\star-S(a,b))\big\rceil ,\quad c(a,a)=0,
 
 with :math:`S^\star` the largest score between distinct residues, so the cost is
-in half-bits before applying the cysteine ceiling and rounding. :math:`\pi` comes from
+on the scorer’s scale (``RESOLVED_SCALE = 1000``). The half-bit export
+uses ``HALF_BITS = 2`` instead. :math:`\pi` comes from
 the model's own initial nucleotide distribution, dinucleotide transition matrix
 and insertion-length distribution, and :math:`T` is a Felsenstein 1981 process
 whose equilibrium is that insertion's base composition, run for one expected

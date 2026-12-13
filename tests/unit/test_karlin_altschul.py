@@ -4,7 +4,7 @@ Karlin and Altschul's :math:`\sum p_a p_b e^{\lambda S(a,b)} = 1` has a positive
 when some score is positive and the expected score under independence is negative. These
 tests pin the solver against a case solvable by hand, pin the defining property of the
 rearrangement table -- that it is already in bits against its own marginal -- and pin that
-the deployed clipped table has no root, which is why the paper may not call its totals bits.
+the retired clipped table has no root, which is why the paper may not call its totals bits.
 """
 import numpy as np
 import pytest
@@ -47,7 +47,7 @@ def test_the_rearrangement_table_is_in_bits_against_its_own_marginal(bundled):
     assert scale / np.log(2) == pytest.approx(1.0, abs=1e-6)
 
 
-def test_the_deployed_clipped_table_has_no_scale_either_way():
+def test_vdjam_costs_alone_have_no_scale_either_way():
     """Neither orientation admits a root, which is why its totals are not bits."""
     symbols = amino_acids()
     keep = [symbols.index(a) for a in STANDARD]

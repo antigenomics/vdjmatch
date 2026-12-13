@@ -36,11 +36,15 @@ def test_a_bare_cdr3_is_refused_whatever_it_contains(sequence):
 
 @settings(max_examples=50, deadline=None)
 @given(sequence=junctions)
-def test_airr_input_without_junction_aa_is_refused(sequence):
-    """cdr3_aa in an AIRR table is the anchorless sequence, and is never read as a junction."""
+def test_airr_alias_requires_an_initial_cysteine(sequence):
     table = frame("cdr3_aa", [sequence]).rename({"v": "v_call", "j": "j_call"})
-    with pytest.raises(ValueError, match="AIRR input requires junction_aa"):
-        normalize_query(table, source="airr")
+    if sequence.startswith("C"):
+        assert normalize_query(table, source="airr")["cdr3"].item() == sequence
+    else:
+        with pytest.raises(ValueError, match="AIRR input requires junction_aa"):
+            normalize_query(table, source="airr")
+    both = table.with_columns(pl.lit("CASSF").alias("junction_aa"))
+    assert normalize_query(both)["cdr3"].item() == "CASSF"
 
 
 @pytest.mark.parametrize("sequence", [

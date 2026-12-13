@@ -19,7 +19,7 @@ from ..runner.calibration import null_tail_probabilities as null_tail_probabilit
 
 
 def register(subparsers):
-    parser = subparsers.add_parser('calibrate-calls', help='empirical any-call operating points')
+    parser = subparsers.add_parser('calibrate-calls', help='empirical any-call rate cutoffs, distinct from per-query k/N tails')
     parser.add_argument('cases', help='TSV: query_id, score, outcome, null_source')
     parser.add_argument('--target-fpr', type=float, required=True)
     parser.add_argument('--lower-is-better', action='store_true')
@@ -54,7 +54,7 @@ def apply_main(args):
             raise ValueError('null cases must match the frozen calibration input hash')
         nulls = read_table(null_path)
         out,tails = null_tail_probabilities(out,nulls.filter(nulls['outcome']=='null'),
-            higher_is_better=frozen['comparison']=='>=',score_column=frozen.get('score_column','score'))
+            higher_is_better=frozen['comparison']=='>=',score_column=frozen.get('tail_column', frozen.get('score_column','score')))
     target = Path(args.output)
     manifest_path = Path(str(target)+'.manifest.json')
     tail_path=Path(str(target)+'.null-tails.tsv')

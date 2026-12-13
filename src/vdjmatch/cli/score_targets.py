@@ -25,7 +25,7 @@ def register(subparsers):
     parser.add_argument("--contact-partner", choices=("peptide", "mhc", "opposite_chain"),
                         help="Weight each aligned V-loop column by how often its IMGT position "
                              "is measured in contact with this partner, in place of the "
-                             "deployed per-region weights")
+                             "historical rectangle weights")
     parser.add_argument("--contact-statistic", default="prevalence", choices=("prevalence", "mass"),
                         help="Contact statistic: the fraction of structures showing a contact "
                              "at that position, or the total contact count there")

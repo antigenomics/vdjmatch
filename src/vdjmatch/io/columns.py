@@ -5,7 +5,6 @@ from __future__ import annotations
 import polars as pl
 
 AA = set("ACDEFGHIKLMNPQRSTVWY")
-AIRR_JUNCTION_CONTEXT = frozenset({"v_call", "j_call", "sequence_id", "productive"})
 ALIASES: dict[str, tuple[str, ...]] = {
     "cdr3": ("junction_aa", "cdr3_aa", "cdr3"),
     "v": ("v_call", "v_gene", "v.segm", "v"),
@@ -69,6 +68,39 @@ def validate_counts(df: pl.DataFrame) -> None:
         )
 
 
+def require_anchors(frame, column, *, nucleotide=False):
+    """Check ambiguous producer fields without repairing or removing anchors."""
+    value = pl.col(column).cast(pl.String).str.strip_chars().str.to_uppercase()
+    anchored = value.str.contains("^TG[TC]") if nucleotide else value.str.starts_with("C")
+    valid = value.str.contains("^[ACGTN]+$" if nucleotide else "^[ACDEFGHIKLMNPQRSTVWY]+$")
+    if frame.select((valid & ~anchored).any()).item():
+        raise ValueError("AIRR input requires junction_aa with anchors. A bare cdr3_aa or cdr3 "
+                         "cannot be matched without a supplied junction_aa "
+                         "(initial C, or TGT/TGC for nucleotide junctions)")
+
+
+def junction_column(frame, name="junction_aa"):
+    """Resolve canonical and legacy junction names in CLI tables, including wide lanes.
+
+    Explicit unknown fields stay unknown so the caller can name them in its error.
+    For competing aliases of one chain prefer the declared full junction.
+    """
+    names = {column.lower(): column for column in frame.columns}
+    key = name.lower()
+    lane = next((suffix for suffix in ("_alpha", "_beta") if key.endswith(suffix)), "")
+    field = key.removesuffix(lane) if lane else key
+    if field not in ALIASES["cdr3"] or (field != "junction_aa" and key not in names):
+        return name
+    full = "junction_aa" + lane
+    if full in names:
+        return names[full]
+    alias = names.get(key) or next((names[a + lane] for a in ALIASES["cdr3"] if a + lane in names), None)
+    if alias is not None:
+        require_anchors(frame, alias)
+        return alias
+    return name
+
+
 def normalize_query(
     df: pl.DataFrame,
     valid_aa: bool = True,
@@ -79,7 +111,7 @@ def normalize_query(
 ):
     """Normalize junctions, preserving supplied query/sequence identities and row order.
 
-    ``source='airr'`` requires ``junction_aa``. ``source='custom'`` requires an
+    Prefer ``junction_aa`` over C-starting producer aliases. ``source='custom'`` requires an
     explicit ``sequence_convention='junction'`` for ambiguous sequence columns.
     Auto accepts legacy short-form producers and detects AIRR-specific fields. Bare IMGT CDR3s cannot be converted without anchors.
     ``return_report`` returns ``(frame, counts)`` with retained/dropped row counts.
@@ -91,22 +123,14 @@ def normalize_query(
     found = _resolve(df)
     if "cdr3" not in found:
         raise ValueError(f"no junction amino-acid column found; have {df.columns}")
-    lower = {c.lower() for c in df.columns}
-    is_airr = source == "airr" or (
-        source == "auto" and bool(lower & AIRR_JUNCTION_CONTEXT)
-    )
-    junction = found["cdr3"].lower() == "junction_aa"
-    if not junction:
-        if is_airr:
-            raise ValueError(
-                "AIRR input requires junction_aa; cdr3_aa excludes conserved anchors"
-            )
+    if found["cdr3"].lower() != "junction_aa":
         if sequence_convention == "cdr3":
             raise ValueError(
                 "bare CDR3 input cannot be matched without a supplied junction_aa"
             )
         if source == "custom" and sequence_convention != "junction":
             raise ValueError("custom input requires sequence_convention='junction'")
+        require_anchors(df, found["cdr3"])
     validate_counts(df)
     n_input = df.height
     # Select aliases instead of renaming: both junction_aa and legacy cdr3 may coexist.

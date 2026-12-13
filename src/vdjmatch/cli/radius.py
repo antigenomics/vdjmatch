@@ -69,7 +69,7 @@ def main(a):
                 pl.col('v_'+suffix if paired else 'v').alias(f'v{i}')])
         frame = observations.select(fields)
         for i in range(2 if paired else 1):
-            alleles, imputed = impute_reference_v_alleles(frame[f'v{i}'], model,
+            alleles, imputed = impute_reference_v_alleles(frame[f'v{i}'], model, junctions=frame[f'seq{i}'], species=organism,
                 locus=('TRA', 'TRB')[i] if paired else a.locus)
             frame = frame.with_columns(pl.col(f'v{i}').alias(f'original_v{i}'),
                 alleles.alias(f'v{i}'), imputed.alias(f'v_geometry_imputed{i}')).with_columns(
@@ -138,7 +138,7 @@ def main(a):
             'raised_knees': sum(r['radius_status'] == 'knee_floored' for r in radii)},
         'reference_unit': 'distinct full junctions and resolved V alleles; same linked pair for paired mode',
         'geometry': f'uniform {a.matrix} CDR3 plus V loops; paired alpha+beta sum',
-        'missing_v_policy': 'fixed first complete co-locus template; original V keys retained with geometry imputation flags',
+        'missing_v_policy': 'flagged same-gene or ARDA junction fallback when available; original V keys retained with geometry imputation flags',
         'no_knee': 'no radius is selected; reference keys remain available',
         'probability_interpretation': 'none; selected radii carry no transferred calibration',
         'seconds': time.perf_counter()-start}

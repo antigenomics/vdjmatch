@@ -1,7 +1,7 @@
 """Normalize reference names while retaining every source metadata column.
 
 Matching uses anchored junctions: legacy VDJdb ``cdr3`` and AIRR ``junction_aa``.
-AIRR ``cdr3_aa`` alone is never interpreted as a junction.
+A C-starting ``cdr3_aa`` can also carry a full junction.
 """
 
 from __future__ import annotations
@@ -127,14 +127,42 @@ def _unpivot_paired(df: pl.DataFrame) -> pl.DataFrame:
     return pl.concat(parts, how="vertical")
 
 
+def require_reference_anchors(frame):
+    """Validate ambiguous custom fields without changing typed VDJdb observations.
+
+    VDJdb declares its cdr3 as a junction, including noncanonical endpoints.
+    Already normalized references retain the producer's validity flags.
+    """
+    if {"reference_valid", "reference_exclusion_reason"} <= set(frame.columns):
+        return
+    if {"v.segm", "j.segm", "antigen.epitope"} <= set(frame.columns):
+        return
+    from ..io.columns import junction_column
+
+    # normalize() treats the canonical cdr3 as primary over its cdr3_aa alias.
+    junction_column(frame, "cdr3" if "cdr3" in frame.columns else "junction_aa")
+    for lane in ("alpha", "beta"):
+        junction_column(frame, "junction_aa_" + lane)
+
+
 def normalize(df: pl.DataFrame, *, source_curation: bool = True) -> pl.DataFrame:
     """Add canonical matching fields without discarding source fields or identifiers."""
-    if not any(c in df.columns for c in ("cdr3", "junction_aa")):
+    if "junction_aa" in df.columns:
+        df = df.with_columns(pl.col("junction_aa").alias("cdr3"))
+    elif "cdr3_aa" in df.columns and "cdr3" not in df.columns:
+        from ..io.columns import require_anchors
+        require_anchors(df, "cdr3_aa")
+        df = df.with_columns(pl.col("cdr3_aa").alias("cdr3"))
+    if "cdr3" not in df.columns:
+        require_reference_anchors(df)
         aliases = []
+        headers = {name.lower(): name for name in df.columns}
         for side in ("alpha", "beta"):
-            for canonical, source in ((f"cdr3.{side}", f"junction_aa_{side}"),
-                                      (f"v.{side}", f"v_{side}"), (f"j.{side}", f"j_{side}")):
-                if canonical not in df.columns and source in df.columns:
+            for field, names in (("cdr3", ("junction_aa", "cdr3_aa", "cdr3")),
+                                 ("v", ("v_call", "v")), ("j", ("j_call", "j"))):
+                canonical = f"{field}.{side}"
+                source = next((headers[f"{name}_{side}"] for name in names if f"{name}_{side}" in headers), None)
+                if source and (canonical not in df.columns or source.lower() == f"junction_aa_{side}"):
                     aliases.append(pl.col(source).alias(canonical))
         df = df.with_columns(aliases)
         if any(c in df.columns for c in ("cdr3.alpha", "cdr3.beta")):
@@ -171,7 +199,9 @@ def normalize(df: pl.DataFrame, *, source_curation: bool = True) -> pl.DataFrame
                 if src
                 else pl.lit(None, dtype=pl.String).alias(canon)
             )
-    df = df.with_columns(exprs)
+    df = df.with_columns(exprs).with_columns(pl.col("cdr3").cast(pl.String).str.to_uppercase())
+    if "label" not in df.columns:
+        df = df.with_columns(pl.col("epitope").cast(pl.String).str.to_uppercase())
     if df.filter(
         pl.any_horizontal(
             *(

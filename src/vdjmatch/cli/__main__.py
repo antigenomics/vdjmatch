@@ -1,13 +1,6 @@
 """vdjmatch command-line interface.
 
-Subcommands:
-  update     stage the pinned VDJdb release (or select a tag with --pin)
-  annotate   VDJmatch peptide–MHC evidence for single and paired receptors
-  score      export query-by-pMHC scores, axes and winners for a fixed assay
-  match      annotate query sample(s) against VDJdb (E-values + ranked hits + epitope summary)
-  first-hit  global first-hit control calibration
-  search     native sequence batch search with positional row identities
-  precursor  T-cell precursor frequency and unseen-junction diversity for a set of TCRs
+Use annotate for peptide–MHC calls and match for edit-ball sequence search.
 
 ``match`` writes hit, candidate, call, descriptive summary and ingestion TSV tables,
 plus a JSON run manifest. Calls preserve query rows and identify ambiguous/no-hit cases.
@@ -132,6 +125,7 @@ _PARAM_FLAGS = (
     "matrix",
     "min_score",
     "match_v",
+    "soft_v",
     "match_j",
     "evalue",
     "align",
@@ -283,7 +277,7 @@ def _cmd_match(a: argparse.Namespace) -> int:
             matrix=matrix or None,
             species=control_species,
             with_evalue=p.evalue,
-            match_v=p.match_v,
+            match_v=p.match_v, soft_v=p.soft_v,
             match_j=p.match_j,
             align=p.align,
             threads=p.threads,
@@ -420,7 +414,9 @@ def _cmd_precursor(a: argparse.Namespace) -> int:
         )
 
     if a.vdjdb or not a.samples:
-        want = _MODEL_ORGANISM.get(a.species)
+        from ..reference import catalogue_organism
+
+        want = _MODEL_ORGANISM.get(catalogue_organism(a.species))
         if want and want != a.organism:
             raise SystemExit(
                 f"--species {a.species} needs --organism {want}, but --organism is "
@@ -436,10 +432,10 @@ def _cmd_precursor(a: argparse.Namespace) -> int:
         if not frame.height:
             raise SystemExit(
                 f"VDJdb returned 0 records for species={a.species!r} "
-                f"mhc_class={a.mhc_class!r} -- note species is 'HomoSapiens', "
-                "not 'human'"
+                f"mhc_class={a.mhc_class!r}"
             )
-        junction_col, group_col = "cdr3", a.group_by or "epitope"
+        frame = frame.with_columns(pl.col("cdr3").alias("junction_aa"))
+        junction_col, group_col = "junction_aa", a.group_by or "epitope"
         chain_col = a.chain_col or "gene"
         capture_col = None if a.no_unseen else (a.capture_col or "reference_id")
         label = f"VDJdb ({frame.height:,} records)"
@@ -449,7 +445,8 @@ def _cmd_precursor(a: argparse.Namespace) -> int:
             [pl.read_csv(s, separator=sep, infer_schema_length=0) for s in a.samples],
             how="vertical_relaxed",
         )
-        junction_col, group_col = a.junction_col, a.group_by
+        from ..io.columns import junction_column
+        junction_col, group_col = junction_column(frame, a.junction_col), a.group_by
         chain_col, capture_col = a.chain_col, (None if a.no_unseen else a.capture_col)
         label = f"{len(a.samples)} file(s) ({frame.height:,} rows)"
     print(f"scoring {label}", file=sys.stderr)
@@ -566,7 +563,7 @@ def build_parser() -> argparse.ArgumentParser:
     """
     p = argparse.ArgumentParser(
         prog="vdjmatch",
-        description=__doc__,
+        description="VDJmatch peptide–MHC annotation and receptor search",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=_EXAMPLES,
     )
@@ -579,7 +576,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", "-V", action=_VersionAction, nargs=0,
                    dest=argparse.SUPPRESS, default=argparse.SUPPRESS,
                    help="print vdjmatch, its pinned dependency stack and the reference tag")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND", title="Commands")
 
     up = sub.add_parser("update", help="fetch/cache the latest VDJdb release")
     up.add_argument(
@@ -609,7 +606,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     m = sub.add_parser(
         "match",
-        help="annotate sample(s) against VDJdb",
+        help="edit-ball search against VDJdb (use annotate for peptide–MHC calls)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=_EXAMPLES,
     )
@@ -727,6 +724,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=argparse.SUPPRESS,
         help="minimum VDJdb confidence score (default: 0)",
     )
+    m.add_argument("--soft-v", action=argparse.BooleanOptionalAction, default=argparse.SUPPRESS,
+                   help="weight single-chain and marginal hits by aligned CDR1/CDR2/HV4 BLOSUM62 similarity (default: enabled)")
     m.add_argument(
         "--match-v",
         dest="match_v",
@@ -803,8 +802,8 @@ def build_parser() -> argparse.ArgumentParser:
     pc.add_argument(
         "--junction-col",
         dest="junction_col",
-        default="cdr3",
-        help="junction column (Cys104..Phe/Trp118 inclusive; default: cdr3)",
+        default="junction_aa",
+        help="full junction (default: junction_aa, then anchored cdr3_aa or cdr3)",
     )
     pc.add_argument(
         "--group-by",
@@ -835,7 +834,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--locus", default="TRB", help="model locus when --chain-col is absent"
     )
     pc.add_argument(
-        "--source", default="olga", help="recombination model set (default: olga)"
+        "--source", default="olga", help="recombination model set (default: olga, the frozen human olga-legacy alias)"
     )
     pc.add_argument(
         "--organism", default="human", help="model organism (mouse: --source arda)"
@@ -915,7 +914,13 @@ def build_parser() -> argparse.ArgumentParser:
     annotation = sub.add_parser("annotate", help="VDJmatch peptide–MHC annotation")
     annotation.add_argument("sample", nargs="?", help="AIRR junction table or directory of tables")
     annotation.add_argument("--vdjdb", help="local VDJdb release or labelled receptor table (default: pinned release)")
-    annotation.add_argument("--species", default="HomoSapiens")
+    annotation.add_argument("--species", default="HomoSapiens", help="receptor organism")
+    subset = annotation.add_argument_group("Reference subset", "Restrict both the targets and competing peptides.")
+    subset.add_argument("--epitope", action="append", help="peptide sequence (repeatable)")
+    subset.add_argument("--antigen-species", action="append", help="antigen.species, e.g. HomoSapiens for human self peptides")
+    subset.add_argument("--mhc-a", action="append", help="class I heavy chain (HLA-A, B, C or H-2K, D, L) or class II alpha")
+    subset.add_argument("--mhc-b", action="append", help="class II beta (DRB, DQB, DPB), combine with alpha for DQ/DP. Class I has B2M here.")
+    subset.add_argument("--mhc-match", choices=("exact", "compatible"), default="exact")
     annotation.add_argument("--locus", choices=("auto", "TRA", "TRB", "paired"), default="auto")
     annotation.add_argument("--reference-population", choices=("all-valid", "curated-benchmark"),
                             default="curated-benchmark")
@@ -924,12 +929,12 @@ def build_parser() -> argparse.ArgumentParser:
     annotation.add_argument("-o", "--output-prefix", default="annotation")
     annotation.add_argument("--score-matrix", choices=("vdjam",))
     from ..config import V_REGION_COPIES
-    from .rule_options import WEIGHTINGS
+    from .rule_options import GERMLINE_HELP, WEIGHTINGS
     annotation.add_argument("--score-regions", choices=tuple(V_REGION_COPIES))
     annotation.add_argument("--score-position-weighting", choices=WEIGHTINGS)
     annotation.description = (
         "Rank peptide–MHC evidence for each input receptor using its full amino-acid junction "
-        "and V call. Linked alpha and beta chains can be supplied on the same row.")
+        "and V call. Linked alpha and beta chains can be supplied on the same row. " + GERMLINE_HELP)
     annotation.epilog = (
         "Read PREFIX.selection.tsv for the selected target, score and disposition. "
         "Use --score-null-dir for a calibrated call. For a fixed assay matrix or "
@@ -1005,6 +1010,13 @@ def build_parser() -> argparse.ArgumentParser:
     from .repertoire_report import register as register_repertoire_report
     register_repertoire_report(sub)
 
+    primary = ("update", "annotate", "score", "dist", "match", "cluster")
+    entries = {item.dest: item for item in sub._choices_actions}
+    sub._choices_actions[:] = [entries[name] for name in primary]
+    advanced = [item for name, item in entries.items() if name not in primary]
+    p.epilog = "Additional tools, calibration and manuscript replay:\n" + "\n".join(
+        f"  {item.dest:<28} {item.help}" for item in advanced) + "\n\n" + _EXAMPLES
+    sub.extra_help = {item.dest: item.help for item in advanced}
     return p
 
 
@@ -1018,6 +1030,8 @@ def subcommands() -> dict[str, str]:
     actions = [action for action in build_parser()._subparsers._group_actions
                if isinstance(action, argparse._SubParsersAction)]
     helps = {choice.dest: choice.help or "" for action in actions for choice in action._choices_actions}
+    for action in actions:
+        helps.update(action.extra_help)
     canonical: dict[int, str] = {}
     for action in actions:
         for name, parser in action.choices.items():

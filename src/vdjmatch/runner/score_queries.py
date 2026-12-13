@@ -18,9 +18,11 @@ def _queries(path, locus, species, *, declared=True):
     raw = raw.with_columns(pl.col('species').replace_strict(species_map,default=None).alias('species'),
                            pl.col('locus').str.strip_chars().str.to_uppercase().replace({'ALPHA':'TRA','BETA':'TRB'}),
                            pl.col('junction_aa').str.strip_chars().str.to_uppercase())
+    if locus in {"TRA", "TRB"}:
+        raw = raw.with_columns(pl.col("locus").fill_null(locus))
     if declared:
         raw = raw.with_columns(pl.col(*PMHC).str.strip_chars()).with_columns(
-            normalize_mhc_class(pl.col('mhc_class')))
+            pl.col('epitope').str.to_uppercase(), normalize_mhc_class(pl.col('mhc_class')))
     if locus == 'paired':
         if 'pair_id' not in raw:
             raise ValueError('linked queries require pair_id, cell_id or clone_id')

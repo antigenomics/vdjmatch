@@ -35,7 +35,8 @@ def main(a):
     import time
     from importlib.metadata import version
     import polars as pl
-    import seqtree._core as native
+    from ..provenance import seqtree_native
+    native = seqtree_native()
     from .. import db
     from ..aggregate.reference_coverage import sw_neighbor_knees
     from ..db.cache import sha256
@@ -93,7 +94,7 @@ def main(a):
         neighbors='other distinct full junction/V/J clonotype vertices within the same exact full-pMHC; self count included once, kth-other is count>k; tied zero distances retained',
         knee='pooled within-full-pMHC kth distances; existing convex Kneedle S=1; no smoothing/flooring/fallback radius',
         unavailable='null distance for fewer than k other vertices; null epsilon/status when no knee',
-        v_model_policy='unresolved V-loop geometry uses flagged fixed first complete co-locus template; raw clonotype keys retained; no target labels',
+        v_model_policy='unresolved V-loop geometry uses flagged same-gene or ARDA junction fallback when available; raw clonotype keys retained; no target labels',
         search_batches=int(knees['modeled_clonotypes'].max() > 0), threads=a.threads, pair_budget=a.pair_budget,
         input_chain_records=raw.height, retained_chain_records=records.height,
         source_sha256=sha256(Path(__file__)), reducer_sha256=sha256(Path(sw_neighbor_knees.__code__.co_filename)),

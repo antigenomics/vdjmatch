@@ -108,7 +108,10 @@ def fit_ordered_calls(frame, target_fpr, confidence, *, higher_is_better=True,
             high = middle
     allowed = low if low >= 0 else None
 
-    scores = frame[score_column].cast(pl.Float64).drop_nulls().to_numpy()
+    # A tie has a measured maximum but no callable label. Use every measured
+    # maximum for the null distribution, while apply_calibration uses score.
+    tail_column = "maximum" if score_column == "score" and {"tied", "maximum"} <= set(frame.columns) else score_column
+    scores = frame[tail_column].cast(pl.Float64).drop_nulls().to_numpy()
     if not np.isfinite(scores).all():
         raise ValueError('non-null scores must be finite; use null for no evidence')
     sign = 1 if higher_is_better else -1
@@ -138,6 +141,8 @@ def fit_ordered_calls(frame, target_fpr, confidence, *, higher_is_better=True,
         limitations=('The bound assumes IID draws from the declared null and a complete '
                      'score, reference and winning-label rule fixed before calibration.'),
     )
+    if tail_column != score_column:
+        recipe["tail_column"] = tail_column
     applied = apply_calibration(frame, recipe)
     calls = int((applied['call_status'] == 'accepted').sum())
     recipe['nulls'] = [dict(source=sources[0], queries=size, calls=calls, call_rate=calls / size)]
@@ -220,7 +225,7 @@ def _calibrate(queries, binding, nulls, null_binding, source, target_fpr, confid
         raise ValueError("null population must match its score --null-source declaration")
     recipe = fit_ordered_calls(nulls, target_fpr, confidence)
     accepted = apply_calibration(queries, recipe)
-    calls, tails = null_tail_probabilities(accepted, nulls)
+    calls, tails = null_tail_probabilities(accepted, nulls, score_column=recipe.get("tail_column", "score"))
     import polars as pl
 
     # BLAST's E: the expected number of chance hits scoring at least this well. Here the

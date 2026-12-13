@@ -59,7 +59,7 @@ def _sw_geometry(search, *, species, locus, cdr_loops, gap_open, gap_extend, thr
     if not cdr_loops:
         return search.with_columns(pl.lit(0).alias('_vgroup'), pl.lit(False).alias('v_geometry_imputed')), [[0]], matrix
     model = load_v_loops(species)
-    alleles, imputed = impute_reference_v_alleles(search['v'], model, locus=locus, cdr_loops=cdr_loops)
+    alleles, imputed = impute_reference_v_alleles(search['v'], model, locus=locus, cdr_loops=cdr_loops, junctions=search['cdr3'], species=species)
     usable = {a for a in alleles.drop_nulls().unique() if all(
         model[a][loop].replace('.', '') and
         set(model[a][loop].replace('.', '')) <= set('ACDEFGHIKLMNPQRSTVWY') for loop in cdr_loops)}

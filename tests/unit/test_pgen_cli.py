@@ -1,7 +1,7 @@
 """Marginal full-junction CLI preserves raw rows and delegates to native Pgen."""
 import json
 from pathlib import Path
-from importlib.resources import files
+from vdjtools.model.bundled import bundled_model_path
 
 import numpy as np
 import polars as pl
@@ -13,7 +13,7 @@ from vdjtools.cores import kernel_threads
 
 @pytest.fixture(scope='module')
 def model_path():
-    return str(files('vdjtools.model').joinpath('_bundled/olga/TRA'))
+    return str(bundled_model_path("TRA", "olga", organism="human"))
 
 
 def run(tmp_path, model_path, frame, *options):
@@ -24,6 +24,16 @@ def run(tmp_path, model_path, frame, *options):
                  '--locus','TRA','--output-prefix',str(prefix),*options])
     return result,pl.read_csv(str(prefix)+'.scores.tsv',separator='\t',infer_schema_length=0),json.loads(
         (tmp_path/'result.manifest.json').read_text())
+
+
+def test_bundled_isalgo_by_default(tmp_path):
+    sample = tmp_path / "input.tsv"
+    pl.DataFrame({"junction_aa": ["CASSIRSSYEQYF"], "locus": ["TRB"]}).write_csv(sample, separator="\t")
+    main(["pgen", str(sample), "--species", "human", "--locus", "TRB",
+          "--output-prefix", str(tmp_path / "out")])
+    manifest = json.loads((tmp_path / "out.manifest.json").read_text())
+    assert Path(manifest["options"]["model_path"]) == bundled_model_path("TRB", organism="human")
+    assert manifest["counts"]["native_rows"] == 1
 
 
 def test_marginal_oracle_and_raw_identity(tmp_path,model_path,monkeypatch):

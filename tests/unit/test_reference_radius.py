@@ -102,7 +102,8 @@ def test_reference_radius_retains_distinct_imputed_raw_keys(tmp_path):
     assert radii['reference_keys'].to_list()==[3]
     assert radii['v_geometry_imputed_observations'].to_list()==[2]
     nearest=pl.read_csv(str(prefix)+'.nearest.tsv',separator='\t')
-    assert nearest.height==3 and nearest['v0'].n_unique()==1
+    assert nearest.height==3 and nearest['v0'].n_unique()==2
+    assert nearest.filter(pl.col('original_v0').fill_null('UNKNOWN')=='UNKNOWN')['v0'].n_unique()==1
     assert nearest['original_v0'].null_count()==1 and 'UNKNOWN' in nearest['original_v0']
 
 

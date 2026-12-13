@@ -38,16 +38,62 @@ python -m pip install vdjmatch
 vdjmatch annotate sample.tsv -o annotation
 ```
 
+The command above installs the published release. To use the changes listed
+under [Unreleased](CHANGELOG.md#unreleased), run `python -m pip install .` from
+this checkout in an isolated environment.
+
 Native Windows is supported without WSL using the same pip installation.
 Source builds of the native dependencies require Microsoft C++ Build Tools.
 Windows CI builds the source stack and checks single-chain, paired and CLI
 annotation on synthetic fixtures.
 
-Use AIRR `junction_aa` with conserved anchors, V calls and chain identities.
-On first use the command fetches VDJdb and applies the curated reference policy.
-Add `--vdjdb reference.zip` to pin a local release. The `*.selection.tsv` table
-reports scores and ranking status. Supply matching `--score-null-dir` banks for
-calibrated calls. Ordinary annotation retains exact hits.
+Supply a table or directory of tables with `junction_aa` (including the conserved
+C and terminal F/W), `v_call` and `locus` (TRA or TRB). For linked pairs put
+`junction_aa_alpha`, `junction_aa_beta`, `v_call_alpha` and `v_call_beta` on one row.
+The first run downloads the pinned VDJdb release. Use `--vdjdb reference.zip`
+or `--vdjdb reference.tsv` to supply a local reference.
+
+Read **`annotation.selection.tsv`**. The winner combines `selected_epitope`,
+`selected_mhc_a`, `selected_mhc_b` and `selected_mhc_class`. Larger `score`
+means stronger inverse-rank evidence. A unique winner has `selection_status`
+of `ranked_evidence`. Ties produce one `ambiguous` row per tied target.
+Only a matching `--score-null-dir` bank supplies empirical calibration.
+The `--evalue` switch belongs to the separate `match` search.
+
+Supply the V allele when known. A bare gene uses `*01` when available.
+An unavailable allele falls back to a template of the same gene. If the gene
+is absent, provide the locus so ARDA can propose V templates from the junction.
+Check `annotation.queries.tsv` for fallback flags and proposal counts. Multiple
+proposals indicate ambiguity.
+
+The selection table stops at the winning rank. Use `score` for the full
+target matrix. The old `--top-k` option has been removed.
+
+```sh
+vdjmatch score queries.tsv --vdjdb reference.zip --species human --locus TRB --output-dir scores
+vdjmatch dist queries.tsv --reference catalogue.tsv --species human --locus TRB --radius 12 --output pairs.tsv
+```
+
+Read `scores/base.npz` with `queries.tsv` and `targets.tsv` for its axes,
+and `maxima.tsv` for winners. In `dist`, a maximal substitution costs 4.
+Ordinary annotation retains exact hits. The [assay table](https://docs.isalgo.dev/vdjmatch/tutorial.html#assay-score-workflow)
+gives commands and hit masks for TCRvdb CD69, measured NLV and ELA/LLL/LLW. Analysis scripts compute precision–recall and macro recall.
+
+To restrict a reference before scoring, use e.g.
+`vdjmatch annotate sample.tsv --mhc-a 'HLA-A*02' --mhc-match compatible -o a02`.
+This changes the competitors. To keep full-catalogue scores, filter the selection
+table afterwards. Use `--antigen-species` for the peptide source and `--species`
+for the receptor organism. For human self antigens, use `--antigen-species HomoSapiens`.
+Class I HLA-B belongs in `--mhc-a`. For class II, use `--mhc-b` for DRB
+and supply both chains to specify a DQ or DP heterodimer.
+
+Build a calibration bank from independent null queries with the same receptor
+view, release ZIP, scoring rule and exact-hit policy.
+
+```sh
+vdjmatch score control.tsv --vdjdb reference.zip --species human --locus TRB --maxima-only --null-source control --output-dir trb-null
+vdjmatch annotate sample.tsv --vdjdb reference.zip --species human --locus TRB --score-null-dir trb-null -o calibrated
+```
 
 For a small offline example, download the [examples directory](https://github.com/antigenomics/vdjmatch/tree/master/examples) and run
 `sh examples/annotate.sh annotation-demo` from the repository root.
@@ -56,7 +102,10 @@ For a small offline example, download the [examples directory](https://github.co
 
 Use `annotate` for peptide–MHC calls, `score` for per-target scores, and
 `dist` for receptor distances under the same geometry. Use `match` for
-fixed-scope sequence search. The `evidence`, `reference-*`, `repertoire-*`,
+fixed-scope sequence search. Its default `--soft-v` weights single-chain and
+marginal evidence by aligned BLOSUM62 similarity. Use `--no-soft-v` to disable it.
+In the default receptor distance, the junction uses VDJAM and the templated
+V regions use BLOSUM62 scaled to the same maximum substitution cost. The `evidence`, `reference-*`, `repertoire-*`,
 `bet` and calibration commands produce manuscript and repertoire-level outputs.
 See the [command reference](https://docs.isalgo.dev/vdjmatch/cli.html).
 
@@ -81,7 +130,7 @@ a sample holding thousands of them.
 ```sh
 vdjmatch bet samples.tsv --null reference \
   --vdjdb reference.tsv.gz --control control.tsv.gz \
-  --pgen-mismatches 1 --mock-policy pgen --mock-replicates 200 --seed 42 \
+  --model-source isalgo --pgen-mismatches 1 --mock-policy pgen --mock-replicates 200 --seed 42 \
   --output-prefix calls
 ```
 

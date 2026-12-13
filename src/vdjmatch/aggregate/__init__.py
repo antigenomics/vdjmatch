@@ -1,4 +1,8 @@
-"""Epitope-level enrichment aggregation."""
+"""Aggregate search evidence and produce repertoire and manuscript tables.
+
+The peptide–MHC scoring rule lives in runner.scoring. The best_call export
+selects edit-search hits using the NED-v1 reducer.
+"""
 
 __all__ = ["epitope_summary", "best_call"]
 

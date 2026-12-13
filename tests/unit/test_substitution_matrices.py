@@ -1,6 +1,6 @@
 """What each candidate substitution table claims about itself.
 
-Three tables, three claims. ``clipped`` is the deployed one and is pinned here so that a
+The integer VDJAM ceiling is the regression anchor and is pinned here so that a
 change to the shared construction cannot move it silently. ``minmax`` claims to be the same
 affine map with the ceiling removed. ``rearrangement-<species>-<locus>`` claims to be a
 log-odds matrix read off the recombination model, which is a testable property: the
@@ -89,7 +89,7 @@ def test_the_rearrangement_table_is_a_log_odds_matrix(bundled):
     assert np.allclose(marginal, joint.sum(axis=1))
     # The defining pair of inequalities. Positive under the joint means related receptors
     # score above chance; negative under independence means the score has a positive
-    # Karlin-Altschul root and is therefore in bits. The deployed clipped table has no
+    # Karlin-Altschul root and is therefore in bits. The retired clipped table has no
     # such root, which is why its units are not bits.
     assert float((joint * scores).sum()) > 0
     assert float((np.outer(marginal, marginal) * scores).sum()) < 0
@@ -180,14 +180,14 @@ def test_bundled_models_are_addressed_by_organism_not_a_prefixed_locus():
     """``load_bundled`` takes ``organism``; a ``mouse_TRA``-style key passed as ``locus``
     builds the directory name ``MOUSE_TRA``, which resolves on a case-insensitive
     filesystem and raises on Linux. Caught only in CI until this test existed."""
-    from vdjtools.model.bundled import _bundled_key, list_bundled
+    from vdjtools.model.bundled import bundled_model_path, list_bundled
 
     from vdjmatch.match.geometry import REARRANGEMENT_MODELS
 
     available = set(list_bundled()["isalgo"])
     for (species, locus), (name, organism) in REARRANGEMENT_MODELS.items():
         assert organism == species and name == locus
-        key = _bundled_key("isalgo", name, organism)
+        key = bundled_model_path(name, "isalgo", organism=organism).name
         assert key in available, f"{species} {locus} resolves to {key!r}, not a bundled model"
 
 

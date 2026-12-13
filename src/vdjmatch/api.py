@@ -1,4 +1,7 @@
-"""Standalone selected-receptor annotation with explicit reference and candidate evidence."""
+"""Edit-ball search and candidate evidence for selected receptors.
+
+Use annotate_repertoires for the inverse-rank peptide–MHC workflow.
+"""
 
 from __future__ import annotations
 
@@ -12,7 +15,7 @@ from .aggregate.candidates import (
     candidate_schema,
     PMHC,
 )
-from .io.columns import AIRR_JUNCTION_CONTEXT, normalize_query
+from .io.columns import _resolve, junction_column, normalize_query
 from .match.engine import VdjdbIndex, _empty_hits, _search_unique_junctions
 from .match.scope import search_params, graded_search_params
 from .match.scoring import load_vdjam, DEFAULT_SCALE
@@ -34,51 +37,59 @@ def _norm_locus(x):
     return _LOCUS.get(str(x).upper())
 
 
+def _query_fields(data, cdr3, v, j, found):
+    """Use one column choice for search and for restoring incomplete paired rows."""
+    for lane, suffix in (("alpha", "a"), ("beta", "b")):
+        canonical = f"junction_aa_{lane}"
+        if cdr3 not in (canonical, f"cdr3_{lane}_aa", f"cdr3_{lane}", f"cdr3_aa_{lane}", f"cdr3{suffix}"):
+            continue
+
+        names = {name.lower(): name for name in data.columns}
+
+        def gene(kind, requested):
+            if requested not in (None, kind + suffix):
+                return requested
+            return next((names[name] for name in (f"{kind}_call_{lane}", f"{kind}_{lane}", kind + suffix)
+                         if name in names), None)
+
+        column = junction_column(data, canonical)
+        if column not in data.columns:
+            column = cdr3 if cdr3 in data.columns else f"cdr3_{lane}_aa"
+        return column, gene("v", v), gene("j", j)
+    seq = found.get("cdr3", cdr3) if cdr3 in {"cdr3", "cdr3_aa"} else cdr3
+    return seq, v or found.get("v"), j or found.get("j")
+
+
 def _prepare(data, cdr3="cdr3", v=None, j=None, locus=None, sequence_convention=None, *, reference_loci=None):
     if isinstance(data, str):
         data = [data]
     if not isinstance(data, pl.DataFrame):
+        # Sequence lists are the raw edit-search API, without an ambiguous AIRR field.
+        if cdr3 == "cdr3" and sequence_convention is None:
+            cdr3 = "junction_aa"
         data = pl.DataFrame({cdr3: pl.Series(list(data), dtype=pl.String)})
-    # Preserve caller data; computation IDs are positional and cannot collide with caller IDs.
-    qcol = "junction_aa" if cdr3 == "cdr3" and "junction_aa" in data.columns else cdr3
-    paired_column = {'cdr3_alpha_aa': 'junction_aa_alpha', 'cdr3_beta_aa': 'junction_aa_beta',
-                     'cdr3a': 'junction_aa_alpha', 'cdr3b': 'junction_aa_beta'}.get(qcol)
-    if qcol not in data.columns and paired_column in data.columns:
-        qcol = paired_column
+    # Resolve the same aliases as file ingestion, preserving user columns on output.
+    found = _resolve(data)
+    qcol, v, j = _query_fields(data, cdr3, v, j, found)
     if qcol not in data.columns:
         raise ValueError(
             f'no junction column {qcol!r}; pass cdr3="junction_aa" or the producer-specific junction column'
         )
-    if qcol.lower() == "cdr3_aa" and AIRR_JUNCTION_CONTEXT.intersection(
-        name.lower() for name in data.columns
-    ):
-        raise ValueError("AIRR cdr3_aa excludes anchors; provide junction_aa")
     if locus is None:
-        locus = next((c for c in ('locus', 'gene') if c in data.columns), None)
+        locus = found.get("locus")
         if locus is None and reference_loci is not None and len(reference_loci) == 1:
             locus = reference_loci[0]
-    if v is None and "v" in data.columns:
-        v = "v"
-    if j is None and "j" in data.columns:
-        j = "j"
     loc_expr = pl.col(locus) if locus in data.columns else pl.lit(locus or "TRB")
     q = data.select(
-        pl.col(qcol).cast(pl.String).alias("cdr3"),
-        pl.col(v or "v_call").cast(pl.String).alias("v")
-        if (v or "v_call") in data.columns
-        else pl.lit(None, dtype=pl.String).alias("v"),
-        pl.col(j or "j_call").cast(pl.String).alias("j")
-        if (j or "j_call") in data.columns
-        else pl.lit(None, dtype=pl.String).alias("j"),
+        pl.col(qcol).cast(pl.String).alias("cdr3" if qcol.lower() in {"cdr3", "cdr3_aa", "cdr3_alpha_aa", "cdr3_beta_aa"}
+                                           or sequence_convention == "cdr3" else "junction_aa"),
+        (pl.col(v).cast(pl.String) if v in data.columns else pl.lit(None, dtype=pl.String)).alias("v"),
+        (pl.col(j).cast(pl.String) if j in data.columns else pl.lit(None, dtype=pl.String)).alias("j"),
         loc_expr.cast(pl.String)
         .str.to_uppercase()
         .replace_strict(_LOCUS, default=None)
         .alias("locus"),
-        pl.col("count")
-        if "count" in data.columns
-        else pl.col("duplicate_count").alias("count")
-        if "duplicate_count" in data.columns
-        else pl.lit(1, dtype=pl.Int64).alias("count"),
+        *[pl.col(found[c]).alias(c) for c in ("count", "pair_id") if c in found],
     )
     if "query_id" in data.columns:
         q = q.with_columns(data["query_id"])
@@ -86,7 +97,7 @@ def _prepare(data, cdr3="cdr3", v=None, j=None, locus=None, sequence_convention=
             raise ValueError("query_id must be unique and non-null")
     else:
         q = q.with_row_index("query_id")
-    for extra in ("sequence_id", "pair_id", "original_v", "v_imputed", "original_j", "j_imputed"):
+    for extra in ("sequence_id", "original_v", "v_imputed", "original_j", "j_imputed"):
         if extra in data.columns:
             q = q.with_columns(data[extra])
     q = normalize_query(q, source="legacy", sequence_convention=sequence_convention)
@@ -141,6 +152,8 @@ class Annotator:
 
     @classmethod
     def from_frame(cls, vdj, *, species=None):
+        from .db.schema import require_reference_anchors
+        require_reference_anchors(vdj)
         return cls(VdjdbIndex.build(vdj, species=species))
 
     @classmethod
@@ -153,8 +166,9 @@ class Annotator:
         """
         from os import PathLike
 
+        from .io.airr import _is_wide, read_table
+
         if isinstance(reference, (str, PathLike)):
-            from .io.airr import read_table
             reference = read_table(reference)
         elif not isinstance(reference, pl.DataFrame):
             rows = list(reference)
@@ -169,7 +183,7 @@ class Annotator:
             if 'epitope' not in reference.columns:
                 raise ValueError('labeled references require a label or epitope column')
             reference = reference.rename({'epitope': 'label'})
-        paired = any(c in reference.columns for c in ('junction_aa_alpha', 'junction_aa_beta', 'cdr3.alpha', 'cdr3.beta'))
+        paired = _is_wide(reference) or bool({'cdr3.alpha', 'cdr3.beta'} & set(reference.columns))
         if locus is not None:
             if locus not in ('TRA', 'TRB') or paired:
                 raise ValueError('locus must be TRA/TRB for a single-chain reference; omit it for paired rows')
@@ -183,8 +197,9 @@ class Annotator:
                 reference = reference.with_columns(pl.lit(locus).alias('gene'))
         if not paired and not {'gene', 'locus'} & set(reference.columns):
             raise ValueError('single-chain labels require locus="TRA"/"TRB" or a locus column')
-        from .db.schema import normalize
+        from .db.schema import normalize, require_reference_anchors
         from .db.vdjdb import _select_reference
+        require_reference_anchors(reference)
         reference = _select_reference(normalize(reference, source_curation=False),
                                       species=species, **filters)
         return cls(VdjdbIndex.build(reference, reference_population='custom'),
@@ -299,12 +314,19 @@ class Annotator:
         if calibrate and control is None and active:
             species = self._control_species(active, species)
         hs, cs = [], []
+        v_scale = 1.0
+        if soft_v and hasattr(sp.matrix, "penalty"):
+            from .match.scoring import STANDARD_RESIDUES
+            v_scale = max(sp.matrix.penalty(a, b) for a in STANDARD_RESIDUES
+                          for b in STANDARD_RESIDUES) / score_scale
         for gene in self.loci:
             gq = q.filter(pl.col("locus") == gene)
             if not gq.height:
                 continue
             gene_flags = None
             reference_records = self._index.records_for(gene)
+            organisms = reference_records["species"].drop_nulls().unique()
+            soft_species = species or (organisms.item() if len(organisms) == 1 else None)
             if match_v or match_j:
                 from .evalue.control import impute_gene_calls
                 reference_records = impute_gene_calls(reference_records,
@@ -371,9 +393,13 @@ class Annotator:
                 if _membership_max_score is not None:
                     cs.append(h.filter(pl.col('score')/score_scale <= _membership_max_score).select('query_id', *PMHC).unique())
                     return h
+                weighted = h
+                if soft_v and not background_mass and h.height:
+                    from .match.vgene import soft_hit_weights
+                    weighted = h.with_columns(soft_hit_weights(h, gene, soft_species, v_scale))
                 for radius in radii if radii is not None else [None]:
                     distance = pl.col("n_subs").cast(pl.UInt32) + pl.col("n_ins") + pl.col("n_dels")
-                    selected = h if radius is None else h.filter(distance <= radius)
+                    selected = weighted if radius is None else weighted.filter(distance <= radius)
                     selected_controls = ctrl_hits
                     if radius is not None and ctrl_hits is not None:
                         selected_controls = ctrl_hits.filter(pl.col("edits") <= radius)
@@ -384,7 +410,7 @@ class Annotator:
                         selected, reference_records, selected_controls,
                         control_size=len(ctrl) if ctrl is not None else None,
                         control_counts=control_cdf, control_totals=selected_totals, control_sizes=control_sizes,
-                        score_scale=score_scale, soft_v=soft_v,
+                        score_scale=score_scale, soft_v=soft_v, species=soft_species,
                         match_v=match_v, match_j=match_j, background_mass=background_mass,
                         exclude_exact=exclude_exact,
                     )
@@ -436,7 +462,7 @@ class Annotator:
                           threads=0, control=None, calibrate=False, species=None,
                           matrix=None, sequence_convention=None, exclude_exact=False,
                           return_hits=False, match_v=False, match_j=False, progress=False,
-                          max_radius=5):
+                          max_radius=5, soft_v=True):
         """Fixed edit balls through max_radius, with constrained weighted rankings.
 
         Unit-cost balls share one minimum-edit search. Weighted search may choose
@@ -455,7 +481,7 @@ class Annotator:
             h, c = self._evidence(q, sp, threads=threads, control=control,
                                   calibrate=calibrate, species=species,
                                   score_scale=1.0, exclude_exact=exclude_exact,
-                                  radii=range(1, max_radius+1), match_v=match_v, match_j=match_j, retain_hits=return_hits, progress=progress)
+                                  radii=range(1, max_radius+1), match_v=match_v, match_j=match_j, retain_hits=return_hits, progress=progress, soft_v=soft_v)
             h = h.with_columns((pl.col("n_subs").cast(pl.UInt32) + pl.col("n_ins") +
                                 pl.col("n_dels")).alias("minimum_radius"))
         else:
@@ -465,7 +491,7 @@ class Annotator:
                 rh, rc = self._evidence(q, sp, threads=threads, control=control,
                                        calibrate=calibrate, species=species,
                                        score_scale=400.0, exclude_exact=exclude_exact,
-                                       match_v=match_v, match_j=match_j, retain_hits=return_hits, progress=progress)
+                                       match_v=match_v, match_j=match_j, retain_hits=return_hits, progress=progress, soft_v=soft_v)
                 hs.append(rh.with_columns(pl.lit(radius, dtype=pl.UInt16).alias("radius")))
                 cs.append(rc.with_columns(pl.lit(radius, dtype=pl.UInt16).alias("radius")))
             h, c = pl.concat(hs, how="diagonal_relaxed"), pl.concat(cs, how="diagonal_relaxed")
@@ -699,9 +725,10 @@ class Annotator:
             if ctrl is not None and not len(ctrl):
                 raise ValueError("control index is empty")
             paired_controls[chain] = ctrl
-        _, qa = _prepare(data, cdr3a, locus="TRA")
-        _, qb = _prepare(data, cdr3b, locus="TRB")
-        if _prepared_queries is not None:
+        if _prepared_queries is None:
+            _, qa = _prepare(data, cdr3a, locus="TRA")
+            _, qb = _prepare(data, cdr3b, locus="TRB")
+        else:
             qa, qb = _prepared_queries
         sp = (
             search_params(
@@ -1012,7 +1039,7 @@ class Annotator:
                                 va='va',vb='vb',ja='ja',jb='jb',
                                 match_v=False, match_j=False, control=None, calibrate=False,
                                 species=None, threads=0, progress=False, exclude_exact=False,
-                                max_radius=5):
+                                max_radius=5, soft_v=True):
         """Separate linked and full-reference marginal scope evidence.
 
         Each chain uses the declared edit budget; paired radius is the bottleneck
@@ -1036,6 +1063,7 @@ class Annotator:
         for q,seq,vcol,jcol,chain in ((qa,cdr3a,va,ja,'TRA'),(qb,cdr3b,vb,jb,'TRB')):
             # _prepare drops missing/invalid sequences. They remain original paired
             # observations here, with an explicitly empty native axis and audit flag.
+            seq, vcol, jcol = _query_fields(source, seq, vcol, jcol, _resolve(source))
             raw = source.select('query_id',
                 pl.col(seq).cast(pl.String).str.strip_chars().str.to_uppercase().alias('_raw_cdr3'),
                 (pl.col(vcol).cast(pl.String) if vcol in source.columns else pl.lit(None,dtype=pl.String)).alias('_raw_v'),
@@ -1061,7 +1089,7 @@ class Annotator:
                 if valid_q.height and chain in self.loci:
                     callback,rows,reference = self._evidence(valid_q,params,threads=threads,
                         match_v=match_v,match_j=match_j,control=control,calibrate=calibrate,
-                        species=species,score_scale=400. if matrix is not None else 1.,
+                        species=species,soft_v=soft_v,score_scale=400. if matrix is not None else 1.,
                         exclude_exact=exclude_exact,radii=range(1,max_radius+1) if ball and matrix is None else None,
                         retain_hits=False,_prepare_consumer=True)
                 else:
@@ -1114,6 +1142,7 @@ class Annotator:
             align=align,
             score_scale=score_scale,
             exclude_exact=exclude_exact,
+            _prepared_queries=(qa, qb),
         )
         q = qa.join(qb.select("query_id"), on="query_id")
         return _append_calls(data, q, c, self.loci, prefix, paired=True)

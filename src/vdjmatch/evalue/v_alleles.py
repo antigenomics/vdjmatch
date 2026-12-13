@@ -2,20 +2,17 @@
 
 import polars as pl
 
-from ..match.v_loop_model import impute_reference_v_alleles, resolve_v_alleles
+from ..match.v_loop_model import resolve_with_fallback
 
 
-def _prepare(frame, chains, model):
+def _prepare(frame, chains, model, *, species="human"):
     for c in chains:
         locus = 'TRA' if c == 'a' else 'TRB'
         raw = frame['v' + c]
-        allele, imputed = impute_reference_v_alleles(raw, model, locus=locus)
-        # A fallback template supplies geometry without merging distinct unknown V calls.
-        raw_key = pl.struct(pl.col('v' + c).alias('v')).struct.json_encode()
-        frame = frame.with_columns(
-            resolve_v_alleles(raw, model, locus=locus).alias('native' + c),
-            allele.alias('allele' + c), imputed.alias('imputed' + c),
-        ).with_columns(pl.when('imputed' + c).then(raw_key).otherwise('allele' + c).alias('key' + c))
+        alleles, fallback, proposals = resolve_with_fallback(raw, model, locus=locus,
+                                                    junctions=frame["cdr3" + c], species=species)
+        frame = frame.with_columns(alleles.alias("native" + c), fallback.alias("v_fallback_" + c),
+                                   proposals.alias("v_proposals_" + c))
     return frame
 
 

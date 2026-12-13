@@ -68,10 +68,14 @@ def _junctions(path, column, fallback, *, unique):
     import polars as pl
 
     table = pl.read_csv(path, separator="\t", infer_schema_length=None)
-    name = column or fallback
+    from ..io.columns import junction_column
+    name = junction_column(table, column or fallback)
     if name not in table.columns:
         raise ValueError(f"{name} absent from {path}; it has {', '.join(table.columns)}")
-    values = table[name].drop_nulls()
+    values = table[name].cast(pl.String).str.strip_chars().str.to_uppercase()
+    if not unique and (values.null_count() or (values == "").any()):
+        raise ValueError(f"{path} has missing query junctions in {name}")
+    values = values.drop_nulls()
     return (values.unique(maintain_order=True) if unique else values).to_list()
 
 

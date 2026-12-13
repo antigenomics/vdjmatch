@@ -17,7 +17,7 @@ primary paired decision. See [score formalism](../../../docs/score-formalism.rst
 
 ## One raw control, complete-score calibration
 
-For historical replay only, the Python function `vdjmatch.evalue.combined.calibrate_combined` accepts
+For historical replay only, the Python function `vdjmatch.replay.combined_calibration.calibrate_combined` accepts
 queries, a reference and one raw control. Set `species` and `locus` explicitly.
 The defaults are 200 replicates, seed 0 and a reporting threshold of
 `report_p=0.01`. The result includes observed scores and directional tails.
@@ -280,7 +280,10 @@ counts expected neighbours; it does not calibrate winning-label selection.
 
 Dual-use V-loop aliases: `TRAV14_DV4*02` resolves to the model-backed
 `TRAV14/DV4*02` allele. Preserve submitted calls and explicit allele suffixes;
-do not remove the dual-use suffix or substitute a different allele.
+retain the dual-use suffix. Use the submitted allele when supported. For an
+unavailable allele, check which template from the same gene was used. When
+only the junction identifies a possible V gene, keep the proposal count and
+flag the result as inferred. A hard gene filter is a separate constraint.
 
 ## M3 reference-null repertoire inference
 

@@ -18,7 +18,7 @@ def register(subparsers):
                              "rearrangement-<species>-<locus>, or a cost-table path")
     parser.add_argument("--junctions", required=True,
                         help="TSV of junctions supplying the residue composition")
-    parser.add_argument("--junction-column", default="cdr3",
+    parser.add_argument("--junction-column", default="junction_aa",
                         help="column holding the junction amino-acid sequence")
     parser.add_argument("--cys-trim", type=int, default=3,
                         help="leading residues excluded, as the junction term excludes them")
@@ -61,9 +61,11 @@ def main(a):
     from ..match.rearrangement import STANDARD, karlin_altschul_scale
 
     frame = pl.read_csv(a.junctions, separator="\t", infer_schema_length=0)
-    if a.junction_column not in frame.columns:
+    from ..io.columns import junction_column
+    column = junction_column(frame, a.junction_column)
+    if column not in frame.columns:
         raise ValueError(f"{a.junctions} has no column {a.junction_column!r}")
-    sequences = [s for s in frame[a.junction_column].to_list() if s]
+    sequences = [s for s in frame[column].str.strip_chars().str.to_uppercase().to_list() if s]
     counts, scored = composition(sequences, cys_trim=a.cys_trim, anchor_trim=a.anchor_trim,
                                  symbols=STANDARD)
     p = counts / counts.sum()

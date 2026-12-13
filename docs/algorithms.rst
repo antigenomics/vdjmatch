@@ -1,10 +1,13 @@
 Annotation and reference algorithms
 ===================================
 
-Ordinary VDJmatch annotation uses anchored junctions, chain identities and resolvable
-V calls. It retains exact evidence, query identity and the selected peptide–MHC
-label. Benchmark exact exclusion filters hits while keeping the reference model
-fixed.
+Supply full junctions with anchors and a locus. Known V alleles retain their
+templates. Gene-only calls prefer ``*01`` and unavailable alleles fall back
+within the gene. ARDA can propose V genes from the junction when the gene
+is absent or unknown. Inspect ``resolved_v_a/b``, ``v_fallback_a/b`` and
+``v_proposals_a/b`` in the query table. Explicit cross-locus and ambiguous
+multi-calls remain unresolved. Exact hits count by default. Benchmark
+exclusions filter hits while keeping the reference model fixed.
 
 Default VDJmatch annotation
 ---------------------------

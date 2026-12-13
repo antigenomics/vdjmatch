@@ -2,7 +2,7 @@
   "built": "2026-12-03",
   "builder": "scripts/build_imgt_contact_atlas.py",
   "command": [
-    "/Users/mikesh/vcs/code/tcren/.venv/bin/python",
+    ".venv/bin/python",
     "scripts/build_imgt_contact_atlas.py",
     "--structures",
     "data/contact-observations-20261018-a/native.txt",
@@ -90,6 +90,7 @@
   "aligned_v": {
     "built": "2026-12-03",
     "builder": "scripts/build_imgt_aligned_v.py",
+    "builder_repository": "vdjmatch",
     "why": "the loop fields carry CDR1/CDR2/CDR2.5 only; the measured TRA-TRB contact pairs sit at FR1/FR2/FR3 positions, so the alpha:beta interface term needs the aligned residue at an arbitrary IMGT position",
     "source": "the same IMGT V-QUEST release this atlas is numbered on",
     "source_path": "tcren data/imgt/reference/IMGT_V-QUEST_reference_directory",
@@ -98,6 +99,7 @@
       "aligned_v": "derived (gapped V-QUEST nucleotide V-REGION translated by IMGT codon)"
     },
     "offset_rule": "the release's records do not all begin at IMGT position one, so the per-species-and-locus offset is read off the shipped vloops loop fields rather than assumed: human TRA 0, human TRB 0, mouse TRA +1, mouse TRB 0",
+    "framework_check": "On these V-QUEST inputs, tcren.imgtmap.anchor_offsets returns front/back shifts +1/+2 for 284 of 296 mouse TRA alleles. The shipped table uses +1 throughout and truncates before shifting. Its last column is padding for every mouse TRA allele. FR3 contacts therefore use the fixed loop frame. Replacing it with per-region numbering would change the score.",
     "validation": "reproduces 547 of the 553 shipped loop fields exactly; the six exceptions are mouse TRAV near-duplicates the release orders differently, and 40 mouse alleles in vloops are absent from this release",
     "alleles": {
       "human TRA": 130,

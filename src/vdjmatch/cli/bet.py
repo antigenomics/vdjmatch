@@ -37,7 +37,7 @@ def register(subparsers):
     p.add_argument('--vdjdb',required=True);p.add_argument('--control',required=True)
     p.add_argument('--pgen-mismatches',type=int,choices=[0,1],default=1,help='0 exact sequence or1 inclusive Hamming ball; prepared and fresh probabilities must agree. Use 1 unless you have a reason not to, and match the class to the radius the search accepts')
     p.add_argument('--pgen-features',help='validated durable control Pgen bank; missing query masses are freshly calculated')
-    p.add_argument('--model-source',choices=['isalgo','olga-legacy'],help='Reference-null Pgen model family; recorded and checked against prepared assets')
+    p.add_argument('--model-source',choices=['isalgo','olga-legacy'],help='Reference-null Pgen model family (default: human olga, mouse arda), checked against prepared assets')
     p.add_argument('--species',choices=['human','mouse'],default='human')
     p.add_argument('--locus',choices=['TRA','TRB','paired'],default='TRB')
     p.add_argument('--reference-population',choices=['all-valid','curated-benchmark'],default=None)
@@ -92,15 +92,17 @@ def main(a):
     from importlib.metadata import version
     import numpy as np
     import polars as pl
-    import seqtree._core as search_native
-    import vdjtools._core as pgen_native
+    from ..provenance import seqtree_native
+    search_native = seqtree_native()
+    from ..provenance import vdjtools_binary
     import vdjtools.io.convert as converter
     import vdjtools.model.io as model_io
     from .. import db,io
     from ..aggregate.candidates import PMHC
     from ..aggregate.bet import matched_enrichment
     from ..db.cache import file_digests, sha256
-    from ..evalue.mock_reference import control_events,compute_pgen,load_pgen_features,_pgen_model_identity,EVENT_SAMPLER
+    from ..reference import pgen_model_identity
+    from ..evalue.mock_reference import control_events, compute_pgen, load_pgen_features, EVENT_SAMPLER
     from ..io.airr import read_table
     from ..io.columns import _resolve
     from ..match.engine import VdjdbIndex
@@ -123,8 +125,8 @@ def main(a):
     suffixes=['summary.tsv','mocks.parquet','matching-audit.tsv','ingestion.tsv','manifest.json']
     if any(Path(str(prefix)+'.'+s).exists() for s in suffixes):raise FileExistsError('fresh output files must not exist')
     def identities():return {str(p):db.provenance(p) if p.is_dir() else sha256(p) for p in inputs}
-    source_files=[*Path(__file__).resolve().parents[1].rglob('*.py'),Path(search_native.__file__),Path(pgen_native.__file__),Path(converter.__file__),*Path(model_io.__file__).parent.rglob('*.py')]
-    before,source_before=identities(),file_digests(source_files);model_before=_pgen_model_identity(a.species,a.locus)
+    source_files=[*Path(__file__).resolve().parents[1].rglob('*.py'),Path(search_native.__file__),vdjtools_binary(),Path(converter.__file__),*Path(model_io.__file__).parent.rglob('*.py')]
+    before,source_before=identities(),file_digests(source_files);model_before=pgen_model_identity(a.species,a.locus)
     raw_control=read_table(inputs[1]);v_column=_resolve(raw_control).get('v')
     if v_column:raw_control=_single_v(raw_control,v_column,impute=False)
     controls=_single_v(control_events(raw_control,species=a.species,locus=a.locus),'v',impute=False);del raw_control
@@ -193,7 +195,7 @@ def main(a):
         del observations,measure
     summary=pl.concat(summaries);mocks=pl.concat(mock_tables);audit=pl.concat(audits)
     after,source_after=identities(),file_digests(source_files)
-    if before!=after or source_before!=source_after or model_before!=_pgen_model_identity(a.species,a.locus):
+    if before!=after or source_before!=source_after or model_before!=pgen_model_identity(a.species,a.locus):
         raise ValueError('raw, model or source/native changed during fresh repertoire enrichment')
     prefix.parent.mkdir(parents=True,exist_ok=True);tables={}
     for suffix,table in [('summary.tsv',summary),('mocks.parquet',mocks),('matching-audit.tsv',audit),('ingestion.tsv',pl.DataFrame(reports,infer_schema_length=None))]:

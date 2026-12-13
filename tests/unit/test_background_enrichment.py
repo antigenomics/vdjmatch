@@ -25,6 +25,8 @@ def test_gene_controls_keep_distinct_v_keys_and_report_unavailable(tmp_path):
     assert report['excluded_gene_rows']==2 and report['excluded_sequence_rows']==1
     assert report['source_rows']==6 and report['unique_keys']==2
     pl.DataFrame({'cdr3_aa':['CASSLGQAYEQYF'],'v_call':['TRBV19']}).write_csv(p,separator='\t')
+    assert raw_gene_background(p)[0].height == 1
+    pl.DataFrame({'cdr3_aa':['ASSLGQAYEQY'],'v_call':['TRBV19']}).write_csv(p,separator='\t')
     with pytest.raises(ValueError,match='junction_aa'):
         raw_gene_background(p)
 

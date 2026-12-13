@@ -10,8 +10,13 @@ Matching and count units
 
 The four established comparison families are unit, V-unit, weighted and
 V-weighted. They cross unit/weighted edit-bounded search with absence/presence
-of hard V equality. Their NED score also retains the existing soft V weight
-when hard equality is disabled. The implementation is owned by
+of hard V equality. Soft V weighting is independent of the
+``--match-v`` gene filter. By default ``--soft-v`` multiplies marginal hit
+weights by :math:`\exp[-G D_V/(26 T)]`, where :math:`D_V` sums aligned
+BLOSUM62 Gram penalties across CDR1, CDR2 and HV4. The ceiling :math:`G`
+and temperature :math:`T` are 1453 and 400 for indexed VDJAM, or one
+each for unit edits. Unavailable comparisons receive weight one. Use
+``--no-soft-v`` to disable this factor. The implementation is owned by
 ``Annotator.graded_candidates`` and the shared candidate reducer. The M3
 count adapter reuses the existing repertoire-indexed native batch and shared
 gene normalization, omitting NED rankings and per-mock Annotator construction.

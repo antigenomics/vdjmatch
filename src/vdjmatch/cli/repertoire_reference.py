@@ -87,7 +87,8 @@ def main(a):
     from .. import db,io
     from ..aggregate.candidates import PMHC
     from ..aggregate.bet import reference_enrichment
-    from ..evalue.mock_reference import compute_pgen,load_pgen_features,_pgen_model_identity
+    from ..reference import pgen_model_identity
+    from ..evalue.mock_reference import compute_pgen, load_pgen_features
     from ..io.airr import read_table
     from ..runner.annotation import _validate_output_paths
     from .bet import _repertoire_strata
@@ -122,12 +123,13 @@ def main(a):
     if any(Path(str(prefix)+'.'+s).exists() for s in suffixes):raise FileExistsError('fresh output files must not exist')
     from ..db.cache import file_digests, sha256
     def identities():return {str(p):db.provenance(p) if p.is_dir() else sha256(p) for p in inputs}
-    import seqtree._core as seq_native
-    import vdjtools._core as pgen_native
+    from ..provenance import seqtree_native
+    seq_native = seqtree_native()
+    from ..provenance import vdjtools_binary
     import vdjtools.sc.pair as pair_support
-    source_files=[*Path(__file__).resolve().parents[1].rglob('*.py'),Path(seq_native.__file__),Path(pgen_native.__file__),Path(pair_support.__file__)]
+    source_files=[*Path(__file__).resolve().parents[1].rglob('*.py'),Path(seq_native.__file__),vdjtools_binary(),Path(pair_support.__file__)]
     before,source_before=identities(),file_digests(source_files)
-    models={locus:_pgen_model_identity(a.species,locus,source=a.model_source) for locus in loci}
+    models={locus:pgen_model_identity(a.species,locus,source=a.model_source) for locus in loci}
     reference=db.load(inputs[1],species=VDJDB_SPECIES[a.species])
     valid=pl.col('cdr3').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$').fill_null(False)&pl.col('gene').is_in(loci)
     population=a.reference_population
@@ -197,7 +199,7 @@ def main(a):
         if a.significance in ('nominal','both'):
             summary=summary.with_columns(((pl.col('p_'+endpoint)<a.nominal_alpha)&(pl.col('excess_'+endpoint)>0)).alias('significant_nominal'+suffix))
     after,source_after=identities(),file_digests(source_files)
-    if before!=after or source_before!=source_after or models!={locus:_pgen_model_identity(a.species,locus,source=a.model_source) for locus in loci}:
+    if before!=after or source_before!=source_after or models!={locus:pgen_model_identity(a.species,locus,source=a.model_source) for locus in loci}:
         raise ValueError('raw inputs, model or software changed during the run')
     prefix.parent.mkdir(parents=True,exist_ok=True);outputs={}
     for suffix,table in [('summary.tsv',summary),('mocks.parquet',pl.concat(mocks)),('hits.tsv',pl.concat(hits)),('reference-audit.tsv',pl.concat(audits))]:

@@ -61,9 +61,32 @@ def test_cli_help_uses_only_package_names(capsys):
     assert stopped.value.code == 0
     root_help=capsys.readouterr().out
     assert pattern.search(root_help) is None
-    commands=re.search(r'\{([^{}]+)\}',root_help).group(1).split(',')
+    from vdjmatch.cli.__main__ import subcommands
+    primary, extra = root_help.split("Additional tools, calibration and manuscript replay:")
+    assert all(f"    {verb} " in primary for verb in ("update", "annotate", "score", "dist", "match", "cluster"))
+    assert "mouse-paired-rank" in extra
+    commands = subcommands()
     for command in commands:
         with pytest.raises(SystemExit) as stopped:
             main([command, '--help'])
         assert stopped.value.code == 0
         assert pattern.search(capsys.readouterr().out) is None
+
+
+def test_library_uses_public_sibling_imports_and_has_no_cli_dependency():
+    import ast
+
+    package = ROOT / "src/vdjmatch"
+    for path in package.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.ImportFrom):
+                names = [(node.module or "") + "." + alias.name for alias in node.names]
+            elif isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            else:
+                continue
+            for name in names:
+                if name.split(".")[0] in {"vdjtools", "seqtree", "arda"}:
+                    assert "._" not in name, (path, name)
+                if "cli" not in path.relative_to(package).parts:
+                    assert not re.match(r"^\.*(?:vdjmatch\.)?cli(?:\.|$)", name), (path, name)

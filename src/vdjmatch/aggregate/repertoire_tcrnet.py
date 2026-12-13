@@ -8,6 +8,7 @@ from ..io.columns import _integer_count
 class TcrnetMatcher:
     """Own fixed background indexes and a once-filtered reference for a fresh cohort.
 
+    After TCRnet filtering, the edit-ball search supplies matches.
     TCRnet uses its existing unique-junction, locus-specific control test. Reference
     filtering families are individual pMHC/locus populations; sample families are
     individual sample/locus populations. Gene variants and pairing are restored
@@ -17,13 +18,14 @@ class TcrnetMatcher:
                  scope='3,1,1,3',match_v=False,threads=1):
         from seqtree import Index
         from ..api import Annotator
-        from ..db.schema import normalize
+        from ..db.schema import normalize, require_reference_anchors
         from ..match.scope import parse_scope
         if not math.isfinite(filter_fdr) or not 0<filter_fdr<1 or type(threads) is not int or threads<1:
             raise ValueError('finite filter FDR in (0,1) and positive threads required')
         parse_scope(scope)
         self.species,self.filter_fdr,self.threads=species,filter_fdr,threads
         self.scope,self.match_v=scope,match_v
+        require_reference_anchors(reference)
         reference=normalize(reference).filter(pl.col('reference_valid'))
         if not reference.height:raise ValueError('nonempty curated reference required')
         from ..evalue.control import _organism

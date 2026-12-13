@@ -13,7 +13,7 @@ def register(subparsers):
     p.add_argument('--species', default='HomoSapiens')
     p.add_argument('--locus', choices=['TRA', 'TRB', 'paired'], required=True)
     p.add_argument('--scorer', choices=['original', 'stem4'], default='original',
-                   help='original uses VDJAM; the historical stem4 kernel uses BLOSUM62')
+                   help='original uses Annotator edit-ball search; the historical stem4 kernel uses BLOSUM62')
     p.add_argument('--reference-population', choices=['all-valid', 'curated-benchmark'], default='curated-benchmark')
     p.add_argument('--kernel-scorer', choices=['v-bounded', 'count-enrichment'], default='v-bounded')
     p.add_argument('--control', help='matching raw repertoire; human TRB has a bundled input')
@@ -78,7 +78,7 @@ def main(args):
     if args.scorer == 'stem4':
         return _stem4(args, reference, valid, support, eligible, benchmark, raw, keys, started)
     ann = Annotator.from_frame(valid)
-    _, q = _prepare(raw)
+    _, q = _prepare(raw.rename({"cdr3": "junction_aa"}))
     control, control_provenance = raw_background(args.locus, args.species, args.control)
     exclusions = raw.select('query_id', 'epitope') if args.leave_epitope_out else None
     params = search_params(args.scope, matrix=load_vdjam(), gap_open=DEFAULT_SCALE, gap_extend=DEFAULT_SCALE)
@@ -149,15 +149,15 @@ def _stem4(args, reference, valid, support, eligible, benchmark, raw, keys, star
     matrix_scale = context['distance_units'][0]
     radius = 22.5 * matrix_scale
     model = context['model']
-    raw = raw.with_columns(impute_reference_v_alleles(raw['v'], model, locus=args.locus)[1])
+    raw = raw.with_columns(impute_reference_v_alleles(raw['v'], model, locus=args.locus, junctions=raw['cdr3'], species=species)[1])
     allowed = [v for v, m in model.items() if m['locus'] == args.locus]
     def prepare(frame):
-        alleles, imputed = impute_reference_v_alleles(frame['v'], model, locus=args.locus)
+        alleles, imputed = impute_reference_v_alleles(frame['v'], model, locus=args.locus, junctions=frame['cdr3'], species=species)
         return frame.with_columns(alleles.alias('_allele'), imputed).with_columns(
             pl.when(pl.col('v_geometry_imputed')).then(pl.struct('v').struct.json_encode())
                 .otherwise(pl.col('_allele')).alias('_v_key')).filter(
             pl.col('_allele').is_in(allowed) & (pl.col('cdr3').str.len_chars() >= 8))
-    _, q = _prepare(raw)
+    _, q = _prepare(raw.rename({"cdr3": "junction_aa"}))
     q = prepare(q)
     search_keys = ['cdr3', '_allele', '_v_key']
     query_keys = search_keys.copy()
@@ -208,7 +208,8 @@ def _stem4(args, reference, valid, support, eligible, benchmark, raw, keys, star
     from ..evalue import kernel
     from ..match import geometry as geometry_module
     import seqtree.gapblock as native_wrapper
-    import seqtree._core as native_core
+    from ..provenance import seqtree_native
+    native_core = seqtree_native()
     source_hashes = {name: hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
         for name, module in [('kernel', kernel), ('geometry', geometry_module), ('seqtree_python', native_wrapper), ('seqtree_native', native_core)]}
     source_hashes['reference_calls'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
@@ -223,7 +224,7 @@ def _stem4(args, reference, valid, support, eligible, benchmark, raw, keys, star
         available_queries=q.height, geometry=geometry | {'radius':radius, 'kernel_scale':radius, 'cutoffs':ladder_cutoffs(matrix_scale),
             'cross_v':None if args.kernel_scorer=='count-enrichment' else .25, 'floor':.01, 'scorer':args.kernel_scorer, 'matrix_scale':matrix_scale},
         v_geometry_imputed_reference_keys=int(r['v_geometry_imputed'].sum()),
-        missing_v_policy='fixed first complete co-locus template; original V keys retained with geometry imputation flags',
+        missing_v_policy='flagged same-gene or ARDA junction fallback when available; original V keys retained with geometry imputation flags',
         selection='maximum restriction per peptide, then maximum peptide; exact score ties remain ambiguous',
         reference_population=args.reference_population,
         target_support_rule='valid source records per species/locus/peptide before exclusion; MHC pooled only for eligibility',
@@ -265,13 +266,13 @@ def _stem4_paired(args,reference,valid,started):
     species={'HomoSapiens':'human','MusMusculus':'mouse'}[args.species]
     context=precompute_v_loop_distances(species=species,matrix=STEM4_GEOMETRY['matrix']);model=context['model']
     for name, locus in [('alpha', 'TRA'), ('beta', 'TRB')]:
-        raw=raw.with_columns(impute_reference_v_alleles(raw['v_'+name], model, locus=locus)[1].alias('v_geometry_imputed_'+name))
+        raw=raw.with_columns(impute_reference_v_alleles(raw['v_'+name], model, locus=locus, junctions=raw[name], species=species)[1].alias('v_geometry_imputed_'+name))
     matrix_scale=context['distance_units'][0]
     radius=22.5*matrix_scale
     geometry = dict(STEM4_GEOMETRY, species=species, threads=args.threads,
                     exclude_exact=args.exact_policy == 'exclude')
     def resolve(frame,seq,v,locus,allele):
-        alleles, imputed = impute_reference_v_alleles(frame[v], model, locus=locus)
+        alleles, imputed = impute_reference_v_alleles(frame[v], model, locus=locus, junctions=frame[seq], species=species)
         flag = 'v_geometry_imputed_'+('alpha' if locus=='TRA' else 'beta')
         return frame.with_columns(alleles.alias(allele), imputed.alias(flag)).with_columns(
             pl.when(pl.col(flag)).then(pl.struct(pl.col(v).alias('v')).struct.json_encode())
@@ -329,7 +330,8 @@ def _stem4_paired(args,reference,valid,started):
     from ..evalue import kernel
     from ..match import geometry as geometry_module
     import seqtree.gapblock as wrapper
-    import seqtree._core as native
+    from ..provenance import seqtree_native
+    native = seqtree_native()
     sources={name:hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
         for name,module in [('kernel',kernel),('seqtree_python',wrapper),('seqtree_native',native)]}
     sources['geometry'] = geometry_module.geometry_source_sha256()
@@ -344,7 +346,7 @@ def _stem4_paired(args,reference,valid,started):
         excluded_reference_records=reference.height-valid.height,query_pairs=raw.height,axis_populations=axis_counts,
         eligible_benchmark_peptides=eligible.height,genuine_reference_pairs=pairs.height,
         native_population_batches=sum(x['reference_keys']>0 and x['available_queries']>0 for x in axis_counts.values()),
-        missing_v_policy='fixed first complete co-locus template; original V keys retained with geometry imputation flags',
+        missing_v_policy='flagged same-gene or ARDA junction fallback when available; original V keys retained with geometry imputation flags',
         geometry=geometry|dict(radius=radius,kernel_scale=radius,cutoffs=ladder_cutoffs(matrix_scale),cross_v=None if args.kernel_scorer=='count-enrichment' else .25,floor=.01,
             scorer=args.kernel_scorer,matrix_scale=matrix_scale),reference_population=args.reference_population,
         selection='maximum restriction per peptide, then maximum peptide; exact score ties remain ambiguous',

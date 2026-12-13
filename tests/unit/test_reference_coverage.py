@@ -171,7 +171,7 @@ def test_sw_knee_keeps_raw_keys_and_imputes_missing_loop_templates(monkeypatch):
     from vdjmatch.aggregate.reference_coverage import sw_knee, reference_graph
     from vdjmatch.match import geometry
     records = pl.DataFrame({'cdr3': ['CASSLAAAF', 'CASSLAAAAF', 'CAGGGGGGF', 'CASSLAAAF', 'CASSLAAAF'],
-        'v': ['TRBV1', 'TRBV1', 'TRBV1', 'TRBV1', 'TRBV999'],
+        'v': ['TRBV1', 'TRBV1', 'TRBV1', 'TRBV1', 'TRBV1*99'],
         'j': ['TRBJ1-1']*5, 'group_id': [0, 0, 0, 1, 0]})
     captured = []
     def knee(values):
@@ -190,7 +190,7 @@ def test_sw_knee_keeps_raw_keys_and_imputes_missing_loop_templates(monkeypatch):
     nodes, edges = reference_graph(records, geometry='sw', radius=radius, species='human', locus='TRB')
     missing = nodes.filter(~pl.col('geometry_available'))
     assert missing.is_empty()
-    assert nodes.filter(pl.col('v_geometry_imputed'))['v'].to_list() == ['TRBV999']
+    assert nodes.filter(pl.col('v_geometry_imputed'))['v'].to_list() == ['TRBV1*99']
     assert nodes['occurrences'].sum() == records.height
     assert not edges.filter(pl.col('a').is_in(missing['node'].implode()) | pl.col('b').is_in(missing['node'].implode())).height
 
@@ -244,7 +244,7 @@ def test_native_bootstrap_coverage_matches_owning_python_curve():
 def test_combined_uses_persisted_control_reductions_without_rebuilding(tmp_path, monkeypatch):
     from vdjmatch.cli.__main__ import main
     import vdjmatch.evalue.mock_reference as mocks
-    from vdjmatch.cli import combined
+    from vdjmatch.io import control as control_reader
     seqs=['CASSLAAAF','CASSLAAAAF','CAGGGGGGF']
     reference,control,prefix,loaded=(tmp_path/p for p in ('ref.tsv','control.tsv','fresh','loaded'))
     pl.DataFrame({'cdr3':seqs,'v':['TRBV1']*3,'j':['TRBJ1-1']*3,
@@ -259,7 +259,7 @@ def test_combined_uses_persisted_control_reductions_without_rebuilding(tmp_path,
     model=tmp_path/'control-model'
     assert main(['prepare-control','--control',str(control),'--species','human','--locus','TRB',
         '--output-dir',str(model)])==0
-    monkeypatch.setattr(combined,'_raw_control',lambda *_:(_ for _ in ()).throw(AssertionError('raw control rebuilt')))
+    monkeypatch.setattr(control_reader,'_raw_control',lambda *_:(_ for _ in ()).throw(AssertionError('raw control rebuilt')))
     assert main(args+['--control-model',str(model),'--output-prefix',str(loaded)])==0
     for suffix in ('.motifs.tsv','.genes.tsv','.information.tsv','.structures.tsv',
                    '.levenshtein.coverage.tsv','.levenshtein.communities.tsv'):

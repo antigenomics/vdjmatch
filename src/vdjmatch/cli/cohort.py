@@ -63,7 +63,7 @@ def run(args):
     # The V-loop table is the model the reference keys are resolved against; it is a
     # downloaded immutable input, not a computed one.
     model = load_v_loops(args.species)
-    rows, _ = _reference_keys(raw, model, args.locus)
+    rows, _ = _reference_keys(raw, model, args.locus, species=args.species)
     # The single-chain path keeps the catalogue's dotted column names; the paired builder
     # renames them. One mapping, applied once, so the rest of this verb reads one spelling.
     spelling = {"antigen.epitope": "epitope", "mhc.a": "mhc_a",

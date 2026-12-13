@@ -32,8 +32,9 @@ def main(a):
     from ..precursor.model import bundled_model_path
     import time
     from importlib.metadata import version
-    import seqtree._core as seqtree_native
-    from vdjtools import _core as pgen_native
+    from ..provenance import seqtree_native
+    search_native = seqtree_native()
+    from ..provenance import vdjtools_binary
     from seqtree import Index
     from .. import db
     from ..db.cache import sha256
@@ -241,8 +242,8 @@ def main(a):
             pl.lit(version('vdjtools')).alias('vdjtools_version'),
             pl.lit(version('seqtree')).alias('seqtree_version'),
             pl.lit(version('vdjmatch')).alias('vdjmatch_version'),
-            pl.lit(sha256(Path(seqtree_native.__file__))).alias('seqtree_native_sha256'),
-            pl.lit(sha256(Path(pgen_native.__file__))).alias('pgen_native_sha256'),
+            pl.lit(sha256(Path(search_native.__file__))).alias('seqtree_native_sha256'),
+            pl.lit(sha256(vdjtools_binary())).alias('pgen_native_sha256'),
             pl.lit('post-search hit count and preflight sparse-join checks; native hit allocation is not bounded').alias('allocation_guard'))
     prefix.parent.mkdir(parents=True, exist_ok=True)
     _flat_table(query.rename({'_database_row': 'database_input_row'})).write_csv(str(prefix) + '.database.tsv', separator='\t')

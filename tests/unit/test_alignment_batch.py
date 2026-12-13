@@ -4,7 +4,7 @@ from math import inf
 import numpy as np
 import pytest
 
-from vdjmatch.match import alignment_distance, junction_distance_matrix, regional_distance
+from vdjmatch.match.alignment import alignment_distance, junction_distance_matrix, regional_distance
 
 
 @pytest.mark.parametrize("method,gap", [("hamming", None), ("levenshtein", float)])

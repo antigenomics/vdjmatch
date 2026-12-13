@@ -75,6 +75,7 @@ class Params:
     species: str = "HomoSapiens"  # species filter
     locus: str | None = None  # single-chain reference selector and missing query-locus hint
     threads: int = 0  # automatic native budget, using allocated physical cores
+    soft_v: bool = True  # aligned V-loop weighting in edit search
 
     def validate(self) -> None:
         """Reject invalid numerical budgets and configuration types."""
@@ -85,7 +86,7 @@ class Params:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ValueError(f"{name} must be a nonnegative integer")
-        for name in ("match_v", "match_j", "evalue", "align"):
+        for name in ("match_v", "match_j", "evalue", "align", "soft_v"):
             if not isinstance(getattr(self, name), bool):
                 raise ValueError(f"{name} must be boolean")
         if self.matrix not in {"vdjam", "none"}:

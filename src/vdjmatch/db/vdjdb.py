@@ -615,6 +615,7 @@ def load(
     gene: str | None = None,
     mhc_class: str | None = None,
     epitope: str | list[str] | None = None,
+    antigen_species: str | list[str] | None = None,
     mhc_a: str | list[str] | None = None,
     mhc_b: str | list[str] | None = None,
     mhc_match: str = "exact",
@@ -679,14 +680,15 @@ def load(
         raw = _load_directory(path.parent, asset)
     else:
         raw = _read_table(path)
+        schema.require_reference_anchors(raw)
     df = schema.normalize(raw)
     return _select_reference(df, species=species, gene=gene, mhc_class=mhc_class,
-        epitope=epitope, mhc_a=mhc_a, mhc_b=mhc_b, mhc_match=mhc_match,
+        epitope=epitope, antigen_species=antigen_species, mhc_a=mhc_a, mhc_b=mhc_b, mhc_match=mhc_match,
         reference_id=reference_id, exclude_reference_ids=exclude_reference_ids,
         evidence_type=evidence_type, min_score=min_score, paired_only=paired_only)
 
 
-def _select_reference(df, *, species=None, gene=None, mhc_class=None, epitope=None,
+def _select_reference(df, *, species=None, gene=None, mhc_class=None, epitope=None, antigen_species=None,
                       mhc_a=None, mhc_b=None, mhc_match="exact", reference_id=None,
                       exclude_reference_ids=None, evidence_type=None, min_score=0,
                       paired_only=False):
@@ -695,6 +697,7 @@ def _select_reference(df, *, species=None, gene=None, mhc_class=None, epitope=No
         raise ValueError("mhc_match must be exact or compatible")
     selectors = [
         ("epitope", epitope),
+        ("antigen_species", antigen_species),
         ("mhc_a", mhc_a),
         ("mhc_b", mhc_b),
         ("reference_id", reference_id),
@@ -709,6 +712,8 @@ def _select_reference(df, *, species=None, gene=None, mhc_class=None, epitope=No
             not isinstance(value, str) for value in values
         ):
             raise ValueError(f"{name} must be a string or list of strings")
+        if name == "epitope" and "label" not in df.columns:
+            values = [value.strip().upper() for value in values]
         if name in {"mhc_a", "mhc_b"} and mhc_match == "compatible":
             df = df.filter(pl.any_horizontal(*(schema.mhc_compatible(name, v) for v in values)) if values else pl.lit(False))
         elif name == "exclude_reference_ids":
@@ -740,7 +745,9 @@ def _select_reference(df, *, species=None, gene=None, mhc_class=None, epitope=No
             raise ValueError(
                 "reference has no receptor species; omit species filter or supply a species-annotated reference"
             )
-        df = df.filter(pl.col("species") == species)
+        from ..reference import catalogue_organism, catalogue_species
+
+        df = catalogue_species(df).filter(pl.col("species") == catalogue_organism(species))
     if gene is not None:
         df = df.filter(pl.col("gene") == gene)
     if mhc_class is not None:

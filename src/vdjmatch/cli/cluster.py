@@ -103,12 +103,17 @@ def main(args):
     population = pl.read_csv(args.population, separator="\t", infer_schema_length=None)
     if args.id_col not in population.columns:
         raise ValueError(f"{args.id_col} absent from the population")
+    if population[args.id_col].null_count() or population[args.id_col].n_unique() != population.height:
+        raise ValueError("population receptor IDs must be unique and non-null")
+    from ..io.columns import junction_column
+    if args.geometry == "length-normalised" or args.pgen_features is not None:
+        junction = junction_column(population, args.junction_col)
     order = {key: i for i, key in enumerate(population[args.id_col].to_list())}
     count = population.height
 
     edges = (pl.read_csv(args.edges, separator="\t", infer_schema_length=None)
                .filter(pl.col("query") != pl.col("reference")))
-    missing = set(edges["query"].to_list()) - set(order)
+    missing = (set(edges["query"]) | set(edges["reference"])) - set(order)
     if missing:
         raise ValueError(f"{len(missing)} edge endpoints are not in the population")
 
@@ -131,7 +136,7 @@ def main(args):
     # the censoring check and DBSCAN itself all speak the same units.
     cap = args.search_radius
     if args.geometry == "length-normalised":
-        columns = [args.junction_col] + ([args.alpha_junction_col]
+        columns = [junction] + ([junction_column(population, args.alpha_junction_col)]
                                          if args.alpha_junction_col else [])
         for column in columns:
             if column not in population.columns:
@@ -220,12 +225,12 @@ def main(args):
         cluster=pl.Series("cluster", np.where(clustered, labels, NOISE)))
     if args.pgen_features is not None:
         from ..cluster.density import cluster_enrichment, neighbourhood_enrichment
-        if args.junction_col not in population.columns:
+        if junction not in population.columns:
             raise ValueError(f"--pgen-features needs {args.junction_col} in --population "
                              "to join the prepared masses; name it with --junction-col")
         features = (pl.read_parquet(args.pgen_features).select("junction_aa", "pgen")
                       .unique(subset="junction_aa"))
-        mass = (population.select(pl.col(args.junction_col).alias("junction_aa"))
+        mass = (population.select(pl.col(junction).alias("junction_aa"))
                           .join(features, on="junction_aa", how="left")["pgen"].to_numpy())
         enrichment = neighbourhood_enrichment(distances, eps, mass)
         table = table.with_columns(

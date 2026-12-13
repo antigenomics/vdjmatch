@@ -2,7 +2,8 @@
 
 ``vdjam.txt`` is a 20x20 amino-acid *similarity* table (log-odds; higher = more interchangeable
 without changing specificity). Native similarity scores retain the scaled source entries.
-Search and geometry share the integer cost grid, including the cysteine and padding ceiling.
+The edit index and integer replay use rounded penalties. Specificity scoring retains
+the original precision and uses a separate BLOSUM62 table for germline positions.
 """
 from __future__ import annotations
 
@@ -265,7 +266,7 @@ def _substitution_costs(alphabet='full', matrix='vdjam'):
     """Original costs or their ordered IMGT-class compatibility projection.
 
     Keep raw sequence encodings: zero class cost does not imply raw identity.
-    The same matrix supplies CDR3, V loops, gaps and radius/bin units.
+    Integer replay geometries use this table for junctions, V loops and gap units.
     """
     import numpy as np
 
@@ -311,12 +312,26 @@ def _substitution_costs(alphabet='full', matrix='vdjam'):
     return result
 
 
-def distance_units(costs=None):
-    """Maximum cost and integer quantum of the shared CDR3/V-loop matrix.
+def germline_costs(ceiling: float) -> np.ndarray:
+    """Scale BLOSUM62 Gram penalties to the requested maximum among real residues.
 
-    Radius and bin factors use this common distance unit. It is the table's largest
-    substitution -- every cysteine exchange, which VDJAM puts at 1,453 -- and the
-    ordinary CDR3 gap cost is three such units.
+    Templated V positions retain BLOSUM62's cysteine exchanges. The special
+    cysteine ceiling and junction prior belong to the rearranged junction.
+    """
+    import numpy as np
+
+    if not np.isfinite(ceiling) or ceiling <= 0:
+        raise ValueError("the germline substitution ceiling must be finite and positive")
+    costs = _substitution_costs(matrix="blosum62")
+    canonical = [amino_acids().index(a) for a in STANDARD_RESIDUES]
+    return costs * (ceiling / costs[np.ix_(canonical, canonical)].max())
+
+
+def distance_units(costs=None):
+    """Maximum cost and integer quantum of an integer substitution matrix.
+
+    Integer VDJAM has a cysteine ceiling of 1,453. Annotation uses float64
+    penalties and divides by the unrounded ceiling / 4 for reporting.
     """
     import numpy as np
 

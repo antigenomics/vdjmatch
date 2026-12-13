@@ -91,7 +91,8 @@ def main(a):
     from importlib.metadata import version
     import polars as pl
     from seqtree import Index
-    import seqtree._core as native
+    from ..provenance import seqtree_native
+    native = seqtree_native()
     from .. import db
     from ..db.cache import sha256
     from ..evalue.control import _organism

@@ -58,7 +58,7 @@ def test_pair_source_eligibility_truth_and_physical_fold_oracle(tmp_path,exact,p
     r=db.load(tmp_path/'ref.tsv',species='HomoSapiens').filter(pl.col('reference_valid'))
     context=precompute_v_loop_distances(matrix='blosum62')
     def resolve(frame,seq,v,locus,column):
-        return frame.with_columns(impute_reference_v_alleles(frame[v],context['model'],locus=locus)[0].alias(column)).filter(
+        return frame.with_columns(impute_reference_v_alleles(frame[v],context['model'],locus=locus,junctions=frame[seq])[0].alias(column)).filter(
             pl.col(column).is_not_null() & pl.col(seq).str.len_chars().ge(8))
     # Physical removal is independent of native withholding memberships.
     for row in calls.iter_rows(named=True):

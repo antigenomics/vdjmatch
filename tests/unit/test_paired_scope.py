@@ -167,3 +167,17 @@ def test_paired_scope_capability_fails_before_control_search(monkeypatch):
     monkeypatch.setattr(Index,'edit_histogram_batch',lambda *a,**k:pytest.fail('controls searched before capability check'))
     with pytest.raises(RuntimeError,match='skip_empty'):
         ann.paired_scope_candidates(queries(),ball=True,control=controls(False))
+
+
+def test_paired_scope_uses_wide_airr_columns_for_search_and_restoration():
+    ann = Annotator.from_frame(reference())
+    raw = queries()
+    wide = raw.rename({field + side: out + "_" + lane
+                       for field, out in (("cdr3", "junction_aa"), ("v", "v_call"), ("j", "j_call"))
+                       for side, lane in (("a", "alpha"), ("b", "beta"))})
+    expected, expected_queries = ann.paired_scope_candidates(raw)
+    actual, prepared = ann.paired_scope_candidates(wide)
+    for axis in expected:
+        assert_frame_equal(actual[axis], expected[axis])
+    for q, wanted in zip(prepared, expected_queries):
+        assert_frame_equal(q, wanted)

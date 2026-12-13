@@ -1,4 +1,4 @@
-"""Research codon substitution costs from observed, annotated nucleotide junctions.
+"""Pair-relative codon substitution costs from observed, annotated nucleotide junctions.
 
 The fitted law gives a sense codon's frequency at a specified triplet of
 nucleotide origins and preceding coding base. Its reversible Markov coupling

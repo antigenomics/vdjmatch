@@ -31,7 +31,10 @@ Run
 Read the output
 ~~~~~~~~~~~~~~~
 
-``single.selection.tsv`` contains one row per input receptor. Selected columns
+``single.selection.tsv`` reports one row per winning peptide–MHC. A unique winner
+has ``ranked_evidence``. Ties produce one ``ambiguous`` row per tied target.
+Higher scores indicate stronger evidence. Read ``selected_mhc_a``,
+``selected_mhc_b`` and ``selected_mhc_class`` together with the peptide. Selected columns
 from the verified example are shown below; the full table preserves input IDs.
 
 .. list-table:: Single-chain result
@@ -43,11 +46,11 @@ from the verified example are shown below; the full table preserves input IDs.
      - selection_status
    * - q1
      - DEMO_A
-     - 0.01875
+     - 1.585
      - ranked_evidence
    * - q2
      - DEMO_A
-     - 0.01875
+     - 1.585
      - ranked_evidence
 
 Both receptors rank the synthetic label DEMO_A first. These scores rank
@@ -85,7 +88,7 @@ Read the output
      - selection_status
    * - pair1
      - DEMO_A
-     - −0.45
+     - 1.585
      - ranked_evidence
    * - pair2
      - unavailable
@@ -109,12 +112,16 @@ Parameters that change the question
      - Fix the reference used for all comparisons. Omit to use the release pinned by the installed version.
    * - ``--locus TRA|TRB|paired``
      - Choose the receptor population; automatic routing is the default.
-   * - ``--epitope LLWNGPMAV``
-     - Restrict candidate evidence to the requested peptide.
-   * - ``--mhc-a 'HLA-A*02' --mhc-match compatible``
-     - Restrict to compatible HLA-A*02 annotations at the supplied resolution.
    * - ``--exclude-exact``
      - Remove exact query evidence for a benchmark. Ordinary annotation keeps it.
+   * - ``--epitope DEMO_A``
+     - Restrict candidates and competing references. With one peptide there is no other-peptide background.
+   * - ``--mhc-a 'HLA-A*02' --mhc-match compatible``
+     - Include compatible class I heavy chains. HLA-B and HLA-C also belong in ``--mhc-a``. The default compares exact MHC fields.
+   * - ``--mhc-b 'HLA-DRB1*04' --mhc-match compatible``
+     - Select a class II beta chain. Supply both ``--mhc-a`` and ``--mhc-b`` for DQ or DP.
+   * - ``--antigen-species HomoSapiens``
+     - Select self-derived peptides for a human receptor reference labelled with that antigen species.
    * - ``--threads 4``
      - Use a budget of four CPU workers for the same score calculation.
 
@@ -131,8 +138,10 @@ Install and reproduce everything above
    sh examples/annotate.sh annotation-demo
 
 The script runs the supplied single-chain cohort and paired inputs from scratch.
-An invalid V gene in the second cohort file produces ``no_support`` rather than
-losing the row. For real data, start with these same commands and replace the
+The second cohort file contains an unknown V call. ARDA proposes three
+modelled candidates for that junction. Inspect ``resolved_v_b`` and
+``v_proposals_b`` in the query table before interpreting the result.
+For real data, replace the
 input and reference paths. See :doc:`explanation` for significance and
 :doc:`algorithms` for the scoring steps.
 
@@ -148,7 +157,7 @@ neighbours, the inverse-rank score compares the enclosed fractions of target
 and other-peptide keys, incorporates target proximity and averages over
 neighbourhood sizes. :doc:`score-formalism` defines the terms. The empirical
 E-value needs a matched null distribution of the winning score
-(:doc:`control-calibration`).
+(:ref:`cli-annotate`).
 
 To inspect every target score, run this example on the supplied synthetic
 queries and two-target reference. Use a fresh output directory.
@@ -196,6 +205,27 @@ positional weighting. The manifest records the three count-file digests.
        ``--locus TRB`` and ``--exclude-exact``. The hit mask preserves the fixed reference.
      - Read the top target and tie status for each construct. Compute recall
        within each measured class and macro recall across the three classes.
+
+With the prepared assay tables in ``queries/`` and a pinned ``reference.zip``,
+run the following commands in a fresh directory. These inputs are separate
+from the synthetic example. Keep the entire score matrix for each assay.
+
+.. code-block:: sh
+
+   for view in TRA TRB paired; do
+     vdjmatch score "queries/tcrvdb-$view.tsv" --species human --locus "$view" \
+       --vdjdb reference.zip --search-targets queries/tcrvdb-targets.tsv \
+       --output-dir "tcrvdb-$view"
+   done
+   for locus in TRA TRB; do
+     vdjmatch score "queries/nlv-$locus.tsv" --species human --locus "$locus" \
+       --vdjdb reference.zip \
+       --exclude-source-exact https://github.com/antigenomics/vdjdb-db/issues/252 \
+       --output-dir "nlv-$locus"
+   done
+   vdjmatch score queries/three-label-queries.tsv --species human --locus TRB \
+     --reference queries/three-label-reference.tsv --reference-format labels \
+     --exclude-exact --output-dir three-label
 
 Testing a repertoire for enrichment
 -----------------------------------

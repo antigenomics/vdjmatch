@@ -82,7 +82,7 @@ def test_graded_balls_equal_five_fixed_searches(monkeypatch):
 
 def test_weighted_radius_keeps_substitution_hidden_by_cheaper_wide_gap():
     from vdjmatch.match.scoring import load_vdjam
-    ann = Annotator.from_frame(pl.DataFrame({"gene": ["TRB"], "cdr3": ["AWA"], "epitope": ["E"]}))
+    ann = Annotator.from_frame(pl.DataFrame({"gene": ["TRB"], "junction_aa": ["AWA"], "epitope": ["E"]}))
     hits, c = ann.graded_candidates(["ACA"], matrix=load_vdjam(), return_hits=True)
     one = hits.filter(pl.col("radius") == 1)
     assert one.height == 1 and one["n_subs"][0] == 1
@@ -157,7 +157,7 @@ def test_weighted_control_histogram_equals_materialized_hit_oracle(exclude_exact
     from vdjmatch.match.scope import search_params
     from vdjmatch.match.scoring import load_vdjam
     from vdjmatch.aggregate.candidates import candidates as reduce_candidates
-    ann=Annotator.from_frame(pl.DataFrame({'gene':['TRB']*3,'cdr3':['ACA','AWA','AAA'],'epitope':['A','B','A']}))
+    ann=Annotator.from_frame(pl.DataFrame({'gene':['TRB']*3,'junction_aa':['ACA','AWA','AAA'],'epitope':['A','B','A']}))
     _,q=_prepare(['ACA','AWA'])
     sequences=['ACA','ACA','AWA','AAA','CCC']
     control=Index.build(sequences,'aa')
@@ -169,7 +169,7 @@ def test_weighted_control_histogram_equals_materialized_hit_oracle(exclude_exact
         rows=[(qid,h.n_subs+h.n_ins+h.n_dels) for qid,sequence,result in zip(q['query_id'],q['cdr3'],native) for h in result if not exclude_exact or sequences[h.ref_id]!=sequence]
         controls=pl.DataFrame(rows,schema={'query_id':q.schema['query_id'],'edits':pl.UInt32},orient='row')
         expected=reduce_candidates(hits,ann._index.records_for('TRB'),controls,control_size=len(control),score_scale=400.,exclude_exact=exclude_exact)
-        got=ann.candidates(q,scope=params,control=control,score_scale=400.,exclude_exact=exclude_exact)
+        got=ann.candidates(q.rename({"cdr3":"junction_aa"}),scope=params,control=control,score_scale=400.,exclude_exact=exclude_exact)
         assert_frame_equal(got,expected,check_exact=True)
 
 

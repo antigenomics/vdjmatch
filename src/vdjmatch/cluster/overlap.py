@@ -1,4 +1,4 @@
-"""Pairwise sample overlap via fuzzy CDR3 matching (ports the legacy ``cluster`` routine)."""
+"""Sample overlap using the public vdjtools junction-pair search."""
 from __future__ import annotations
 
 import polars as pl
@@ -6,7 +6,7 @@ import polars as pl
 
 def overlap(a: list[str], b: list[str] | None = None, scope: str = "1,0,0,1",
             matrix=None, threads: int = 0) -> pl.DataFrame:
-    """Fuzzy-matching pairs between two CDR3 sets (or within one if ``b`` is None).
+    """Fuzzy-matching pairs between two junction sets (or within one if ``b`` is None).
 
     Returns a long frame ``a_idx, a_cdr3, b_idx, b_cdr3, score, n_subs`` of all within-scope
     pairs. Within-set mode (``b is None``) drops the trivial self-pairs (i == j).

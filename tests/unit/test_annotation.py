@@ -23,6 +23,12 @@ def reference():
     )
 
 
+def test_frame_species_filter_resolves_both_spellings():
+    frame = reference().with_columns(species=pl.Series(["human", "mouse", "MusMusculus"]))
+    search = Annotator.from_frame(frame, species="mouse")
+    assert search.reference_report["searchable_rows"] == 2
+
+
 def test_same_junction_different_genes_preserves_queries():
     a = Annotator.from_frame(reference())
     q = pl.DataFrame(
@@ -479,3 +485,27 @@ def test_batched_epitope_removal_equals_physical_removal():
                 [raw['cdr3'][i]], scope=search_params('1'), control=ctrl)
             cols = ['epitope', 'n_reference', 'ned_score', 'n_competing_clonotypes', 'E', 'p_enrichment']
             assert actual.filter(pl.col('query_id') == i).select(cols).equals(expected.select(cols))
+
+
+def test_python_search_respects_file_column_precedence_and_anchors():
+    import pytest
+    from vdjmatch.api import _prepare
+    data = pl.DataFrame({"cdr3": ["ASS"], "junction_aa": ["CASSF"], "chain": ["alpha"],
+                         "v_call": ["TRAV1-1"], "v": ["UNKNOWN"], "duplicate_count": [3], "count": [7]})
+    _, q = _prepare(data)
+    assert q.select("cdr3", "locus", "v", "count").row(0) == ("CASSF", "TRA", "TRAV1-1", 3)
+    with pytest.raises(ValueError, match="anchors"):
+        _prepare(pl.DataFrame({"cdr3_alpha_aa": ["ASS"]}), "cdr3_alpha_aa", locus="TRA")
+    with pytest.raises(ValueError, match="anchors"):
+        Annotator.from_frame(pl.DataFrame({"gene": ["TRB"], "cdr3": ["ASS"], "epitope": ["E"]}))
+
+
+def test_declared_target_uses_reference_conventions():
+    from vdjmatch.aggregate.assayed_targets import assayed_targets
+
+    query = pl.DataFrame({"query_id": [1], "species": ["human"], "epitope": ["pep"],
+                          "mhc_a": ["A*02"], "mhc_b": ["B2M"], "mhc_class": ["MHC-I"]})
+    ref = query.with_columns(epitope=pl.lit("PEP"), mhc_class=pl.lit("MHCI"))
+    for frame, expected in ((ref, 1), (ref.with_columns(label=pl.lit("PEP")), 0)):
+        _, _, selected = next(assayed_targets(query.select("query_id"), query, frame, "human"))
+        assert selected.height == expected

@@ -24,7 +24,8 @@ def main(a):
     import time
     from importlib.metadata import version
     import polars as pl
-    import seqtree._core as native
+    from ..provenance import seqtree_native
+    native = seqtree_native()
     from .. import db
     from ..aggregate.fast_profiles import reference_profiles, joint_reference_profiles, PROFILE_RECIPE
     from ..db.cache import sha256

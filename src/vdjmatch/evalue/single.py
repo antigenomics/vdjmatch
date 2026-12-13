@@ -18,8 +18,9 @@ def query_evalues(target: Index, control: Index, queries: list[str], params: Sea
     """Per-query E-values → polars frame with columns ``query_cdr3, n_target, n_control, E,
     p_any, p_enrichment, rule_of_three`` (one row per input query, input order preserved).
 
-    ``exclude_exact=True`` punctures distance-0 (self/duplicate) hits on both sides — use when
-    queries may be members of the target/control (e.g. VDJdb-vs-VDJdb verification)."""
+    In this edit-ball diagnostic, ``exclude_exact=True`` excludes distance-zero
+    neighbours from both counts. Both indexes remain intact. Specificity scoring
+    applies its own hit-list filter before the neighbourhood reduction."""
     rows = evalues(target, control, queries, params, threads=threads, exclude_exact=exclude_exact)
     return pl.DataFrame({
         "query_cdr3": queries,

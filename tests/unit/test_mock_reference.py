@@ -345,7 +345,7 @@ def test_missing_control_genes_are_imputed_without_losing_source_events(tmp_path
     from vdjmatch.evalue.mock_reference import control_events
     raw=pl.DataFrame({'junction_aa':['CASSF']*3,'junction':['AAA','AAA','CCC'],'v_call':['TRBV19','TRBV19',None],'j_call':['TRBJ2-7',None,'TRBJ2-7'],'sample_id':['one']*3})
     original=raw.clone();events=control_events(raw)
-    from vdjmatch.cli.combined import _raw_control
+    from vdjmatch.io.control import _raw_control
     path=tmp_path/'partial-control.tsv';raw.write_csv(path,separator='\t')
     retained,report=_raw_control(path,retain_missing_genes=True)
     assert report['control_valid_rows']==3 and control_events(retained).equals(events)

@@ -3,12 +3,14 @@
 # contact pairs sit at FR1/FR2/FR3 positions (IMGT 1-10, 43-51, 69-72, 101, 103), so the
 # aligned residue at an arbitrary IMGT position has to come from the reference directly.
 # Input: IMGT V-QUEST reference directory, IMGT-gapped nucleotide V-REGION fasta.
-import hashlib, sys
+import csv
+import hashlib
+import sys
 from pathlib import Path
 
 REF = Path(sys.argv[1])
 OUT = Path(sys.argv[2])
-POSITIONS = 104  # through the conserved Cys104; the junction term takes over after it
+POSITIONS = 104  # fixed width on the loop-aligned frame, prior to locus shifting
 SPECIES = {"human": "Homo_sapiens", "mouse": "Mus_musculus"}
 CODONS = {}
 for b1 in "tcag":
@@ -63,11 +65,10 @@ table = {(s, l, a): aa for s, l, a, aa in rows}
 # The release's records do not all begin at IMGT position one: mouse TRAV carries one
 # leading position the numbering does not count. Rather than assume, read the offset off
 # our own aligned loop table, which is built on the same numbering the contact atlas uses.
-import csv
 #: First IMGT position of each aligned loop field. Widths are read off the table
 #: itself: mouse TRA carries a 29th aligned position, in CDR2.5.
 LOOP_STARTS = (("cdr1", 27), ("cdr2", 56), ("cdr25", 81))
-VLOOPS = Path(__file__).resolve().parents[2] / "src/vdjmatch/resources/vloops"
+VLOOPS = Path(__file__).resolve().parents[1] / "src/vdjmatch/resources/vloops"
 shift = {}
 for species in SPECIES:
     want = {}

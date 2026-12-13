@@ -80,7 +80,7 @@ def main(argv=None):
         "--threads", str(args.threads),'--junction-ends','trim3','--radius-factor','22.5',
         '--position-weighting','uniform','--neighbour-weighting','kernel','--kernel-scorer','v-bounded','--background','vdjdb-other']
     commands={name:base+['--stem-depth',str(depth),'--distance-matrix',matrix,'--output-prefix',str(args.output/name)]
-        for name,depth,matrix in [('gapblock',0,'clipped'),('stem4',4,'blosum62')]}
+        for name,depth,matrix in [('gapblock',0,'vdjam'),('stem4',4,'blosum62')]}
     commands['original']=[sys.executable,'-m','vdjmatch.cli','historical-density',str(args.output/'queries.tsv'),
         '--vdjdb',str(args.reference),'--locus','TRB','--targets-from-sample','--reference-population','curated-benchmark',
         '--germline-background',str(args.germline_background),'--likelihood-score','--threads',str(args.threads),

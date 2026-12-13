@@ -1,4 +1,6 @@
-"""V-gene similarity from germline antigen-contacting loops (CDR1 + CDR2).
+"""Soft-V search uses BLOSUM62 on aligned CDR1, CDR2 and HV4.
+
+Historical replay uses the following CDR1 + CDR2 baseline.
 
 A V-gene match is itself a strong specificity prior (same-V CDR3 neighbours share an epitope far more
 often than cross-V ones; see ``bench/vgene_strat.py`` (removed; in git history)). To extend that prior to germline-similar genes
@@ -6,7 +8,7 @@ often than cross-V ones; see ``bench/vgene_strat.py`` (removed; in git history))
 principal antigen/MHC-contacting regions outside CDR3 — bundled in ``resources/vgene/human_v_cdr12.tsv``
 (first allele per family, from ``mirpy``'s IMGT region annotation). The DE-loop / "CDR2.5" sits inside
 FWR3. This historical similarity uses CDR1 and CDR2. The aligned geometry in
-``match.geometry`` can include CDR2.5.
+``match.geometry`` includes CDR2.5 in cdr12plus. Annotation uses cdr12-fmu instead.
 
 Similarity is the ``difflib`` ratio over the concatenated CDR1+CDR2 string (stdlib, length-robust);
 single-linkage clustering at a similarity cut yields fuzzy V groups.
@@ -14,7 +16,6 @@ single-linkage clustering at a similarity cut yields fuzzy V groups.
 from __future__ import annotations
 
 from difflib import SequenceMatcher
-from functools import lru_cache
 from importlib import resources
 
 from .regions import gene_family
@@ -60,15 +61,58 @@ def _similarity(f1, f2, loops):
     return SequenceMatcher(None, l1, l2).ratio()
 
 
-def legacy_soft_v_weights(family_pairs):
-    """Fixed-scope weights for observed ordered V-family pairs."""
-    loops = load_v_cdr12()
-    return [
-        0.25 * _similarity(query, reference, loops)
-        if query != reference and query in loops and reference in loops
-        else 1.0
-        for query, reference in family_pairs
-    ]
+def soft_hit_weights(hits, locus, species, scale):
+    """Resolve each distinct junction once per hit batch, before the radius reductions."""
+    import polars as pl
+    from ..evalue.control import _organism
+    from .v_loop_model import load_v_loops, resolve_with_fallback
+
+    try:
+        organism = _organism(species)
+    except ValueError:
+        # No species-specific template for an untyped or mixed catalogue.
+        return pl.lit(1.0).alias("_vweight")
+    model = load_v_loops(organism)
+    sides = ("query", "db")
+    calls = pl.concat([hits[side + "_v"] for side in sides])
+    junctions = pl.concat([hits[side + "_cdr3"] for side in sides])
+    alleles, _, _ = resolve_with_fallback(calls, model, locus=locus, junctions=junctions, species=organism)
+    pairs = pl.DataFrame({"_qv": alleles[:hits.height], "_dv": alleles[hits.height:]})
+    unique = pairs.unique()
+    unique = unique.with_columns(pl.Series("_vweight", soft_v_weights(unique, model=model, scale=scale)))
+    return pairs.join(unique, on=pairs.columns, how="left", maintain_order="left", nulls_equal=True)["_vweight"]
+
+
+def soft_v_weights(pairs, species="human", *, model=None, scale=1.0):
+    """BLOSUM62 on aligned CDR1, CDR2 and HV4. One ceiling costs one maximal junction substitution.
+
+    Return neutral weights for unmodelled pairs. Keep allele-specific loops.
+    Scale is the junction substitution ceiling divided by the edit-search temperature.
+    """
+    import numpy as np
+    import polars as pl
+    from .geometry import _v_loop_groups
+    from .scoring import germline_costs
+    from .v_loop_model import load_v_loops, resolve_with_fallback
+    from ..evalue.control import _organism
+
+    weights = np.ones(pairs.height)
+    if pairs.is_empty() or pairs["_qv"].equals(pairs["_dv"]):
+        return weights
+    calls = pl.concat([pairs["_qv"], pairs["_dv"]])
+    if model is None:
+        model = load_v_loops(_organism(species))
+        calls, _, _ = resolve_with_fallback(calls, model, locus=None, junctions=None, species=species)
+    alleles = calls.to_list()
+    left, right = alleles[:pairs.height], alleles[pairs.height:]
+    for locus in ("TRA", "TRB"):
+        rows = [i for i, (a, b) in enumerate(zip(left, right))
+                if a and b and a != b and model[a]["locus"] == model[b]["locus"] == locus]
+        if rows:
+            genes = [side[i] for side in (left, right) for i in rows]
+            distances, indices = _v_loop_groups(genes, model, germline_costs(scale))
+            weights[rows] = np.exp(-distances[indices[:len(rows)], indices[len(rows):]])
+    return weights
 
 
 def precompute_v_similarities(query_genes, reference_genes=None, *, loops=None):
@@ -85,7 +129,6 @@ def precompute_v_similarities(query_genes, reference_genes=None, *, loops=None):
     return {(q,r):_similarity(q,r,loops) for q in queries for r in references}
 
 
-@lru_cache(maxsize=None)
 def vsim(v1: str | None, v2: str | None) -> float:
     """Germline CDR1+CDR2 similarity in ``[0,1]`` between two V genes (1.0 = same family or identical
     loops; 0.0 if either loop is unknown). Allele suffixes are stripped; IMGT gene names retain slashes."""

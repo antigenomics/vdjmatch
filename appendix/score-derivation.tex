@@ -12,7 +12,7 @@
 \newcommand{\code}[1]{\texttt{\small #1}}
 
 \title{\vspace{-12mm}Distance-local receptor evidence in \texttt{vdjmatch}}
-\author{Algorithm appendix --- shipped default, opt-in routes, bounds and observations}
+\author{Algorithm appendix --- edit search, opt-in routes, bounds and observations}
 \date{Revised 2026-10-16}
 
 \begin{document}
@@ -20,15 +20,17 @@
 \vspace{-6mm}
 
 \begin{abstract}\noindent\small
-\texttt{vdjmatch} annotates T-cell receptors with peptide--MHC specificity by searching a labelled
-reference (VDJdb) and calibrating every count against a matched background. This appendix is the
-reviewable account of the algorithm as it stands. Part~I gives the intuition, the stage-by-stage
-flow and a map to the implementation. Part~II specifies the shipped default. Part~III specifies the
+This appendix covers edit-bounded \texttt{vdjmatch match} and historical diagnostics.
+Ordinary \texttt{annotate} and \texttt{score} use inverse-rank neighbourhood evidence.
+Their current distance combines context-adjusted VDJAM junction costs with aligned
+BLOSUM62 penalties on templated V positions. The score formalism in the user guide
+defines this distance and the matching whole-query calibration.
+Part~I maps the edit-search workflow. Part~II specifies NED-v1. Part~III specifies the
 opt-in distance-local rank model, its null bound, its Bayesian reading and --- newly ---
 the regime in which it degenerates. Part~IV covers reference-defined germline rules.
 Part~V states the parameters and why each takes its value. Parts~VI and~VII derive time, space and
 accuracy bounds and compare them with recorded observations. Part~VIII lists what remains unproved.
-Exact guarantees, conditional results and heuristics are kept apart throughout. The default annotation scorer is unchanged; no experimental route below is a promoted replacement, and no quantity
+Exact guarantees, conditional results and heuristics are kept apart throughout. No quantity
 here is a calibrated biological probability of a true specificity.
 \end{abstract}
 
@@ -72,7 +74,7 @@ are never silently fused.
   junctions. Observation multiplicity is retained separately; it must not multiply a search key.
 \item \textbf{Search.} One native batch per locus over the distinct query junctions, within a fixed
   edit budget $\theta$. The same batch runs against the control index, giving the cumulative control
-  neighbour count $n_c(s)$ at every attained score $s$.
+  neighbour count $n_c(H)$ at every attained edit radius $H$.
 \item \textbf{Score.} Reduce hits to one row per (query, pMHC), weighting each neighbour by its
   similarity and dividing by the local background crowding.
 \item \textbf{Calibrate.} Compare the reference neighbour count with the count the background
@@ -88,7 +90,7 @@ geometry and the density with a rank statistic. They are \emph{not} the default.
 \begin{tikzpicture}[
   node distance=4.5mm and 7mm,
   box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, font=\scriptsize,
-              minimum height=7mm, text width=48mm},
+              minimum height=7mm, text width=46mm},
   inp/.style={box, fill=blue!7},
   def/.style={box, fill=green!10, very thick},
   opt/.style={box, fill=black!4, dashed},
@@ -105,7 +107,7 @@ geometry and the density with a rank statistic. They are \emph{not} the default.
 \node[box, below=of norm] (idx) {index per locus\\\texttt{seqtree} trie over distinct junctions\\$O((N_{\mathrm{seq}}{+}M)L)$};
 
 \node[def, below left=8mm and 5mm of idx] (srch) {\textbf{one native batch / locus}\\bounded-edit search, $\theta=(1,0,0,1)$\\VDJAM matrix; matched control search};
-\node[def, below=of srch] (ned) {\textbf{NED-v1} per (query, pMHC)\\$S=\sum_r w_V(r)\,e^{-s(q,r)/400}/(n_c(s){+}1)$\\one vote per search key};
+\node[def, below=of srch] (ned) {\textbf{NED-v1} per (query, pMHC)\\$S=\sum_r w_V(r)\,e^{-s(q,r)/400}/(n_c(H){+}1)$\\one vote per search key};
 \node[def, below=of ned] (ev) {control-calibrated enrichment\\$E=(N/M)\,n_C$,\quad $p=\Pr\{\mathrm{Pois}(E)\ge n_D\}$};
 
 \node[opt, below right=8mm and 5mm of idx] (geo) {TCRdist geometry (opt-in)\\$d=d_V+\min_A\{3\textstyle\sum w\,c+12h\}$};
@@ -133,11 +135,11 @@ geometry and the density with a rank statistic. They are \emph{not} the default.
 \draw[aro] (bx.west) -- ++(-7mm,0) |- (s8.east);
 \draw[aro] (sg.east) -- ++(12mm,0) |- (evidence.east);
 \end{tikzpicture}
-\caption{Algorithm flow. \textbf{Solid, bold} is the shipped default route; \textbf{dashed} is
+\caption{Algorithm flow. \textbf{Solid, bold} is the edit-search route; \textbf{dashed} is
 opt-in and not promoted; \textbf{dotted} is evidence reported alongside the ranking and never fused
 into it. The V/motif route recomputes conditional CDR3 evidence rather than multiplying the plotted
 fixed-radius score. Experimental TCRdist routes terminate in candidate/evidence tables; their winning-label
-integration remains open. S8 is a separate cohort ordering, not a top-1 call or probability. Expanded topology source: \code{figures/algorithm\_flow.dot}.}
+integration remains open. S8 is a separate cohort ordering, not a top-1 call or probability.}
 \label{fig:flow}
 \end{figure}
 
@@ -164,8 +166,8 @@ V rules, motifs & \code{evalue.epitope\_rules} & \code{reference\_epitope\_rules
 \end{tabular}
 \end{center}
 
-\part*{II. The shipped default}
-\addcontentsline{toc}{part}{II. The shipped default}
+\part*{II. Edit search and NED-v1}
+\addcontentsline{toc}{part}{II. Edit search and NED-v1}
 
 \section{Receptors, targets and populations}
 The query $q$ is a TRA, TRB or linked TRA--TRB receptor. Target $X$ includes peptide and MHC
@@ -179,18 +181,17 @@ retain draws. Those different sampling units do not establish a common null dist
 Let $\theta=(s_{\max},i_{\max},d_{\max},t_{\max})$ be the edit budget (default $(1,0,0,1)$) and
 $B_\theta(q)=\{x:\mathrm{edit}(q,x)\preceq\theta\}$ the ball it defines. For each reference
 neighbour $r\in B_\theta(q)$ the engine returns an alignment score $s(q,r)$ under the bundled VDJAM
-substitution matrix (integer scale $100$). Let $n_c(s)$ be the number of \emph{control} junctions
-within alignment score $s$ of $q$ --- the cumulative control count at that score, obtained from the
-same batched search. With $w_V(r)\in\{1\}\cup[0,0.25]$ the soft V-gene weight (Sec.~\ref{sec:par}),
-the default per-target evidence is
+substitution matrix (integer scale $100$). Let $H(q,r)$ count edits and $n_c(H)$ count control junctions within
+that edit radius in the same batched search. With $w_V(r)\in(0,1]$ the soft V weight
+(Sec.~\ref{sec:par}), the per-target evidence for weighted edit search is
 \[
 \boxed{\;S_{\mathrm{NED}}(q,X)=\sum_{r\in B_\theta(q)\cap X}
-\frac{w_V(r)\,e^{-s(q,r)/\lambda}}{n_c(s(q,r))+1},\qquad \lambda=400.\;}
+\frac{w_V(r)\,e^{-s(q,r)/\lambda}}{n_c(H(q,r))+1},\qquad \lambda=400.\;}
 \]
 The sum runs over distinct voting keys (junction, V, J), so publication multiplicity never
 multiplies a vote; record, clonotype, study and cell counts are reported separately.
 Reading it: the numerator is similarity, decaying exponentially in alignment cost; the denominator
-is how crowded the background is at that same distance, so a neighbour reached only in a region
+is how crowded the background is at that edit radius, so a neighbour reached only in a region
 where the background is also dense is discounted. The $+1$ is a pseudocount making the statistic
 finite for a private neighbour, and it is what makes an exact match
 \emph{counted rather than automatically accepted}.
@@ -198,7 +199,7 @@ finite for a private neighbour, and it is what makes an exact match
 Implementation: \code{aggregate.candidates.candidates}. Its \code{background\_mass=True} variant
 replaces $w_Ve^{-s/\lambda}$ by one vote per distinct junction and rescales by $M/N$; the
 historical variant of \code{match.unified} instead divides by $\max\{N\widehat F^{\rm edit}_q(H),0.01\}$.
-All three exist; \textbf{the shipped default is the boxed form above}.
+The boxed form describes NED-v1.
 
 \section{Control-calibrated enrichment}
 Let $n_D$ be the number of distinct reference neighbours and $n_C$ the number of distinct control
@@ -567,7 +568,7 @@ Its fresh curated-reference trial is reported in Section~\ref{sec:s8} and supers
 \end{remark}
 
 \section{S8: implemented cohort-relative paired ordering}\label{sec:s8}
-The opt-in \code{paired-evidence-order} CLI implements the corrected reduction in
+\code{paired-evidence-order} calls
 \code{aggregate.paired\_order.paired\_evidence\_order}. It performs no sequence search and does
 not change the default scorer. The intended input uses common-pair and marginal support counts
 from the same fixed-radius geometry ($D=90$), the fixed-radius paired rank score, and original
@@ -787,11 +788,11 @@ neighbour count.\\
 matrix & VDJAM & Bundled TCR substitution table at integer scale $100$; \code{none} gives unit edit
 cost. On held-out-epitope retrieval no amino-acid alphabet clearly beats BLOSUM62 and a genetic-code
 null ties it; \emph{position} is the lever, not the alphabet.\\
-$w_V$ \code{soft\_v} & on, $0.25$ &
-Same V family $\to1$; different family $\to0.25\times$ germline CDR1+CDR2 similarity; unknown $\to1$
-(neutral). A V match is a measured ${\sim}7\times$ co-specificity prior, but continuous loop
-similarity does not recover it, so the cross-family weight is deliberately a small fixed discount
-rather than a fitted function.\\
+$w_V$ \code{soft\_v} & on &
+$\exp[-G D_V/(26 T)]$, where $D_V$ sums aligned BLOSUM62 penalties
+$B(a,a)+B(b,b)-2B(a,b)$ across CDR1, CDR2 and HV4. The maximum substitution
+cost $G$ and temperature $T$ are 1453 and 400 for indexed VDJAM and both one for
+unit edits. Unavailable comparisons receive weight one.\\
 $+1$ pseudocount & fixed & Control denominator $n_c+1$: finite, and makes an exact
 hit counted rather than auto-accepted.\\
 $D$ \code{--radius} & $90$ &
@@ -806,7 +807,7 @@ $\delta$ & $10^{-6}$ & Total failure budget across four simultaneous Clopper--Pe
 bounds in the punctured paired calibration; added to the reported tail.\\
 gap cost & $12$/residue & Linear, not affine; $3\times$ CDR3 and unit V-loop weights reproduce the
 TCRdist3 default geometry exactly.\\
-\code{--threads} & $1$ & Serial by default. The only parallel layer is the single native search
+\code{--threads} & $0$ & Use the available CPU budget by default. The only parallel layer is the single native search
 batch; there is no worker pool around it.\\
 \bottomrule
 \end{tabular}
@@ -814,7 +815,7 @@ batch; there is no worker pool around it.\\
 
 \noindent Every entry above is a \emph{fixed default}, not a data-derived or fitted quantity. The
 data-derived objects include the bundled VDJAM table, empirical same-epitope positional
-significance profiles, distinct OLGA-derived germline-retention profiles (via \texttt{mirpy}),
+significance profiles, distinct germline-retention profiles (via \texttt{mirpy}),
 and the V-template loops --- all
 versioned input artifacts, loaded, never re-fitted at run time.
 
@@ -1102,7 +1103,7 @@ binder probability. An exact annotated receptor remains database evidence but
 does not guarantee experimental validation.
 
 \subsection*{Matrix-relative distance units}
-Let $D$ be the maximum effective clipped BLOSUM62 substitution cost and $q$
+For the historical diagnostic, let $D$ be the maximum effective clipped BLOSUM62 substitution cost and $q$
 the greatest common divisor of its positive integer costs. The factor-defined
 radius is $22.5D$ by default, with an explicit factor or absolute-radius option.
 CDR3 gap cost is $3D$, CDR3 substitutions have weight three, and V-loop
@@ -1141,12 +1142,11 @@ active package. Original scoring remains the foundation.
   original density scorer, and three rounds of reformulating the rank statistic did not move it.
   That it is common to every geometry suggests a property of the regime rather than of any one
   construction, but no mechanism has been established and none should be asserted.
-\item \textbf{Occam.} Twelve scoring routes are maintained in parallel and every candidate has been
-  rejected for promotion; the default is unchanged. Each should be promoted or retired behind its
-  recorded run artifacts.
+\item \textbf{Occam.} The original evaluation considered twelve scoring routes. Keep their recorded
+  settings with the corresponding results.
 \end{enumerate}
 
-\noindent Default annotation and the historical benchmark baseline remain unchanged; M3 stays deferred.
+\section{Historical diagnostic workflows}
 \subsection{Experimental V-conditioned motif evidence}
 The \code{motif-evidence} CLI reproduces the VDJbet MF--IKF recipe as an
 experimental component, with no change to the original scorer. For each full
@@ -1538,7 +1538,7 @@ Tables are written one target at a time without retaining every target's motif r
 Overlapping tokens are dependent: their binary divergences are not an additive estimate of joint sequence information.
 These descriptive projections help identify informative families and motifs; the retained MF--IKF retrieval score, final rule selection and complete-score calibration remain distinct calculations.
 
-\paragraph{Conditional evidence can overcome stratum depletion.}
+\paragraph{Conditional evidence and stratum depletion.}
 Let $N_{\rm all},M_{\rm all}$ count all reference/control junction/V-gene keys in the same declared populations.
 For positive matched counts, the joint presence evidence is
 \[

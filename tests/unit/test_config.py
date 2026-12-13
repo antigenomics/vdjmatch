@@ -97,7 +97,7 @@ def test_params_defaults():
 
 
 def test_params_json_roundtrip(tmp_path):
-    p = Params(scope="2,1,1,2", matrix="none", min_score=1, match_v=True, match_j=True,
+    p = Params(scope="2,1,1,2", matrix="none", min_score=1, match_v=True, match_j=True, soft_v=False,
                evalue=False, align=False, species="MusMusculus", threads=8)
     path = tmp_path / "params.json"
     p.to_json(path)
@@ -156,6 +156,15 @@ def test_resolve_params_store_const_flags():
 
 
 # --- <prefix>.params.json is written by a run ---
+def test_match_soft_v_switches(tmp_path):
+    parser = cli.build_parser()
+    config = tmp_path / "match.json"
+    Params(soft_v=False).to_json(config)
+    for flags, expected in [(["--config", str(config)], False),
+                            (["--config", str(config), "--soft-v"], True), ([], True), (["--soft-v"], True), (["--no-soft-v"], False)]:
+        assert cli._resolve_params(parser.parse_args(["match", "sample.tsv", *flags])).soft_v is expected
+
+
 def test_cmd_match_writes_params_json(tmp_path, monkeypatch):
     # stub the heavy/network bits so the test is fast, deterministic, and offline
     monkeypatch.setattr(cli.db, "fetch_latest", lambda **k: tmp_path / "s.tsv")

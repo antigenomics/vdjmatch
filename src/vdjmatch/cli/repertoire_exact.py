@@ -150,7 +150,8 @@ def main(a):
     from ..io.airr import read_table
     from ..aggregate.candidates import PMHC
     from ..aggregate.bet import exact_reference_counts,kernel_reference_counts
-    from ..evalue.mock_reference import compiled_reference_strata,sample_stratified_panels,_pgen_model_identity
+    from ..reference import pgen_model_identity
+    from ..evalue.mock_reference import compiled_reference_strata, sample_stratified_panels
     from ..runner.annotation import _validate_output_paths
     from vdjtools.cores import kernel_threads
     a.threads = kernel_threads(a.threads)
@@ -234,12 +235,13 @@ def main(a):
                 or not isinstance(cutoff, (float, int)) or isinstance(cutoff, bool) or not math.isfinite(cutoff)):
             raise ValueError('VDJmatch requires an inclusive finite cutoff from the full human TRB null')
         panel_matcher = VxMockPanels(cutoff)
-    import seqtree._core as search_native
-    import vdjtools._core as native_core
+    from ..provenance import seqtree_native
+    search_native = seqtree_native()
+    from ..provenance import vdjtools_binary
     import vdjtools.model.io as model_io
     import vdjtools.model.native as model_native
     import vdjtools.model.selection as model_selection
-    source_files=[*Path(__file__).resolve().parents[1].rglob('*.py'),Path(native_core.__file__),Path(search_native.__file__),Path(model_io.__file__),Path(model_native.__file__),Path(model_selection.__file__),Path(model_selection.__file__).with_name('selection_factors.json'),Path(model_selection.__file__).with_name('selection_profiles.json')]
+    source_files=[*Path(__file__).resolve().parents[1].rglob('*.py'),vdjtools_binary(),Path(search_native.__file__),Path(model_io.__file__),Path(model_native.__file__),Path(model_selection.__file__),Path(model_selection.__file__).with_name('selection_factors.json'),Path(model_selection.__file__).with_name('selection_profiles.json')]
     if chao1:
         from vdjtools.stats.inext import asymptotic_diversity
         source_files.append(Path(asymptotic_diversity.__code__.co_filename))
@@ -314,7 +316,7 @@ def main(a):
         raise ValueError('neighbourhood Pgen requires fresh native probabilities')
     if marginal:
         from ..evalue.mock_reference import compute_pgen, load_pgen_features
-        model_identity = _pgen_model_identity(a.species, a.locus, source=a.source)
+        model_identity = pgen_model_identity(a.species, a.locus, source=a.source)
         options = dict(species=a.species, locus=a.locus, mismatches=a.pgen_mismatches, source=a.source)
         if prepared_features:
             probabilities, feature_identity = load_pgen_features(prepared_features, reference, probes, **options)
@@ -329,7 +331,7 @@ def main(a):
         if reference.select(keys).join(probes.select(keys),on=keys,how='anti').height:raise ValueError('external joint_pgen probes must include every reference key')
         pgen_origin='external gene-masked probability asset'
     else:
-        model_identity=_pgen_model_identity(a.species,a.locus,source=a.source)
+        model_identity=pgen_model_identity(a.species,a.locus,source=a.source)
         probes=pl.concat([probes.select(keys),reference.select(keys)]).unique(maintain_order=True)
         probes=_joint_pgen(probes,species=a.species,locus=a.locus,threads=a.threads,source=a.source,profile=shape,mismatches=a.pgen_mismatches,allow_missing_model_genes=a.allow_missing_model_genes or (a.include_nonfunctional and shape is None))
         pgen_origin='native gene-allele-summed joint probability'
@@ -464,15 +466,15 @@ def main(a):
     if hill_rarefaction:outputs['hill-rarefaction.tsv']=hill_summary
     if v_repairs:outputs['v-repairs.tsv']=pl.concat(v_repairs)
     if panel_matcher is not None:
-        outputs['geometry-audit.tsv'] = pl.concat(
-            [meta.select('sample_id'), pl.DataFrame(panel_matcher.sample_audit)], how='horizontal')
+        outputs['geometry-audit.tsv'] = meta.select('sample_id').hstack(
+            pl.DataFrame(panel_matcher.sample_audit))
     if 'pgen_model_supported' in probes.columns:
         outputs['missing-model-genes.tsv']=probes.filter(~pl.col('pgen_model_supported'))
     prefix.parent.mkdir(parents=True,exist_ok=True)
     for suffix,frame in outputs.items():frame.write_csv(str(prefix)+'.'+suffix,separator='\t')
     now=time.monotonic();stages['table_export']=now-mark;mark=now
     if before!=file_digests(inputs) or source_before!=file_digests(source_files):raise RuntimeError('inputs or source changed during calculation')
-    if model_identity is not None and model_identity!=_pgen_model_identity(a.species,a.locus,source=a.source):raise RuntimeError('recombination model changed during calculation')
+    if model_identity is not None and model_identity!=pgen_model_identity(a.species,a.locus,source=a.source):raise RuntimeError('recombination model changed during calculation')
     stages['final_identity_checks']=time.monotonic()-mark
     manifest=dict(stage_seconds=stages,sample_timings=sample_timings,timing_scope='CLI body after argument validation; external process-tree profile includes startup',inputs_frozen=True,source_frozen=True,inputs=before,source=source_before,options=vars(a)|{'func':None},pgen_origin=pgen_origin,probability='selection_q times AA-max joint Pgen times within-V add-one J usage ratio; floor2^-80',counting='source rows and reads; '+('fixed stem4 score; production V geometry imputation; no hard V/J predicate' if a.matcher=='stem4' else 'exact V/J; '+a.matcher+' junction membership'),fdr_family=['group_id',*a.fdr_group],seconds=time.monotonic()-start,software={n:version(n) for n in ['vdjmatch','vdjtools','seqtree','polars','numpy']},outputs={Path(str(prefix)+'.'+s).name:sha256(Path(str(prefix)+'.'+s)) for s in outputs})
     if a.sampler=='r':

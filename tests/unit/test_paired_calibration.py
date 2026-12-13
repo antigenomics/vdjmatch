@@ -6,7 +6,8 @@ from seqtree import Index
 from seqtree.evalue import evalue_result
 
 from vdjmatch.evalue import paired
-from vdjmatch.match import PairedVdjdbIndex, search_params
+from vdjmatch.match.paired import PairedVdjdbIndex
+from vdjmatch.match import search_params
 
 
 PARAMS = search_params("0,0,0,0")

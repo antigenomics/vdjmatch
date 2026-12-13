@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 
-from .control import _organism
+from .control import _control_fields, _organism
 from ..io.columns import _integer_count, _resolve
 
 
@@ -17,8 +17,7 @@ def _pgen_model_identity(species, locus, *, source=None):
     import hashlib
     import json
     from ..precursor.model import bundled_model_path
-    from pathlib import Path
-    import vdjtools._core as native_core
+    from ..provenance import vdjtools_binary
     from ..db.cache import sha256
 
     organism = _organism(species)
@@ -29,7 +28,7 @@ def _pgen_model_identity(species, locus, *, source=None):
     return dict(source=source, organism=organism, locus=locus, files=hashes,
         sha256=hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest(),
         metadata=json.loads((root/'manifest.json').read_text()),
-        native_sha256=sha256(Path(native_core.__file__)))
+        native_sha256=sha256(vdjtools_binary()))
 
 
 def load_pgen_features(path, reference, control, *, species='human', locus='TRB', mismatches=1, source=None):
@@ -91,12 +90,12 @@ def load_pgen_features(path, reference, control, *, species='human', locus='TRB'
     software = manifest.get('software', {})
     from importlib.metadata import version
     import re
-    import vdjtools._core as native_core
+    from ..provenance import vdjtools_binary
     if (not isinstance(software, dict) or software.get('vdjtools') != version('vdjtools') or
             not isinstance(software.get('native_sha256'), str) or
             re.fullmatch(r'[0-9a-f]{64}', software['native_sha256']) is None):
         raise ValueError('Pgen producer version/native hash missing or incompatible with current vdjtools')
-    current_native = sha256(Path(native_core.__file__))
+    current_native = sha256(vdjtools_binary())
     compatibility = dict(policy='same-version-model-and-python-source-v1',
         producer_vdjtools=software['vdjtools'], consumer_vdjtools=version('vdjtools'),
         producer_native_sha256=software['native_sha256'], consumer_native_sha256=current_native,
@@ -181,15 +180,15 @@ def _normalize_control(frame, *, species, locus, gene_keys):
     if locus not in {'TRA', 'TRB'}:
         raise ValueError('control locus must be TRA or TRB')
     lower = {c.lower(): c for c in frame.columns}
-    fields = _resolve(frame)
+    fields = _control_fields(frame)
     sample = next((lower[c] for c in ('sample_id', 'sample', 'repertoire_id') if c in lower), None)
-    nt = next((lower[c] for c in ('junction', 'cdr3nt', 'junction_nt', 'cdr3_nt') if c in lower), None)
-    sequence = next((lower[c] for c in ('junction_aa', 'cdr3aa', 'cdr3', 'cdr3_aa') if c in lower), None)
+    nt = next((lower[c] for c in ('junction', 'junction_nt', 'cdr3nt', 'cdr3_nt') if c in lower), None)
+    sequence = fields.get("cdr3")
     if sequence is None:
         raise ValueError('control requires a full junction_aa or legacy cdr3aa column')
-    if sequence.lower() == 'cdr3_aa' or (sequence.lower() == 'cdr3' and
-            any(c in lower for c in ('v_call', 'j_call', 'sequence_id'))):
-        raise ValueError('AIRR control requires junction_aa; bare CDR3 excludes anchors')
+    if sequence.lower() in ("cdr3", "cdr3_aa"):
+        from ..io.columns import require_anchors
+        require_anchors(frame, sequence)
     for name in ('species', 'organism'):
         if name in lower:
             aliases = {}
@@ -230,6 +229,9 @@ def _normalize_control(frame, *, species, locus, gene_keys):
             ~pl.col('junction_aa').str.contains(r'^[ACDEFGHIKLMNPQRSTVWY]+$')).fill_null(True).any()).item():
         raise ValueError('control contains missing or invalid amino-acid junctions')
     if nt:
+        if nt.lower() in {"cdr3nt", "cdr3_nt"} and "occurrences" not in lower:
+            from ..io.columns import require_anchors
+            require_anchors(frame, nt, nucleotide=True)
         frame = frame.with_columns(pl.col(nt).cast(pl.String).str.strip_chars().str.to_uppercase())
     keys = ['junction_aa']
     if gene_keys:
@@ -700,10 +702,10 @@ def iter_mock_paired_references(reference: pl.DataFrame, control: pl.DataFrame, 
             a = part[alpha_rng.permutation(part.height)]
             b = other[beta_rng.permutation(other.height)]
             columns = [c for c in ('junction_aa', 'v', 'j') if c in a.columns]
-            paired.append(pl.concat([a.select('group_id', 'replicate').with_columns(
-                pl.Series('draw_id', np.arange(part.height, dtype=np.int64))),
-                a.select(*[pl.col(c).alias(c + '_alpha') for c in columns]),
-                b.select(*[pl.col(c).alias(c + '_beta') for c in columns])], how='horizontal'))
+            ids = a.select('group_id', 'replicate').with_columns(
+                pl.Series('draw_id', np.arange(part.height, dtype=np.int64)))
+            paired.append(ids.hstack(a.select(columns).rename(lambda c: c + '_alpha'))
+                          .hstack(b.select(columns).rename(lambda c: c + '_beta')))
         yield pl.concat(paired).sort('group_id', 'draw_id')
 
 

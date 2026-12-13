@@ -1,4 +1,4 @@
-"""Export an uncalibrated linked-first continuous candidate from native selections."""
+"""Replay an uncalibrated linked-first continuous candidate from native selections."""
 from pathlib import Path
 
 

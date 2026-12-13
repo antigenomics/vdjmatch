@@ -85,6 +85,7 @@ def test_command_examples_use_registered_options():
     root = DOCS.parents[1]
     pages = [root / "README.md", *DOCS.parent.glob("*.rst"),
              *(root / "skills/vdjmatch").rglob("*.md"), *(root / "examples").glob("*.ipynb"),
+             *(root / "examples").glob("*.sh"),
              DOCS.parent / "notebooks/precursor.ipynb"]
     for page in pages:
         if page.name == "releases.rst":
@@ -93,7 +94,9 @@ def test_command_examples_use_registered_options():
         if page.suffix == ".ipynb":
             source = "\n".join("".join(cell["source"]) for cell in json.loads(source)["cells"])
         source = source.replace("\\\n", " ")
+        # Parse inline command spans separately, so flags in adjacent prose stay separate.
+        source += "\n" + "\n".join(re.findall(r"`+(vdjmatch [a-z][^`\n]*)`+", source))
         for command, args in re.findall(r"^\s*(?:\$\s*)?vdjmatch ([a-z][\w-]*)\b([^\n]*)", source, re.M):
             assert command in parsers, (page, command)
-            options = set(re.findall(r"(?<!\S)(--[a-z][\w-]*)", args))
+            options = set(re.findall(r"(?<!\S)(--[a-z][\w-]*|-[a-zA-Z]\b)", args))
             assert not options.difference(parsers[command]._option_string_actions), (page, command, options)
